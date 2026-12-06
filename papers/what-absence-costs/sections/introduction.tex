@@ -32,7 +32,15 @@ records kept in many hands. A fact whose grounding condition only asks that cert
 can be settled by anyone who holds them, in any order, and never has to be taken back. A fact whose
 grounding condition asks for an absence cannot be settled that way by anyone, however careful, until
 some coordination has happened. We call the coordinating act a seal: a declaration, in Searle's
-sense, that a set of records counts as complete for a question. Once a seal exists the absence fact
+sense, that a set of records counts as complete for a question.\footnote{The word and the act have
+precedents in logic programming and in distributed systems. For logic programs that represent
+legislation, \citet{kowalski1989} proposed an explicit declaration that a definition is complete,
+with negation used only where such a declaration has been made. \citet{alvaro2014} call a stream of
+messages sealed when its producer guarantees, by punctuations, that it will send no more messages
+within a partition, so that operations that depend on an absence can proceed on that partition.
+\citet{hellerstein2026} shows that a specification that is not monotone needs irrevocable
+commitments, enforced by coordination. What this paper adds is an account of who may make such a declaration when the records are kept by
+people (\secref{sec:seals} and \secref{sec:anchoring}).} Once a seal exists the absence fact
 rests on the seal, which is a record like any other, and the fact travels freely again. A seal can
 come from a chair, a court or a registry, and it can also come from the parties the question
 concerns, signing together in the way Gilbert describes joint commitment. Authority is needed where

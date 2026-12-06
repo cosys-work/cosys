@@ -25,6 +25,16 @@ Seen this way, an authority may know no more than anyone else. In a world of rec
 hands nobody can know that nothing is missing, and what an authority has is the standing to make
 what is missing stop counting.
 
+Systems research has reached the same move from the side of programs. In the complete form of the
+CALM theorem, a specification that is not monotone can be implemented consistently only by making
+some of its outputs irrevocable commitments, enforced by coordination such as locks or consensus.
+One of its examples is a registrar who closes the polls early, and whether to make that commitment
+is left to the registrar's design \citep{hellerstein2026}. A seal fits that description: once signed
+it stays in the log, and records that arrive after it no longer count for the question it closes
+unless the same parties sign a reopening. What a theory of programs can leave to the designer
+becomes, for records kept by people, the question of standing: who may commit, on whose behalf, and
+how many must agree. \secref{sec:anchoring} takes it up.
+
 \subsection{Sealing together}\label{sec:joint}
 
 A seal can come from somewhere other than a chair, a court or a registry. In Gilbert's best-known
