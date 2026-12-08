@@ -34,7 +34,7 @@ Machines over Signed Records in Poly and Org* ([doi:10.5281/zenodo.24026645](htt
 record sets and trust as a fibration over observers. `CosysCalco`, on Mathlib, covers congruence,
 order independence for monotone boxes, claims as types and grades. `CosysSocial`, on both, holds
 the results of our second paper, *What Absence Costs*
-([doi:10.5281/zenodo.24566902](https://doi.org/10.5281/zenodo.24566902)): the sort of social facts into those that ask
+([doi:10.5281/zenodo.24978085](https://doi.org/10.5281/zenodo.24978085)): the sort of social facts into those that ask
 only for records and those that ask for an absence, CALM for social facts, seals and authority
 rules. Build instructions and a map from files to results are in
 [proofs/README.md](proofs/README.md).
