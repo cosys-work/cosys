@@ -24,6 +24,14 @@
 \else
   \setcounter{secnumdepth}{0}
 \fi
+% The anonymized copy cites the paper's own proofs without the name of the library or its author.
+\ifanon
+  \newcommand{\socialkey}{anon2026social}
+  \newcommand{\sociallib}{an accompanying library}
+\else
+  \newcommand{\socialkey}{karna2026social}
+  \newcommand{\sociallib}{the library \texttt{CosysSocial}}
+\fi
 % A section is referred to by its title, in italics.
 \newcommand{\secref}[1]{\emph{\nameref{#1}}}
 
