@@ -1,0 +1,21 @@
+{
+  "name": "@cosys/parquet",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./parquet-module": "./src/parquet-module.ts",
+    "./parquet-addon": "./src/parquet-addon.ts"
+  },
+  "imports": {
+    "@quereus/quereus": "npm:@quereus/quereus@6.1.1",
+    "@quereus/quereus/": "npm:/@quereus/quereus@6.1.1/"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "README.md",
+      "LICENSE"
+    ]
+  }
+}

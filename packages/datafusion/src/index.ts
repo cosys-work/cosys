@@ -1,0 +1,51 @@
+/**
+ * DataFusion over caller-supplied tables, through the `cosys-datafusion` addon in this
+ * repository: tables arrive as JSON
+ * (`{ "<name>": { "columns": [["<col>", "text" | "int" | "bool"], ...], "rows": [[...], ...] } }`),
+ * SQL runs in DataFusion, rows come back as objects. Values reach SQL only as table rows, never
+ * spliced into its text. The addon is built from `crates/cosys-datafusion` and placed at
+ * `native/datafusion.node` beside `src/`, or named by `VT_DATAFUSION_ADDON` (the older
+ * `VT_VIEWS_ADDON` name is still honoured); `loadDataFusion` is null where no addon is found.
+ *
+ * @module
+ */
+
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export type ColumnType = 'text' | 'int' | 'bool';
+export interface Table {
+  readonly columns: readonly (readonly [string, ColumnType])[];
+  readonly rows: readonly (readonly (string | number | boolean | null)[])[];
+}
+export type Row = Readonly<Record<string, string | number | boolean | null>>;
+
+/** Runs SQL over named tables. */
+export interface ViewEngine {
+  query(tables: Readonly<Record<string, Table>>, sql: string): Promise<Row[]>;
+}
+
+export const DEFAULT_ADDON = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'native',
+  'datafusion.node',
+);
+
+/** DataFusion through the addon `VT_VIEWS_ADDON` names or the default build; null when neither is there. */
+export function loadDataFusion(
+  env: Readonly<Record<string, string | undefined>>,
+): ViewEngine | null {
+  const path = env['VT_DATAFUSION_ADDON']?.trim() || env['VT_VIEWS_ADDON']?.trim() || DEFAULT_ADDON;
+  if (!existsSync(path)) return null;
+  const addon = createRequire(import.meta.url)(path) as {
+    query(tables: string, sql: string): Promise<string>;
+  };
+  return {
+    query: async (tables, sql) =>
+      JSON.parse(await addon.query(JSON.stringify(tables), sql)) as Row[],
+  };
+}
+

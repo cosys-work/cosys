@@ -1,0 +1,22 @@
+[package]
+name = "cosys-flight"
+version = "0.1.0"
+edition = "2021"
+description = "Cosys Flight SQL sidecar napi door (ADR-0010 amendment of 2026-12-15, issue #852 step 4): the vt CLI loads this addon through @cosys/arrow-flight; the server lives in cosys-flight-core."
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+cosys-flight-core = { path = "../cosys-flight-core" }
+napi = { version = "3", default-features = false, features = ["napi4", "async", "tokio_rt"] }
+napi-derive = "3"
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+strip = true

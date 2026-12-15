@@ -1,9 +1,12 @@
 {
   "workspace": [
+    "./packages/arrow-flight",
     "./packages/bridge",
     "./packages/cosys-record",
     "./packages/crypto",
+    "./packages/datafusion",
     "./packages/log",
+    "./packages/parquet",
     "./packages/peer",
     "./packages/posts",
     "./packages/qr"
