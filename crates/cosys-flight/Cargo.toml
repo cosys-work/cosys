@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 description = "Cosys Flight SQL sidecar napi door (ADR-0010 amendment of 2026-12-15, issue #852 step 4): the vt CLI loads this addon through @cosys/arrow-flight; the server lives in cosys-flight-core."
 license = "Apache-2.0"
+repository = "https://github.com/cosys-work/cosys"
+homepage = "https://cosys.work"
 
 [lib]
 crate-type = ["cdylib"]

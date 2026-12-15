@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 description = "Cosys DataFusion core (ADR-0010 §2, plan 7.1; Substrait 2026-12-15): caller-supplied tables in, SQL or Substrait plans over them, JSON rows out. Plain library so its tests link without Node symbols; cosys-datafusion is the thin napi door."
 license = "Apache-2.0"
+repository = "https://github.com/cosys-work/cosys"
+homepage = "https://cosys.work"
 
 [dependencies]
 datafusion = { version = "=55.2.0", default-features = false, features = ["nested_expressions", "string_expressions", "unicode_expressions", "datetime_expressions", "sql"] }

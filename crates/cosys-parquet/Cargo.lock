@@ -389,6 +389,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
+name = "cosys-parquet"
+version = "0.1.0"
+dependencies = [
+ "arrow",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "parquet",
+ "serde_json",
+]
+
+[[package]]
 name = "crunchy"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1104,18 +1116,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "vt-parquet"
-version = "0.1.0"
-dependencies = [
- "arrow",
- "napi",
- "napi-build",
- "napi-derive",
- "parquet",
- "serde_json",
-]
 
 [[package]]
 name = "wasm-bindgen"
