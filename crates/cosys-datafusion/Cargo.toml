@@ -4,14 +4,13 @@ version = "0.1.0"
 edition = "2021"
 description = "Cosys DataFusion napi door (ADR-0010 §2, plan 7.1; Substrait 2026-12-15): the thin Node addon over cosys-datafusion-core that @cosys/datafusion loads."
 license = "Apache-2.0"
-publish = false
 
 [lib]
 crate-type = ["cdylib"]
 path = "src/lib.rs"
 
 [dependencies]
-cosys-datafusion-core = { path = "../cosys-datafusion-core" }
+cosys-datafusion-core = { version = "=0.1.0", path = "../cosys-datafusion-core" }
 napi = { version = "3", default-features = false, features = ["napi4", "async", "tokio_rt"] }
 napi-derive = "3"
 

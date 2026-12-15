@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2021"
 description = "Cosys Flight SQL sidecar core (ADR-0010 amendment of 2026-12-15, issue #852 step 4): DataFusion over local Parquet snapshots behind signed, expiring tickets. Plain library so its round-trip test links without Node symbols; cosys-flight is the thin napi wrapper the vt CLI loads."
 license = "Apache-2.0"
-publish = false
 
 [dependencies]
 # Arrow, Parquet and DataFusion at the versions native/views already carries, pinned exactly.

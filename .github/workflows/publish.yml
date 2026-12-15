@@ -1,10 +1,35 @@
-name: Publish to JSR
+name: Publish
 
-# Publishes the five packages in this workspace to JSR, at the version their deno.json files
-# carry, with provenance: the job's OIDC token lets JSR record which commit and workflow built
-# each version. Run by hand after a sync from the source repository.
+# Publishes this workspace by hand (workflow_dispatch only):
+#
+# - JSR: the whole Deno workspace at the versions its deno.json files carry, with provenance
+#   from the job's OIDC token.
+# - npm: @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion, staged by
+#   scripts/stage-npm.mjs (sources only, no native addon binary; the loaders return null until
+#   a built .node is supplied) and published with --provenance. Provenance and trusted
+#   publishing ride on the job's OIDC token (id-token: write), so no long-lived npm token is
+#   needed once each package has its publisher configured on npmjs.com. Until then, a one-time
+#   NPM_TOKEN secret (environment npm-publish) bootstraps the first publish of each package;
+#   provenance still records the workflow either way.
+# - crates.io: cosys-parquet, cosys-datafusion-core and cosys-flight-core first (no cosys
+#   dependencies), then the doors cosys-datafusion and cosys-flight, whose core dependencies
+#   are version-pinned. Auth is the CARGO_REGISTRY_TOKEN secret (environment crates-publish);
+#   migrate each crate to crates.io trusted publishing once it exists and this job can drop
+#   the long-lived token.
+#
+# A version already on a registry is skipped, so re-running after a partial publish resumes
+# where it stopped. Run by hand after a sync from the source repository.
 on:
   workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: 'Publish @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion to npm (with provenance)'
+        type: boolean
+        default: true
+      publish_crates:
+        description: 'Publish the five cosys-* crates to crates.io, cores before doors'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -12,7 +37,7 @@ permissions:
 
 jobs:
   publish:
-    name: '@cosys/*'
+    name: '@cosys/* (JSR)'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,3 +48,62 @@ jobs:
 
       - name: Publish the workspace
         run: npx --yes jsr@0.14.3 publish
+
+  npm:
+    name: '@cosys/* (npm, provenance)'
+    if: ${{ inputs.publish_npm }}
+    environment: npm-publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Latest npm (provenance support)
+        run: npm install --global npm@latest
+
+      - name: Stage the addon-backed packages
+        run: node scripts/stage-npm.mjs
+
+      - name: Publish to npm with provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -e
+          for dir in .stage/npm/*/; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "skip $name@$version (already published)"
+              continue
+            fi
+            (cd "$dir" && npm publish --provenance --access public)
+          done
+
+  crates:
+    name: 'cosys-* (crates.io)'
+    if: ${{ inputs.publish_crates }}
+    environment: crates-publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Publish crates, cores before doors
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -e
+          for crate in cosys-parquet cosys-datafusion-core cosys-flight-core cosys-datafusion cosys-flight; do
+            version=$(grep -m1 '^version' "crates/$crate/Cargo.toml" | cut -d'"' -f2)
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")
+            if [ "$code" = "200" ]; then
+              echo "skip $crate $version (already published)"
+              continue
+            fi
+            cargo publish --manifest-path "crates/$crate/Cargo.toml"
+          done

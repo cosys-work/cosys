@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2021"
 description = "Cosys Parquet reader (ADR-0010 amendment of 2026-12-15, issue #852 step 1): schema and projected, filtered scans over local files, as a Node addon behind the @cosys/parquet ParquetBridge."
 license = "Apache-2.0"
-publish = false
 
 [lib]
 crate-type = ["cdylib"]
