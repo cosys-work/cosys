@@ -146,12 +146,20 @@ impl FlightSql {
     }
 
     fn mint_ticket(&self, sql: &str) -> Vec<u8> {
-        let payload = serde_json::json!({
-            "q": sql,
-            "exp": now_secs() + TICKET_TTL_SECS,
-            "s": self.session,
-        })
-        .to_string();
+        self.mint_payload(serde_json::json!({ "k": "sql", "q": sql }))
+    }
+
+    fn mint_substrait_ticket(&self, plan: &[u8]) -> Vec<u8> {
+        self.mint_payload(serde_json::json!({
+            "k": "substrait",
+            "p": b64url_encode(plan),
+        }))
+    }
+
+    fn mint_payload(&self, mut payload: serde_json::Value) -> Vec<u8> {
+        payload["exp"] = serde_json::json!(now_secs() + TICKET_TTL_SECS);
+        payload["s"] = serde_json::json!(self.session);
+        let payload = payload.to_string();
         let payload_b64 = b64url_encode(payload.as_bytes());
         let mut mac = HmacSha256::new_from_slice(&self.token).expect("hmac key");
         mac.update(payload_b64.as_bytes());
@@ -160,7 +168,7 @@ impl FlightSql {
         format!("{payload_b64}.{tag_hex}").into_bytes()
     }
 
-    fn open_ticket(&self, ticket: &[u8]) -> Result<String, Status> {
+    fn open_ticket(&self, ticket: &[u8]) -> Result<TicketData, Status> {
         let invalid = || Status::invalid_argument("ticket does not verify");
         let text = std::str::from_utf8(ticket).map_err(|_| invalid())?;
         let (payload_b64, tag_hex) = text.split_once('.').ok_or_else(invalid)?;
@@ -190,12 +198,39 @@ impl FlightSql {
         if exp < now_secs() {
             return Err(Status::invalid_argument("ticket expired"));
         }
-        parsed
-            .get("q")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .ok_or_else(invalid)
+        match parsed.get("k").and_then(|v| v.as_str()) {
+            Some("sql") => parsed
+                .get("q")
+                .and_then(|v| v.as_str())
+                .map(|q| TicketData::Sql(q.to_string()))
+                .ok_or_else(invalid),
+            Some("substrait") => parsed
+                .get("p")
+                .and_then(|v| v.as_str())
+                .and_then(|p| b64url_decode(p).ok())
+                .map(TicketData::Substrait)
+                .ok_or_else(invalid),
+            _ => Err(invalid()),
+        }
     }
+}
+
+/// What a verified ticket carries: SQL text, or Substrait plan bytes.
+enum TicketData {
+    Sql(String),
+    Substrait(Vec<u8>),
+}
+
+async fn substrait_frame(ctx: &SessionContext, plan_bytes: &[u8]) -> Result<datafusion::dataframe::DataFrame, Status> {
+    let plan = datafusion_substrait::serializer::deserialize_bytes(plan_bytes)
+        .map_err(|e| Status::invalid_argument(e.to_string()))?;
+    let logical = datafusion_substrait::logical_plan::consumer::from_substrait_plan(
+        &ctx.state(),
+        &plan,
+    )
+    .await
+    .map_err(|e| Status::invalid_argument(e.to_string()))?;
+    Ok(datafusion::dataframe::DataFrame::new(ctx.state(), logical))
 }
 
 async fn context_over(dir: &str) -> Result<SessionContext, String> {
@@ -310,12 +345,17 @@ impl FlightSqlService for FlightSql {
         Status,
     > {
         self.verify_auth(&request)?;
-        let sql = self.open_ticket(&ticket.statement_handle)?;
-        let frame = self
-            .ctx
-            .sql(&sql)
-            .await
-            .map_err(|e| Status::invalid_argument(e.to_string()))?;
+        let frame = match self.open_ticket(&ticket.statement_handle)? {
+            TicketData::Sql(sql) => self
+                .ctx
+                .sql(&sql)
+                .await
+                .map_err(|e| Status::invalid_argument(e.to_string()))?,
+            TicketData::Substrait(plan) => {
+                let logical = substrait_frame(&self.ctx, &plan).await?;
+                logical
+            }
+        };
         let schema: SchemaRef = Arc::new(frame.schema().as_arrow().clone());
         let stream = frame
             .execute_stream()
@@ -325,6 +365,35 @@ impl FlightSqlService for FlightSql {
         let enc = FlightDataEncoderBuilder::new().with_schema(schema).build(mapped);
         let enc = enc.map(|r| r.map_err(|e| Status::internal(e.to_string())));
         Ok(Response::new(Box::pin(enc)))
+    }
+
+    async fn get_flight_info_substrait_plan(
+        &self,
+        command: CommandStatementSubstraitPlan,
+        request: Request<FlightDescriptor>,
+    ) -> Result<Response<FlightInfo>, Status> {
+        self.verify_auth(&request)?;
+        let plan_bytes = command
+            .plan
+            .as_ref()
+            .map(|plan| plan.plan.to_vec())
+            .ok_or_else(|| Status::invalid_argument("substrait command carries no plan"))?;
+        let frame = substrait_frame(&self.ctx, &plan_bytes).await?;
+        let schema: SchemaRef = Arc::new(frame.schema().as_arrow().clone());
+        let ticket = Ticket::new(self.mint_substrait_ticket(&plan_bytes));
+        let ticket_query = TicketStatementQuery { statement_handle: ticket.ticket.clone() };
+        let endpoint = FlightEndpoint::new().with_ticket(Ticket::new(ticket_query.as_any().encode_to_vec()));
+        let info = FlightInfo::new()
+            .try_with_schema(&schema)
+            .map_err(|e| Status::internal(e.to_string()))?
+            .with_descriptor(FlightDescriptor {
+                r#type: DescriptorType::Cmd.into(),
+                cmd: Default::default(),
+                path: vec![],
+            })
+            .with_endpoint(endpoint)
+            .with_total_records(-1);
+        Ok(Response::new(info))
     }
 
     async fn get_flight_info_sql_info(
@@ -392,7 +461,19 @@ mod tests {
     use parquet::arrow::ArrowWriter;
     use parquet::file::properties::WriterProperties;
     use std::sync::Arc;
+    use tonic::metadata::MetadataValue;
+    use tonic::service::Interceptor;
     use tonic::transport::Channel;
+
+    #[derive(Clone)]
+    struct Auth(String);
+    impl Interceptor for Auth {
+        fn call(&mut self, mut req: Request<()>) -> Result<Request<()>, Status> {
+            req.metadata_mut()
+                .insert("authorization", MetadataValue::try_from(self.0.as_str()).unwrap());
+            Ok(req)
+        }
+    }
 
     fn write_fixture(dir: &std::path::Path) {
         let schema = Arc::new(arrow::datatypes::Schema::new(vec![
@@ -459,6 +540,47 @@ mod tests {
         // Forged ticket: refused before anything executes.
         let mut good = client(&addr, &token_hex).await;
         assert!(good.do_get(Ticket::new(b"forged.ticket".to_vec())).await.is_err());
+        // Substrait: produce a plan with the crate's producer, fetch its info, redeem the ticket.
+        let ctx2 = context_over(&dir.to_string_lossy()).await.unwrap();
+        let plan = datafusion_substrait::serializer::serialize_bytes(
+            "SELECT a FROM cold WHERE a > 1",
+            &ctx2,
+        )
+        .await
+        .unwrap();
+        let mut good = client(&addr, &token_hex).await;
+        let descriptor = FlightDescriptor::new_cmd(
+            CommandStatementSubstraitPlan {
+                plan: Some(arrow_flight::sql::SubstraitPlan { plan: plan.into(), version: String::new() }),
+                transaction_id: None,
+            }
+                .as_any()
+                .encode_to_vec(),
+        );
+        let channel = Channel::from_shared(format!("http://{addr}"))
+            .unwrap()
+            .connect()
+            .await
+            .unwrap();
+        let mut raw = arrow_flight::flight_service_client::FlightServiceClient::with_interceptor(
+            channel,
+            Auth(format!("Bearer {token_hex}")),
+        );
+        let info = raw
+            .get_flight_info(Request::new(descriptor))
+            .await
+            .unwrap()
+            .into_inner();
+        let ticket = info.endpoint.iter().next().unwrap().ticket.clone().unwrap();
+        let mut stream = good.do_get(ticket).await.unwrap();
+        let mut rows = Vec::new();
+        while let Some(item) = stream.next().await {
+            let batch = item.unwrap();
+            let col = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            rows.extend((0..col.len()).map(|i| col.value(i)));
+        }
+        assert_eq!(rows, vec![2, 3]);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

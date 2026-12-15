@@ -10,6 +10,7 @@ publish = false
 # Arrow, Parquet and DataFusion at the versions native/views already carries, pinned exactly.
 arrow = "=59.3.2"
 arrow-flight = { version = "=59.3.0", features = ["flight-sql-experimental"] }
+datafusion-substrait = "=55.2.0"
 datafusion = { version = "=55.2.0", default-features = false, features = ["parquet", "sql", "unicode_expressions"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
 tokio-stream = "0.1"

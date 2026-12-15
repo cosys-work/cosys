@@ -25,6 +25,17 @@ export type Row = Readonly<Record<string, string | number | boolean | null>>;
 /** Runs SQL over named tables. */
 export interface ViewEngine {
   query(tables: Readonly<Record<string, Table>>, sql: string): Promise<Row[]>;
+  /**
+   * Runs a Substrait plan (protobuf bytes, as `produceSubstrait` returns) over the same tables,
+   * answering the same rows as the SQL it was produced from. Present only where the loaded
+   * addon exports it.
+   */
+  runSubstrait?(tables: Readonly<Record<string, Table>>, plan: Uint8Array): Promise<Row[]>;
+  /**
+   * Produces Substrait plan bytes for `sql` over the same tables. Present only where the
+   * loaded addon exports it.
+   */
+  produceSubstrait?(tables: Readonly<Record<string, Table>>, sql: string): Promise<Uint8Array>;
 }
 
 export const DEFAULT_ADDON = join(
@@ -42,10 +53,19 @@ export function loadDataFusion(
   if (!existsSync(path)) return null;
   const addon = createRequire(import.meta.url)(path) as {
     query(tables: string, sql: string): Promise<string>;
+    querySubstrait?(tables: string, plan: Buffer): Promise<string>;
+    sqlToSubstrait?(tables: string, sql: string): Promise<Buffer>;
   };
-  return {
+  const engine: ViewEngine = {
     query: async (tables, sql) =>
       JSON.parse(await addon.query(JSON.stringify(tables), sql)) as Row[],
   };
+  if (addon.querySubstrait)
+    engine.runSubstrait = async (tables, plan) =>
+      JSON.parse(await addon.querySubstrait!(JSON.stringify(tables), Buffer.from(plan))) as Row[];
+  if (addon.sqlToSubstrait)
+    engine.produceSubstrait = async (tables, sql) =>
+      new Uint8Array(await addon.sqlToSubstrait!(JSON.stringify(tables), sql));
+  return engine;
 }
 
