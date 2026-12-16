@@ -27,6 +27,7 @@ import {
   verifyAssertion,
   type DeviceIdentity,
   type Mailbox,
+  type MailboxReceipt,
   type SyncEntry,
 } from '@cosys/peer';
 import { parseOrigin } from '@cosys/record/protocols';
@@ -123,10 +124,13 @@ export async function collectInbound(options: {
   readonly mailbox: Mailbox;
   readonly state: BridgeState;
   readonly now?: number;
+  readonly applyPairings?: boolean;
+  readonly purge?: boolean;
 }): Promise<{
   readonly rows: readonly SyncEntry[];
   readonly pairing: PairingReport;
   readonly unreadable: number;
+  readonly receipts: readonly MailboxReceipt[];
 }> {
   const rows: SyncEntry[] = [];
   let unreadable = 0;
@@ -154,14 +158,20 @@ export async function collectInbound(options: {
     }
   }
   const bridgeKey = bytesToHex(options.identity.publicKey);
-  const pairing = await acceptPairings({
-    rows,
-    bridgeKey,
-    state: options.state,
-    ...(options.now === undefined ? {} : { now: options.now }),
-  });
-  if (waiting.length > 0) await options.mailbox.purgeCollected(waiting.map((item) => item.receipt));
-  return { rows, pairing, unreadable };
+  const receipts = waiting.map((item) => item.receipt);
+  const pairing =
+    options.applyPairings === false
+      ? { paired: 0, unpaired: 0, refused: 0 }
+      : await acceptPairings({
+          rows,
+          bridgeKey,
+          state: options.state,
+          ...(options.now === undefined ? {} : { now: options.now }),
+        });
+  if (options.purge !== false && receipts.length > 0) {
+    await options.mailbox.purgeCollected(receipts);
+  }
+  return { rows, pairing, unreadable, receipts };
 }
 
 /** The key a patient's row says signed it: an assertion's signer, or an erasure request's requester. */
