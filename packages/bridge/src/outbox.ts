@@ -6,9 +6,11 @@
 
 import { ulid } from '@cosys/crypto/ulid';
 import {
+  MAX_BATCH_BYTES,
   MESSAGE_TYPE,
   sealForMailbox,
   signBridgeRow,
+  wireRowBytes,
   type DeviceIdentity,
   type Mailbox,
   type MailboxAddress,
@@ -76,16 +78,30 @@ export function createOutbox(options: OutboxOptions): Outbox {
         ),
       );
       const messages: Message[] = [];
-      for (let start = 0; start < rows.length; start += BATCH_MAX) {
+      let held: SyncEntry[] = [];
+      let heldBytes = 0;
+      const flush = () => {
+        if (held.length === 0) return;
         messages.push({
           type: MESSAGE_TYPE.batch,
           body: {
             deviceId: options.identity.deviceId,
             after: null,
-            rows: rows.slice(start, start + BATCH_MAX),
+            rows: held,
           },
         });
+        held = [];
+        heldBytes = 0;
+      };
+      for (const row of rows) {
+        const size = wireRowBytes(row);
+        if (held.length > 0 && (held.length >= BATCH_MAX || heldBytes + size > MAX_BATCH_BYTES)) {
+          flush();
+        }
+        held.push(row);
+        heldBytes += size;
       }
+      flush();
       messages.push({ type: MESSAGE_TYPE.done });
       const address = await options.addressOf(patient);
       const parts: Uint8Array[] = [];
