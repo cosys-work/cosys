@@ -115,6 +115,7 @@ export class Logger<F extends CoreLogFields = CoreLogFields> {
   /** Detaches the sink — used by `purge`, which closes and reopens the database. */
   detachSink(): void {
     this.sink = null;
+    this.stop();
   }
 
   /** Records `code` at debug level, with the fields its catalogue entry declares. Never blocks. */
@@ -197,9 +198,13 @@ export class Logger<F extends CoreLogFields = CoreLogFields> {
       try {
         await this.sink.write(batch);
       } catch (error) {
-        this.queue.unshift(...batch.slice(-MAX_BUFFER));
+        this.queue.unshift(...batch);
+        if (this.queue.length > MAX_BUFFER) {
+          const overflow = this.queue.length - MAX_BUFFER;
+          this.queue.splice(0, overflow);
+          this.dropped += overflow;
+        }
         this.printSinkFailure(error);
-        return;
       }
     } finally {
       this.flushing = false;
