@@ -26,7 +26,7 @@ interface ParquetAddon {
   parquetScan(path: string, projected: string[], filtersJson: string): string;
 }
 
-export const DEFAULT_ADDON = join(
+export const DEFAULT_ADDON: string = join(
   dirname(fileURLToPath(import.meta.url)),
   '..',
   'native',

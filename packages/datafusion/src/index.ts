@@ -11,6 +11,7 @@
  */
 
 import { existsSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +39,7 @@ export interface ViewEngine {
   produceSubstrait?(tables: Readonly<Record<string, Table>>, sql: string): Promise<Uint8Array>;
 }
 
-export const DEFAULT_ADDON = join(
+export const DEFAULT_ADDON: string = join(
   dirname(fileURLToPath(import.meta.url)),
   '..',
   'native',

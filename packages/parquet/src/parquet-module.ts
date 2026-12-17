@@ -214,7 +214,7 @@ class ParquetTable extends VirtualTable {
 
   async disconnect(): Promise<void> {}
 
-  async *query(filterInfo: FilterInfo): AsyncIterable<Row> {
+  override async *query(filterInfo: FilterInfo): AsyncIterable<Row> {
     const filters: ParquetFilter[] = [];
     for (const { constraint, argvIndex } of filterInfo.constraints) {
       const op = OPCODE_OF[constraint.op];

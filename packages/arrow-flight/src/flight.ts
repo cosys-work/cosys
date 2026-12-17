@@ -18,7 +18,7 @@ export interface FlightAddon {
   flightServe(dir: string, port: number, tokenHex: string): Promise<string>;
 }
 
-export const DEFAULT_ADDON = join(
+export const DEFAULT_ADDON: string = join(
   dirname(fileURLToPath(import.meta.url)),
   '..',
   'native',
