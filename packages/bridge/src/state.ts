@@ -58,6 +58,8 @@ export interface BridgeState {
    * every deferred item for those subjects. The bridge keeps no copy of a row it sent, so this is
    * the whole of it.
    */
+  /** The row ids currently recorded as written for `patient`, without removing them yet. */
+  rowIdsFor?(patient: string): Promise<readonly string[]>;
   forget(
     patient: string,
   ): Promise<{ readonly rowIds: readonly string[]; readonly deferred: number }>;
@@ -113,6 +115,13 @@ export function createMemoryState(): BridgeState {
 export function stateOver(data: StateData, saved: (data: StateData) => Promise<void>): BridgeState {
   const changed = () => saved(data);
   return {
+    rowIdsFor: async (patient) => {
+      const rowIds: string[] = [];
+      for (const entry of Object.values(data.written)) {
+        if (entry.patient === patient) rowIds.push(...entry.rowIds);
+      }
+      return rowIds;
+    },
     forget: async (patient) => {
       const rowIds: string[] = [];
       for (const [origin, entry] of Object.entries(data.written)) {
@@ -152,7 +161,12 @@ export function stateOver(data: StateData, saved: (data: StateData) => Promise<v
       const made = data.byAssertion[assertionId];
       if (made === undefined || made.patient !== patient) return false;
       delete data.byAssertion[assertionId];
-      if (data.subjects[made.subject] === patient) delete data.subjects[made.subject];
+      const stillPaired = Object.values(data.byAssertion).some(
+        (other) => other.subject === made.subject && other.patient === patient,
+      );
+      if (!stillPaired && data.subjects[made.subject] === patient) {
+        delete data.subjects[made.subject];
+      }
       await changed();
       return true;
     },

@@ -4,14 +4,14 @@
  * @module
  */
 
-import type { DeviceIdentity, SyncEntry } from '@cosys/peer';
+import type { DeviceIdentity, Mailbox, MailboxReceipt, SyncEntry } from '@cosys/peer';
 
 import type { Codec } from '../codec.ts';
 import { answerErasures, type ErasureReport } from '../erasure.ts';
 import type { Inbox } from '../inbox.ts';
 import { runOnce, type RunReport } from '../loop.ts';
 import { createOutbox } from '../outbox.ts';
-import { collectInbound, offerPairing, type PairingReport } from '../pairing.ts';
+import { acceptPairings, collectInbound, offerPairing, type PairingReport } from '../pairing.ts';
 import type { BridgeState } from '../state.ts';
 import { bridgeKeyOf, type BridgeNetwork } from './network.ts';
 
@@ -76,17 +76,47 @@ export async function tick<Foreign>(options: TickOptions<Foreign>): Promise<Tick
   });
 
   const rows: SyncEntry[] = [];
-  const pairing = { paired: 0, unpaired: 0, refused: 0 };
+  const toPurge: { readonly mailbox: Mailbox; readonly receipts: readonly MailboxReceipt[] }[] = [];
   let unreadable = 0;
   for (const mailbox of network.inbound(await state.patients())) {
-    const collected = await collectInbound({ identity, mailbox, state, now: now() });
+    const collected = await collectInbound({
+      identity,
+      mailbox,
+      state,
+      now: now(),
+      applyPairings: false,
+      purge: false,
+    });
     rows.push(...collected.rows);
     unreadable += collected.unreadable;
-    pairing.paired += collected.pairing.paired;
-    pairing.unpaired += collected.pairing.unpaired;
-    pairing.refused += collected.pairing.refused;
+    if (collected.receipts.length > 0) {
+      toPurge.push({ mailbox, receipts: collected.receipts });
+    }
   }
 
+  const isRevokedAssertion = (row: SyncEntry): boolean => {
+    if (row.kind !== 'assert') return false;
+    try {
+      const parsed = JSON.parse(row.payload) as { assertion?: { claim?: unknown } };
+      return parsed?.assertion?.claim === 'revoked';
+    } catch {
+      return false;
+    }
+  };
+
+  const bridgeKey = bridgeKeyOf(identity);
+  const nonRevokeRows = rows.filter((row) => !isRevokedAssertion(row));
+  const revokeRows = rows.filter(isRevokedAssertion);
+
+  const pairingBeforeErase = await acceptPairings({
+    rows: nonRevokeRows,
+    bridgeKey,
+    state,
+    now: now(),
+  });
+
+  // Answer erasures before applying pairing revocations so forget() still sees every subject
+  // paired with the requester and drops their deferred items too.
   const erasures = await answerErasures({
     rows,
     identity,
@@ -96,6 +126,23 @@ export async function tick<Foreign>(options: TickOptions<Foreign>): Promise<Tick
     backupWindowDays: options.backupWindowDays,
     now: () => new Date(now()),
   });
+
+  const pairingAfterErase = await acceptPairings({
+    rows: revokeRows,
+    bridgeKey,
+    state,
+    now: now(),
+  });
+
+  const pairing = {
+    paired: pairingBeforeErase.paired + pairingAfterErase.paired,
+    unpaired: pairingBeforeErase.unpaired + pairingAfterErase.unpaired,
+    refused: pairingBeforeErase.refused + pairingAfterErase.refused,
+  };
+
+  for (const { mailbox, receipts } of toPurge) {
+    await mailbox.purgeCollected(receipts);
+  }
 
   const loop = await runOnce({
     inbox: options.inbox,

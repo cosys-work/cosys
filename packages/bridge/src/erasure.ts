@@ -74,7 +74,12 @@ export async function answerErasures(options: ErasureOptions): Promise<ErasureRe
       continue;
     }
     if (await options.state.answered(row.id)) continue;
-    const dropped = await options.state.forget(asked.requester);
+    const peeked =
+      options.state.rowIdsFor === undefined
+        ? null
+        : await options.state.rowIdsFor(asked.requester);
+    const rowIds =
+      peeked !== null ? peeked : (await options.state.forget(asked.requester)).rowIds;
     const at = now();
     await options.outbox.deliver(asked.requester, [
       {
@@ -84,12 +89,13 @@ export async function answerErasures(options: ErasureOptions): Promise<ErasureRe
           refs: [{ role: 'request', to: row.id, kind: 'entry' }],
           requestHash: erasureRequestDigest(row),
           purgedAt: at.toISOString(),
-          purged: [...dropped.rowIds],
+          purged: [...rowIds],
           backups: { retentionDays: options.backupWindowDays },
           foreignKeeps: options.foreignKeeps,
         },
       },
     ]);
+    if (peeked !== null) await options.state.forget(asked.requester);
     await options.state.markAnswered(row.id);
     report.answered += 1;
   }
