@@ -29,14 +29,18 @@ export async function openFileState(path: string): Promise<BridgeState> {
     data = emptyStateData();
   }
   await mkdir(dirname(path), { recursive: true });
-  let writing = Promise.resolve();
+  let writing: Promise<void> = Promise.resolve();
   return stateOver(data, (current) => {
-    // Writes are queued, so two changes in flight cannot interleave their renames.
-    writing = writing.then(async () => {
-      const temporary = `${path}.writing`;
-      await writeFile(temporary, JSON.stringify(current), { mode: 0o600 });
-      await rename(temporary, path);
-    });
-    return writing;
+    // Writes are queued, so two changes in flight cannot interleave their renames, while a
+    // failed write rejects only its own caller without poisoning subsequent writes.
+    const next = writing
+      .catch(() => {})
+      .then(async () => {
+        const temporary = `${path}.writing`;
+        await writeFile(temporary, JSON.stringify(current), { mode: 0o600 });
+        await rename(temporary, path);
+      });
+    writing = next;
+    return next;
   });
 }
