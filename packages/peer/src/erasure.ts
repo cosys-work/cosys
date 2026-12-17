@@ -289,7 +289,7 @@ export async function honourErasure(
   // `clinic:` row, which covers a clinic whose other computers signed under other ids.
   const authors = new Set(asked.scope.deviceIds);
   authors.delete(identity.deviceId);
-  const covered = (row: SyncEntry) => withinScope(row, asked.scope, authors);
+  const covered = (row: SyncEntry) => row.id < request.id && withinScope(row, asked.scope, authors);
 
   const before = await store.countRows(covered);
   let attachmentsRemoved = 0;
