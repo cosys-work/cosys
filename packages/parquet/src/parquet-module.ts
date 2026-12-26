@@ -102,6 +102,7 @@ export function openParquetDatabase(bridge: ParquetBridge, name = 'parquet'): Da
   return db;
 }
 
+/** The Quereus virtual-table module that reads Parquet files through a `ParquetBridge`. */
 export class ParquetModule implements VirtualTableModule<ParquetTable, ParquetConfig> {
   private readonly tables = new Map<string, Registered>();
 

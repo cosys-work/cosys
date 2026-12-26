@@ -75,9 +75,6 @@ Each test vector is a string with the symbol a reference encoder (`qrcode-genera
 | [`@cosys/plugins`](https://www.npmjs.com/package/@cosys/plugins) | The plugin host: a WebAssembly module and its manifest, checked by size and SHA-256, run one event per call with only the host functions its manifest grants; the core plugins pinned in the build; signed listings and revocations. | `@cosys/crypto`, `zod` |
 | [`piroh`](https://crates.io/crates/piroh) (Rust)               | The iroh endpoint `@cosys/peer` drives as its direct transport.                                                                                                                               | `iroh`                                          |
 | [`prelay`](https://crates.io/crates/prelay) (Rust)             | The relay server: `iroh-relay` with an access check, so only the application's own builds can use it.                                                                                         | `iroh-relay`                                    |
-| [`cosys-plugin-conversations`](https://crates.io/crates/cosys-plugin-conversations) (Rust) | The conversations plugin: threads, reposts, quotes and reactions over the posts projection, as WebAssembly. | `serde_json` |
-| [`cosys-plugin-media`](https://crates.io/crates/cosys-plugin-media) (Rust) | The sound and video renderer: reads a container and describes it, as WebAssembly. | `serde_json` |
-| [`cosys-plugin-pdf`](https://crates.io/crates/cosys-plugin-pdf) (Rust) | The PDF renderer: each page's text, as WebAssembly. | `serde_json`, `miniz_oxide` |
 
 ## Licence
 

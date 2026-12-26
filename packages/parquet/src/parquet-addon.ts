@@ -26,6 +26,7 @@ interface ParquetAddon {
   parquetScan(path: string, projected: string[], filtersJson: string): string;
 }
 
+/** Where the addon is looked for when `VT_PARQUET_ADDON` is unset: `native/parquet.node` beside `src/`. */
 export const DEFAULT_ADDON: string = join(
   dirname(fileURLToPath(import.meta.url)),
   '..',
