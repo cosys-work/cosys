@@ -13,5 +13,16 @@ or a Substrait plan, and the executor is read-only: one that would define a tabl
 the session is refused before it runs. The token comes from the caller's 0600 file and is never
 logged.
 
+```ts
+import { readFileSync } from "node:fs";
+import { loadFlightAddon } from "@cosys/arrow-flight";
+
+const addon = loadFlightAddon(process.env); // null where the addon is not built
+if (addon) {
+  const tokenHex = readFileSync("flight.token", "utf8").trim(); // a file only you can read
+  console.log(await addon.flightServe("./snapshots", 0, tokenHex)); // the ready line
+}
+```
+
 Extracted from CoSys vt (`apps/vt/src/bridge/flight.ts` and the `vt flight serve` CLI command).
 Apache-2.0.

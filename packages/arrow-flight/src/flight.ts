@@ -13,11 +13,13 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** What the loaded addon exports: the function that starts the Flight SQL server. */
 export interface FlightAddon {
   /** Starts the sidecar over `dir` on `port` (0 = OS-assigned); resolves to the ready line. */
   flightServe(dir: string, port: number, tokenHex: string): Promise<string>;
 }
 
+/** Where the addon is looked for when `VT_FLIGHT_ADDON` is unset: `native/flight.node` beside `src/`. */
 export const DEFAULT_ADDON: string = join(
   dirname(fileURLToPath(import.meta.url)),
   '..',

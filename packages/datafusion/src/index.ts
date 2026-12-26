@@ -17,11 +17,14 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** The type of a table's column, as the addon reads it. */
 export type ColumnType = 'text' | 'int' | 'bool';
+/** One table handed in: its columns in order, and each row's values in that order. */
 export interface Table {
   readonly columns: readonly (readonly [string, ColumnType])[];
   readonly rows: readonly (readonly (string | number | boolean | null)[])[];
 }
+/** One row of a result, its values by column name. */
 export type Row = Readonly<Record<string, string | number | boolean | null>>;
 
 /** Runs SQL over named tables. */
@@ -41,6 +44,7 @@ export interface ViewEngine {
   produceSubstrait?(tables: Readonly<Record<string, Table>>, sql: string): Promise<Uint8Array>;
 }
 
+/** Where the addon is looked for when no environment variable names one: `native/datafusion.node` beside `src/`. */
 export const DEFAULT_ADDON: string = join(
   dirname(fileURLToPath(import.meta.url)),
   '..',
