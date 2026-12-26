@@ -111,7 +111,7 @@ jobs:
           set -e
           for crate in cosys-parquet cosys-datafusion-core cosys-flight-core cosys-datafusion cosys-flight; do
             version=$(grep -m1 '^version' "crates/$crate/Cargo.toml" | cut -d'"' -f2)
-            code=$(curl -s -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")
+            code=$(curl -s -A cosys-publish-workflow -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")
             if [ "$code" = "200" ]; then
               echo "skip $crate $version (already published)"
               continue
