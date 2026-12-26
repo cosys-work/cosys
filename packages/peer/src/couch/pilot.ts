@@ -8,8 +8,9 @@ import {
   pilotMailboxName,
   type ErasureAnswer,
   type ProvisioningOptions,
-  type SigningKey,
+  type PilotKey,
 } from './provisioning.ts';
+import { environment } from '../environment.ts';
 
 /**
  * The pilot mailbox, from the device's side (ADR-12 §M1, §M2, §M5).
@@ -49,14 +50,14 @@ export type PilotDepositResult = 'stored' | 'already-held';
 /** The device's side of the pilot mailbox: consent, revoke, the daily deposit, and erasure. */
 export interface PilotClient {
   /** Puts this key on the pilot's deposit allowlist and creates its mailbox. */
-  consent(key: SigningKey): Promise<void>;
+  consent(key: PilotKey): Promise<void>;
   /** Takes this key off the pilot allowlist; after it the service issues the key no token. */
-  revoke(key: SigningKey): Promise<void>;
+  revoke(key: PilotKey): Promise<void>;
   /**
    * Deposits one sealed blob under `id`, one id per day. A repeat under the same id answers
    * `already-held`; a bad id, an oversized blob or a refusal throws.
    */
-  deposit(key: SigningKey, id: string, blob: Uint8Array): Promise<PilotDepositResult>;
+  deposit(key: PilotKey, id: string, blob: Uint8Array): Promise<PilotDepositResult>;
   /**
    * Erasure by capability (ADR-17 §3, §10; 2026-09-27): the archive's content key for this
    * telemetry key is destroyed, its rows deleted, and the holder answers with one signed
@@ -95,7 +96,7 @@ export function createPilotClient(options: PilotClientOptions): PilotClient {
         ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
       });
       const [result] = await client.bulkDocs([
-        { _id: id, from: bytesToHex(key.publicKey), frame, at: new Date().toISOString() },
+        { _id: id, from: bytesToHex(key.publicKey), frame, at: new Date(environment().now()).toISOString() },
       ]);
       if (result?.error === 'conflict') return 'already-held';
       if (result?.error !== undefined) {
@@ -120,15 +121,17 @@ export function createPilotClient(options: PilotClientOptions): PilotClient {
  * the nonce and the signature), so this is a type obligation and not a disclosure.
  */
 export async function sealPilotFrame(
-  key: SigningKey,
+  key: PilotKey,
   to: MailboxAddress,
   payload: Uint8Array,
   sessionId: string,
 ): Promise<Uint8Array> {
+  // The one place a telemetry key fills an identity's slot, the seal's sender, said here by
+  // widening it to plain bytes (PLAN M30-4 (b)): the frame goes to the pilot mailbox only.
   const sender: DeviceIdentity = {
     deviceId: 'pilot',
-    publicKey: key.publicKey,
-    secretKey: key.secretKey,
+    publicKey: key.publicKey as Uint8Array,
+    secretKey: key.secretKey as Uint8Array,
   };
   const parts: Uint8Array[] = [];
   for await (const part of sealForMailbox(

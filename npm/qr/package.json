@@ -1,0 +1,28 @@
+{
+  "name": "@cosys/qr",
+  "version": "0.3.0",
+  "description": "A QR symbol encoder in repo, byte mode at level M, versions 1 to 20 (ADR-01 §4's precedent, ADR-18). Moved from TApp's src/lib/qr so the clinic app draws its desk code with it (PLAN M13-D3).",
+  "ring": [
+    "surface"
+  ],
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "license": "Apache-2.0",
+  "files": [
+    "src",
+    "skills",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "npm/qr"
+  }
+}

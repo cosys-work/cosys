@@ -24,6 +24,12 @@ export interface PeerStream {
   readonly remoteKey: Uint8Array;
   /** How the connection is currently carried. Spike A's relayed→direct gate reads this. */
   readonly path: () => ConnectionPath;
+  /**
+   * Where the peer is reached on an IP path now, sampled rather than remembered (PLAN M58-7 (c)):
+   * the endpoint that answered and its `ip:port` addresses, selected path first, or null when only
+   * a relay carries it. Absent on a transport that has no addresses (the loopback, a test double).
+   */
+  readonly reach?: () => PeerReach | null;
   /** Sends bytes to the peer, in order after anything sent before. */
   send(bytes: Uint8Array): Promise<void>;
   /**
@@ -42,6 +48,12 @@ export interface PeerStream {
   receive(): AsyncIterable<Uint8Array>;
   /** Ends the stream in both directions. */
   close(): Promise<void>;
+}
+
+/** Where a peer was reached: its endpoint and the IP addresses a later dial may try first. */
+export interface PeerReach {
+  readonly endpointId: string;
+  readonly addresses: readonly string[];
 }
 
 /** ADR-14 §Owed measurements: "relayed→direct upgrade rate per carrier pair". */

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  importStandsFor,
   isAuthoredByAnother,
   isControlKind,
   REVOCATION_MODES,
@@ -9,12 +10,15 @@ import {
   ulid,
   type RevocationMode,
   type RevocationPayload,
+  relayOf,
   scopeKindsOf,
   type RevocationScope,
 } from './deps.ts';
+import { readImport } from './forwarded.ts';
 import type { DeviceIdentity } from './identity.ts';
 import type { SyncEntry } from './messages.ts';
 import type { PeerStore } from './store.ts';
+import { environment } from './environment.ts';
 
 /**
  * Taking it back, as far as software can — and saying plainly how far that is.
@@ -61,7 +65,7 @@ export type { RevocationMode, RevocationPayload, RevocationScope };
 export function createRevocation(
   identity: DeviceIdentity,
   payload: RevocationPayload,
-  now: number = Date.now(),
+  now: number = environment().now(),
 ): SyncEntry {
   const at = new Date(now).toISOString();
   return {
@@ -135,6 +139,20 @@ const atOrBefore = (a: string, b: string): boolean => {
  * claim on it, so no scope reaches a `clinic:` row whatever ids it names. *(2026-10-22: asked of
  * the registry, `isAuthoredByAnother`, which the clinic modality answers for its six `clinic:`
  * kinds and a bridge will answer for its own.)*
+ *
+ * **Except a lab's result the patient forwarded** (2026-11-02, ADR-20 §9 as amended; PLAN M27-2).
+ * A row whose kind has a relay answer (`relayOf`; only `bridge:import`) is signed by a bridge
+ * under the bridge's device id, but a holder has it only because the patient's phone sent it on.
+ * It is the patient's to take back, so a scope covers it whatever device ids it names, by its
+ * kind and dates like any other row. The clinic's own signed rows stay out of reach.
+ *
+ * **And by the kind it stands for** (2026-11-03, the review of the demo build). A patient scopes
+ * by the words they know, `lab_result`, and a forwarded copy's kind is `bridge:import`, so a
+ * scope naming lab results used to miss every copy the phone had sent. The import's shape says
+ * what it stands for (`importStandsFor`, registered by the modality that knows the shape: the
+ * health modality's `lab_analyte` stands for `lab_result`), and a scope naming that kind covers
+ * the copy as it covers the patient's own result. The shape is read, not verified: it can only
+ * narrow which forwarded rows a scope reaches, never widen a scope to a row it would not cover.
  */
 export const withinScope = (
   row: SyncEntry,
@@ -142,15 +160,28 @@ export const withinScope = (
   authorDeviceIds: ReadonlySet<string>,
 ): boolean => {
   if (isControlKind(row.kind)) return false;
-  if (isAuthoredByAnother(row.kind)) return false;
-  if (!authorDeviceIds.has(row.deviceId)) return false;
+  // The two relays whose rows a holder has because her phone sent them on; a derived artifact's
+  // route (ADR-27 §3) is not a forwarding of hers.
+  const relay = relayOf(row.kind);
+  const forwarded = relay === 'paired_clinic' || relay === 'request_parties';
+  if (!forwarded && isAuthoredByAnother(row.kind)) return false;
+  if (!forwarded && !authorDeviceIds.has(row.deviceId)) return false;
   const kinds: readonly string[] | undefined = scope.kinds;
-  if (kinds !== undefined && !scopeKindsOf(row.kind).some((kind) => kinds.includes(kind)))
+  if (kinds !== undefined && !scopedAs(row, forwarded).some((kind) => kinds.includes(kind)))
     return false;
   if (scope.from !== undefined && !atOrBefore(scope.from, row.occurredAt)) return false;
   if (scope.to !== undefined && !atOrBefore(row.occurredAt, scope.to)) return false;
   return true;
 };
+
+/** The kinds a scope may name `row` by: `scopeKindsOf`, and for a forwarded import the kind it stands for. */
+function scopedAs(row: SyncEntry, forwarded: boolean): readonly string[] {
+  const own = scopeKindsOf(row.kind);
+  if (!forwarded) return own;
+  const shape = readImport(row)?.as;
+  const standsFor = shape === undefined ? undefined : importStandsFor(shape);
+  return standsFor === undefined ? own : [...own, standsFor];
+}
 
 const inScope = withinScope;
 
@@ -236,22 +267,37 @@ function removalPredicate(
  * that is not a revocation, or does not parse, is passed over rather than thrown on, because one
  * bad row from a peer must not stop the others being honoured.
  *
+ * **Each is honoured once** (PLAN M50-10; ADR-16 §1, ADR-18 §6). The bound above makes a
+ * second honouring remove nothing only while no row older than the farewell arrives again, and
+ * one does: a stop-and-remove ends one relationship, and when she pairs again her phone starts
+ * sending from her first entry (`remember`), every row older than the farewell. Folded on every
+ * run, it purged them each time. So the caller passes the ids it has already honoured in
+ * `options.honoured`, which are passed over, and keeps the ids this call honoured, returned in
+ * `honoured`, once the removal is done: a run that dies before then honours it again next time.
+ *
  * The caller decides whose revocations these are. On an account that authors, the revocations
  * are the patient's own farewells and must never be folded here.
  */
 export async function honourRevocations(
   store: PeerStore,
   rows: Iterable<SyncEntry>,
-  options: { readonly holderDeviceId?: string } = {},
-): Promise<{ readonly removed: number; readonly attachmentsRemoved: number }> {
+  options: { readonly holderDeviceId?: string; readonly honoured?: ReadonlySet<string> } = {},
+): Promise<{
+  readonly removed: number;
+  readonly attachmentsRemoved: number;
+  /** The stop-and-remove revocations this call honoured, for the caller to keep. */
+  readonly honoured: readonly string[];
+}> {
   const predicates: ((row: SyncEntry) => boolean)[] = [];
+  const honoured: string[] = [];
   for (const row of rows) {
-    if (row.kind !== 'revoke') continue;
+    if (row.kind !== 'revoke' || options.honoured?.has(row.id) === true) continue;
     const parsed = revocationPayloadSchema.safeParse(parseJson(row.payload));
     if (!parsed.success || parsed.data.mode !== 'stop_and_remove') continue;
     predicates.push(removalPredicate(row, parsed.data.scope, options.holderDeviceId));
+    honoured.push(row.id);
   }
-  if (predicates.length === 0) return { removed: 0, attachmentsRemoved: 0 };
+  if (predicates.length === 0) return { removed: 0, attachmentsRemoved: 0, honoured };
   const removal = await store.removeRows((row) => predicates.some((covers) => covers(row)));
-  return { removed: removal.rows, attachmentsRemoved: removal.attachments };
+  return { removed: removal.rows, attachmentsRemoved: removal.attachments, honoured };
 }

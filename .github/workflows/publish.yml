@@ -4,9 +4,11 @@ name: Publish
 #
 # - JSR: the whole Deno workspace at the versions its deno.json files carry, with provenance
 #   from the job's OIDC token.
-# - npm: @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion, staged by
-#   scripts/stage-npm.mjs (sources only, no native addon binary; the loaders return null until
-#   a built .node is supplied) and published with --provenance. Provenance and trusted
+# - npm: first the twelve @cosys packages synced from the source repository under npm/, in the
+#   order npm/publish-order.json gives (each one's @cosys dependencies before it); then
+#   @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion, staged by scripts/stage-npm.mjs
+#   (sources only, no native addon binary; the loaders return null until a built .node is
+#   supplied). All are published with --provenance. Provenance and trusted
 #   publishing ride on the job's OIDC token (id-token: write), so no long-lived npm token is
 #   needed once each package has its publisher configured on npmjs.com. Until then, a one-time
 #   NPM_TOKEN secret (environment npm-publish) bootstraps the first publish of each package;
@@ -23,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_npm:
-        description: 'Publish @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion to npm (with provenance)'
+        description: 'Publish the @cosys packages in npm/, then @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion, to npm (with provenance)'
         type: boolean
         default: true
       publish_crates:
@@ -73,14 +75,20 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -e
-          for dir in .stage/npm/*/; do
-            name=$(node -p "require('./$dir/package.json').name")
-            version=$(node -p "require('./$dir/package.json').version")
+          publish() {
+            name=$(node -p "require('./$1/package.json').name")
+            version=$(node -p "require('./$1/package.json').version")
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "skip $name@$version (already published)"
-              continue
+              return
             fi
-            (cd "$dir" && npm publish --provenance --access public)
+            (cd "$1" && npm publish --provenance --access public)
+          }
+          for folder in $(node -p "require('./npm/publish-order.json').join(' ')"); do
+            publish "npm/$folder"
+          done
+          for dir in .stage/npm/*/; do
+            publish "${dir%/}"
           done
 
   crates:

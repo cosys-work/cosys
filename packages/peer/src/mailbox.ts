@@ -1,11 +1,13 @@
 import {
+  asKey,
+  bytesToHex,
   concatBytes,
   createByteReader,
   hkdfSha256,
-  randomBytes,
   sha256,
   utf8,
   x25519,
+  type KeyFor,
 } from './deps.ts';
 import {
   certifyTransportKey,
@@ -16,8 +18,10 @@ import {
   SESSION_KEY_BYTES,
   type DeviceIdentity,
 } from './identity.ts';
+import { FRAME_LIFE_DAYS } from './frame-life.ts';
 import { ProtocolError, type Message } from './messages.ts';
 import { encodeHandshake, frameHandshake, openMessages, readHandshake, sealMessages } from './wire.ts';
+import { environment } from './environment.ts';
 
 /**
  * The always-on node's half of the protocol — and the reason it needs one.
@@ -53,9 +57,9 @@ const MAILBOX_INFO = utf8('tapp-peer/mailbox/v1');
  */
 export interface MailboxKey {
   /** The X25519 public key senders seal to. */
-  readonly publicKey: Uint8Array;
+  readonly publicKey: KeyFor<'mailbox'>;
   /** The X25519 secret key that opens what was sealed to `publicKey`. It is never sent anywhere. */
-  readonly secretKey: Uint8Array;
+  readonly secretKey: KeyFor<'mailbox'>;
   /** The identity's signature over the public key. A peer checks this before sealing to it. */
   readonly certificate: Uint8Array;
 }
@@ -68,8 +72,8 @@ export interface MailboxKey {
  * which is the whole lost-device story ADR-02 §Backup exists for, extended one step.
  */
 export function mailboxKey(identity: DeviceIdentity, label = MAILBOX_LABEL): MailboxKey {
-  const secretKey = deriveTransportSeed(identity, label);
-  const publicKey = x25519.getPublicKey(secretKey);
+  const secretKey = asKey('mailbox', deriveTransportSeed(identity, label));
+  const publicKey = asKey('mailbox', x25519.getPublicKey(secretKey));
   return { secretKey, publicKey, certificate: certifyTransportKey(identity, publicKey) };
 }
 
@@ -85,9 +89,116 @@ export interface MailboxAddress {
   readonly certificate: Uint8Array;
 }
 
-/** The address a sender seals to for this identity, from its default mailbox key. */
-export function addressOf(identity: DeviceIdentity): MailboxAddress {
-  const key = mailboxKey(identity);
+/**
+ * **The mailbox key rotates every 30 days and at every revocation** (founder, 2026-10-24; ADR-16
+ * §Open questions). What it bounds is said above: a mailbox secret that leaks opens only what was
+ * sealed to it, so a key that changes monthly, and at once when a share ends, leaks at most one
+ * window's frames, and none sealed after the share it was meant for had ended.
+ *
+ * A key is still derived, not stored: its label names the 30-day period and how many shares the
+ * account has ended, and both are read from the clock and from the account's own log, so a phone
+ * restored from a `.tappbak` derives the same keys and opens what was waiting. The honest limit:
+ * **the identity seed derives every one of them**, past keys included, so rotation bounds a leaked
+ * mailbox secret and not a leaked seed, which is ADR-03's to protect.
+ */
+export const MAILBOX_ROTATION_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The 30-day period a moment falls in, counted from the epoch. */
+export function mailboxPeriod(at: number): number {
+  return Math.floor(at / (MAILBOX_ROTATION_DAYS * DAY_MS));
+}
+
+/** The label of the key current at `at`, for an account that had ended `revocations` shares. */
+export function mailboxLabel(at: number, revocations: number): string {
+  return `${MAILBOX_LABEL}/p${mailboxPeriod(at)}/r${revocations}`;
+}
+
+/**
+ * Every label that was current in the `windowMs` before `now`, newest first, with the original
+ * unrotated label last: what a device keeps opening while frames sealed to an older key can
+ * still be waiting (the frame life, ADR-15 §3). `revokedAt` is when each of the account's
+ * revocations was made, in epoch milliseconds.
+ */
+export function mailboxLabelsHeld(
+  now: number,
+  revokedAt: readonly number[],
+  windowMs: number,
+): readonly string[] {
+  const sorted = [...revokedAt].sort((a, b) => a - b);
+  const countAt = (at: number) => sorted.filter((when) => when <= at).length;
+  const since = now - windowMs;
+  // The moments the label changed inside the window: a period boundary or a revocation.
+  const moments = new Set<number>([since, now]);
+  for (let period = mailboxPeriod(since) + 1; period <= mailboxPeriod(now); period += 1) {
+    moments.add(period * MAILBOX_ROTATION_DAYS * DAY_MS);
+  }
+  for (const when of sorted) if (when > since && when <= now) moments.add(when);
+  const labels = [...moments].sort((a, b) => b - a).map((at) => mailboxLabel(at, countAt(at)));
+  return [...new Set(labels), MAILBOX_LABEL];
+}
+
+/**
+ * How long a key is still opened with after it stops being current: the frame life (ADR-15 §3)
+ * and a day, for a frame deposited just before it expired and collected just after.
+ */
+export const MAILBOX_HOLD_MS = (FRAME_LIFE_DAYS + 1) * DAY_MS;
+
+/** A label `mailboxLabel` could have made, or the original one. */
+function isMailboxLabel(label: unknown): label is string {
+  return (
+    typeof label === 'string' && (label === MAILBOX_LABEL || label.startsWith(`${MAILBOX_LABEL}/`))
+  );
+}
+
+/**
+ * The labels a device remembers having published, newest first: the one its directory record
+ * carries now and the one before it. Anything that is not a label is dropped, so whatever a
+ * store hands back can be passed straight in.
+ *
+ * **Two, not one** (2026-11-02). A sender seals to whatever the directory said, and the directory
+ * says what this device published at its last run, however long ago. A run publishes before it
+ * collects, so a device back from longer than `MAILBOX_HOLD_MS` away has already replaced the
+ * label its waiting frames were sealed to; the one before is what still opens them. TApp kept one
+ * from 2026-10-24 to 2026-11-02 and lost that case to its own publish.
+ */
+export function rememberPublished(
+  remembered: readonly unknown[],
+  label: string,
+): readonly string[] {
+  return [label, ...remembered.filter(isMailboxLabel).filter((held) => held !== label)].slice(0, 2);
+}
+
+/**
+ * Every label a frame waiting at `now` can have been sealed to, newest first: what
+ * `mailboxLabelsHeld` gives over `MAILBOX_HOLD_MS`, then the labels `rememberPublished` kept.
+ *
+ * `aheadMs` also holds the key that becomes current within that long after `now`. One device
+ * needs none, since its own clock both publishes and opens. The clinic needs it: its computers
+ * publish one record under one key, and the one whose clock runs ahead turns the key first.
+ */
+export function mailboxLabelsToOpen(
+  now: number,
+  revokedAt: readonly number[],
+  published: readonly unknown[],
+  aheadMs = 0,
+): readonly string[] {
+  const held = mailboxLabelsHeld(now + aheadMs, revokedAt, MAILBOX_HOLD_MS + aheadMs);
+  const remembered = published.filter(isMailboxLabel).filter((label) => !held.includes(label));
+  return [...held, ...remembered];
+}
+
+/** The first 16 hex characters of a mailbox public key's SHA-256: which key a blob was sealed to. */
+function keyFingerprint(publicKey: Uint8Array): string {
+  return bytesToHex(sha256(publicKey)).slice(0, 16);
+}
+
+const SEALED_TO = /~k([0-9a-f]{16})$/;
+
+/** The address a sender seals to for this identity, from its mailbox key under `label`. */
+export function addressOf(identity: DeviceIdentity, label = MAILBOX_LABEL): MailboxAddress {
+  const key = mailboxKey(identity, label);
   return {
     identityKey: identity.publicKey,
     mailboxKey: key.publicKey,
@@ -117,16 +228,20 @@ export async function* sealForMailbox(
   // Seeded from the app's CSPRNG (`expo-crypto`, via `deps.ts`). Unseeded, `@noble` reaches for
   // `globalThis.crypto`, which Hermes does not have: the first real sync on a Galaxy M16 threw
   // here while every Node test passed (2026-09-23).
-  const ephemeral = x25519.keygen(randomBytes(32));
-  const nonceBase = randomBytes(16);
+  const ephemeral = x25519.keygen(environment().random(32));
+  const nonceBase = environment().random(16);
+  // Which of the recipient's keys this was sealed to (2026-10-24), so a recipient holding
+  // several opens it with the right one. Signed with the rest of the hello; the session id is at
+  // most 64 characters, so the caller's part is cut to make room.
+  const sealedTo = `${sessionId.slice(0, 46)}~k${keyFingerprint(to.mailboxKey)}`;
   const helloBytes = encodeHandshake({
-    sessionId,
+    sessionId: sealedTo,
     role: 'initiator',
     half: {
       identityKey: identity.publicKey,
       ephemeralKey: ephemeral.publicKey,
       nonceBase,
-      signature: signHello(identity, sessionId, ephemeral.publicKey, nonceBase),
+      signature: signHello(identity, sealedTo, ephemeral.publicKey, nonceBase),
     },
   });
 
@@ -151,17 +266,33 @@ export interface MailboxDelivery {
   readonly messages: AsyncIterable<Message>;
 }
 
-/** Opens a blob the mirror was holding. Throws if it was not sealed to this device. */
+/**
+ * Opens a blob the mirror was holding. Throws if it was not sealed to this device.
+ *
+ * `labels` are the keys this device still opens with (`mailboxLabelsHeld`); by default only the
+ * original one. A blob names the key it was sealed to; one that names none was sealed by a build
+ * from before rotation, to the original key.
+ */
 export async function openFromMailbox(
   identity: DeviceIdentity,
   blob: AsyncIterable<Uint8Array>,
+  labels: readonly string[] = [MAILBOX_LABEL],
 ): Promise<MailboxDelivery> {
   const reader = createByteReader(blob);
   const hello = await readHandshake(reader);
   if (!verifyHello(hello.sessionId, hello.half)) {
     throw new ProtocolError('the sender did not sign its own handshake');
   }
-  const own = mailboxKey(identity);
+  const named = SEALED_TO.exec(hello.sessionId)?.[1];
+  const own =
+    named === undefined
+      ? mailboxKey(identity)
+      : labels
+          .map((label) => mailboxKey(identity, label))
+          .find((key) => keyFingerprint(key.publicKey) === named);
+  if (own === undefined) {
+    throw new ProtocolError('that was sealed to a mailbox key this device no longer opens with');
+  }
   const key = mailboxSessionKey(
     x25519.getSharedSecret(own.secretKey, hello.half.ephemeralKey),
     hello.bytes,
@@ -245,13 +376,11 @@ export function createMemoryMailbox(): Mailbox & { readonly held: () => number }
     },
     async collect(options) {
       const limit = options?.limit ?? Number.POSITIVE_INFINITY;
-      return [...held.entries()]
-        .slice(0, limit)
-        .map(([id, item]) => ({
-          receipt: { id, rev: item.rev },
-          blob: item.blob,
-          from: item.from,
-        }));
+      return [...held.entries()].slice(0, limit).map(([id, item]) => ({
+        receipt: { id, rev: item.rev },
+        blob: item.blob,
+        from: item.from,
+      }));
     },
     async purgeCollected(receipts) {
       for (const receipt of receipts) held.delete(receipt.id);

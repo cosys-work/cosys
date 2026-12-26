@@ -2,6 +2,8 @@
 
 `@cosys/bridge` is the core of a protocol bridge for the cosys peer network. A bridge is a peer with two faces. Toward a foreign system (a lab's FHIR feed, a folder of CSV exports, anything else) it is an inbox that takes what arrives as untrusted input. Toward the network it is an outbox that signs `bridge:` rows under the bridge's own key, each naming where it came from, and deposits them into one patient's mailbox. This package holds the parts every bridge shares: the codec and inbox interfaces, the outbox, the loop that joins them, pairing by one-time code, erasure with a signed receipt, and the state a bridge keeps between runs. It is for developers who want to carry records from a foreign system into a patient's record. You write the inbox and the codec for your protocol; the package does the rest. A bridge runs on a server or on a clinic's own machine, never on a phone. It carries results as the foreign side sent them and does not interpret them.
 
+For a coding agent: [`skills/cosys-bridge/SKILL.md`](skills/cosys-bridge/SKILL.md) has short examples and the rules to keep.
+
 ## Status
 
 Version 0.1.0. This is an early release and the API may change before 1.0.
@@ -266,6 +268,17 @@ const invite = encodeBridgeInvite({ signed, subject, code });
 - An erasure drops everything the bridge holds for the requester, whatever scope the request names, and each request is answered once. Every receipt states the backup window and what the foreign side keeps, which the bridge cannot reach. The bridge keeps the ids of rows it sent and no copy of the rows.
 - Nothing in the sources names a host. The service and mailbox addresses are configuration passed to `createBridgeNetwork`.
 
+## The Rust loop
+
+`rust/` holds `cosys-bridge`, the same loop in Rust for SOMA's bridges (the ActivityPub and AT
+Protocol faces, which run on an operator's estate). It keeps this package's contract: the codec,
+inbox and outbox, the deferral rule, deduplication by origin, a codec that throws refusing its item.
+It adds the codec law for a face that carries posts both ways: importing what was exported gives
+back what was exported. The two loops are held in step by the scenarios in `vectors/loop.json`,
+which `src/loop-vectors.test.ts` runs against `runOnce` and `rust/src/tests.rs` against
+`run_once`; a change to either loop that changes an outcome fails one of them. The crate is not
+published until a health bridge moves to Rust.
+
 ## The cosys packages
 
 | package                                                        | what it is                                                                                                                         | depends on                                      |
@@ -277,8 +290,12 @@ const invite = encodeBridgeInvite({ signed, subject, code });
 | [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer)     | The networking half: identity, pairing, the wire, the mailbox, grants, revocation and erasure.                                     | `@cosys/crypto`, `@cosys/record`                |
 | [`@cosys/posts`](https://www.npmjs.com/package/@cosys/posts)   | The social modality: posts, reactions and reshares to a circle, with audience routing and landing rules.                           | `@cosys/crypto`, `@cosys/record`                |
 | [`@cosys/bridge`](https://www.npmjs.com/package/@cosys/bridge) | This package: the bridge core, inbox, codec, outbox, loop, pairing, erasure and state.                                             | `@cosys/crypto`, `@cosys/peer`, `@cosys/record` |
+| [`@cosys/plugins`](https://www.npmjs.com/package/@cosys/plugins) | The plugin host: a WebAssembly module and its manifest, checked by size and SHA-256, run one event per call with only the host functions its manifest grants; the core plugins pinned in the build; signed listings and revocations. | `@cosys/crypto`, `zod` |
 | [`piroh`](https://crates.io/crates/piroh) (Rust)               | The iroh endpoint `@cosys/peer` drives as its direct transport.                                                                    | `iroh`                                          |
 | [`prelay`](https://crates.io/crates/prelay) (Rust)             | The relay server: `iroh-relay` with an access check, so only the application's own builds can use it.                              | `iroh-relay`                                    |
+| [`cosys-plugin-conversations`](https://crates.io/crates/cosys-plugin-conversations) (Rust) | The conversations plugin: threads, reposts, quotes and reactions over the posts projection, as WebAssembly. | `serde_json` |
+| [`cosys-plugin-media`](https://crates.io/crates/cosys-plugin-media) (Rust) | The sound and video renderer: reads a container and describes it, as WebAssembly. | `serde_json` |
+| [`cosys-plugin-pdf`](https://crates.io/crates/cosys-plugin-pdf) (Rust) | The PDF renderer: each page's text, as WebAssembly. | `serde_json`, `miniz_oxide` |
 
 ## Licence
 

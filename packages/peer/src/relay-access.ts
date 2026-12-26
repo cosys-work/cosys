@@ -77,10 +77,12 @@ export function withRelayAccess(relayUrl: string, token: string | null): string 
   if (token === null || token === '') return relayUrl;
   const hash = relayUrl.indexOf('#');
   const base = hash === -1 ? relayUrl : relayUrl.slice(0, hash);
+  // A site relay's pin (`#pin=…`, PLAN M58-4) stays after the token; any other fragment goes.
+  const fragment = hash !== -1 && relayUrl.startsWith('#pin=', hash) ? relayUrl.slice(hash) : '';
   const separator = base.includes('?')
     ? base.endsWith('?') || base.endsWith('&')
       ? ''
       : '&'
     : '?';
-  return `${base}${separator}${RELAY_TOKEN_PARAM}=${encodeURIComponent(token)}`;
+  return `${base}${separator}${RELAY_TOKEN_PARAM}=${encodeURIComponent(token)}${fragment}`;
 }

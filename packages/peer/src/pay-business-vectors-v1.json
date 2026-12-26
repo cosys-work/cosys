@@ -1,0 +1,86 @@
+{
+  "about": "A business’s quote, a SOMA poster’s request from it and the business’s co-signature (ADR-28 calls 19, 21). Written by TypeScript (@cosys/peer pay-business.ts); SOMA’s kernel (pay.rs) must produce the same request from the same seeds and the same co-signature, and land it.",
+  "posterSeed": "1111111111111111111111111111111111111111111111111111111111111111",
+  "businessSeed": "2222222222222222222222222222222222222222222222222222222222222222",
+  "relationship": "00112233445566778899aabbccddeeff",
+  "payerKey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "now": "2026-11-06T06:00:00.000Z",
+  "quote": {
+    "account": {
+      "kind": "vpa",
+      "value": "example-shop"
+    },
+    "rails": [
+      "rail-wallet"
+    ],
+    "payee": "0d0b87e98fcb510d6744e43889d6ae80e86820cbcc84dfcb6ddbe0469f946a37",
+    "amount": {
+      "minor": 250000,
+      "currency": "NPR"
+    },
+    "reference": "Q-2026-17"
+  },
+  "request": {
+    "requestId": "01K9PAYREQ00000000000000BZ",
+    "deviceId": "soma-p0",
+    "actor": "53cde1ef936a8c2a3cc09dfa5c005f00d718722c842ea0c5bc42ab6c4bdafe5d",
+    "modality": "social",
+    "mode": "cosys",
+    "payerKey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "payee": {
+      "org": "0d0b87e98fcb510d6744e43889d6ae80e86820cbcc84dfcb6ddbe0469f946a37",
+      "account": {
+        "kind": "vpa",
+        "value": "example-shop"
+      }
+    },
+    "payerIn": "nepal",
+    "amount": {
+      "minor": 250000,
+      "currency": "NPR"
+    },
+    "purpose": "goods",
+    "reference": "Q-2026-17",
+    "createdAt": "2026-11-06T06:00:00.000Z",
+    "expiresAt": "2026-11-13T06:00:00.000Z",
+    "signatures": {
+      "actor": "86hz9+yfvnSPKuZ7Z+bHhC955lPEGb3PgrXvVbwUdHqloSbS1wge0yNF2e0/oVbk+eHrV8a5UlikqQ+m0IiNBg==",
+      "relationship": "rmNeL11zHek3dar1PNh9V9kicFsanbqzUUUxImqQnoxpKFLF0rXCB6M5JgjZf1Hzhhj2WZmPBYPyPtJNhQA9Bw=="
+    }
+  },
+  "cosigned": {
+    "requestId": "01K9PAYREQ00000000000000BZ",
+    "deviceId": "soma-p0",
+    "actor": "53cde1ef936a8c2a3cc09dfa5c005f00d718722c842ea0c5bc42ab6c4bdafe5d",
+    "modality": "social",
+    "mode": "cosys",
+    "payerKey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "payee": {
+      "org": "0d0b87e98fcb510d6744e43889d6ae80e86820cbcc84dfcb6ddbe0469f946a37",
+      "account": {
+        "kind": "vpa",
+        "value": "example-shop"
+      }
+    },
+    "payerIn": "nepal",
+    "amount": {
+      "minor": 250000,
+      "currency": "NPR"
+    },
+    "purpose": "goods",
+    "reference": "Q-2026-17",
+    "createdAt": "2026-11-06T06:00:00.000Z",
+    "expiresAt": "2026-11-13T06:00:00.000Z",
+    "signatures": {
+      "actor": "86hz9+yfvnSPKuZ7Z+bHhC955lPEGb3PgrXvVbwUdHqloSbS1wge0yNF2e0/oVbk+eHrV8a5UlikqQ+m0IiNBg==",
+      "payee": "N28CHFzvKy0Q/uIxk1oGI2jU5amIjlwjKkC1de+Kh1JBXY+3/IK8WN/dgNIMLODUO6kzVInEjlbB2t9vMRoKDA==",
+      "cosigner": {
+        "role": "business",
+        "name": "Example Shop",
+        "key": "0d0b87e98fcb510d6744e43889d6ae80e86820cbcc84dfcb6ddbe0469f946a37",
+        "signature": "sOOcSyrIco0OuFI/XDSYzpA5lZW0mTUccOxuuJ0CehQ6ipnRFjS3OoHUk95S3pOGFGFiovqVZivGudBbrhCnBw=="
+      },
+      "relationship": "rmNeL11zHek3dar1PNh9V9kicFsanbqzUUUxImqQnoxpKFLF0rXCB6M5JgjZf1Hzhhj2WZmPBYPyPtJNhQA9Bw=="
+    }
+  }
+}

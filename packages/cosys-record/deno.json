@@ -1,32 +1,47 @@
 {
   "name": "@cosys/record",
-  "version": "0.1.2",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "exports": {
+    "./as-of": "./src/as-of.ts",
     "./bridge-kinds": "./src/bridge-kinds.ts",
     "./bridge": "./src/bridge.ts",
     "./claims": "./src/claims.ts",
+    "./derived-kinds": "./src/derived-kinds.ts",
+    "./derived": "./src/derived.ts",
+    "./kernel-ops": "./src/kernel-ops.ts",
     "./kinds": "./src/kinds.ts",
+    "./pay-kinds": "./src/pay-kinds.ts",
+    "./pay-text": "./src/pay-text.ts",
+    "./pay": "./src/pay.ts",
     "./protocols": "./src/protocols.ts",
     "./refs": "./src/refs.ts",
+    "./rendition": "./src/rendition.ts",
     "./row": "./src/row.ts",
+    "./schema/adopt": "./src/schema/adopt.ts",
     "./schema/assert": "./src/schema/assert.ts",
     "./schema/common": "./src/schema/common.ts",
     "./schema/sharing": "./src/schema/sharing.ts",
     "./schema/tombstone": "./src/schema/tombstone.ts",
     "./signed": "./src/signed.ts",
     "./time": "./src/time.ts",
-    "./views": "./src/views.ts"
+    "./timeline": "./src/timeline.ts",
+    "./tombstone-lens": "./src/tombstone-lens.ts",
+    "./versions": "./src/versions.ts",
+    "./views": "./src/views.ts",
+    "./walk": "./src/walk.ts"
   },
   "imports": {
-    "zod": "npm:zod@^4.6.5",
-    "zod/": "npm:/zod@^4.6.5/"
+    "zod": "npm:zod@^4.6.6",
+    "zod/": "npm:/zod@^4.6.6/"
   },
   "publish": {
     "include": [
       "src/**/*.ts",
+      "skills/**/*.md",
       "README.md",
-      "LICENSE"
+      "LICENSE",
+      "CHANGELOG.md"
     ]
   }
 }

@@ -1,0 +1,104 @@
+{
+  "about": "ADR-18 §4.6 test vectors for the invite with a session (kind 5), the bound reply (kind 8) and the session frames. Generated 2026-11-27 by scripts/pairing-session-vectors.mjs with Node crypto. A change here is a change to the pairing protocol.",
+  "invites": [
+    {
+      "about": "a QR shown in the room: local addresses and a relay",
+      "message": {
+        "kind": "session_invite",
+        "peer": "1111111111111111111111111111111111111111111111111111111111111111",
+        "name": "Example Inviter",
+        "commitment": "55555555555555555555555555555555",
+        "endpoint": "3333333333333333333333333333333333333333333333333333333333333333",
+        "secret": "44444444444444444444444444444444",
+        "addresses": [
+          "192.0.2.10:4433",
+          "[2001:db8::1]:4433"
+        ],
+        "relays": [
+          "https://relay.example.localhost/"
+        ]
+      },
+      "string": "tapp://pair/1/BRERERERERERERERERERERERERERERERERERERERERERVVVVVVVVVVVVVVVVVVVVVTMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzRERERERERERERERERERERA9FeGFtcGxlIEludml0ZXICDzE5Mi4wLjIuMTA6NDQzMxJbMjAwMTpkYjg6OjFdOjQ0MzMBIGh0dHBzOi8vcmVsYXkuZXhhbXBsZS5sb2NhbGhvc3QvE-ovoQ"
+    },
+    {
+      "about": "the same invite pasted: relays only (call R4)",
+      "message": {
+        "kind": "session_invite",
+        "peer": "1111111111111111111111111111111111111111111111111111111111111111",
+        "name": "Example Inviter",
+        "commitment": "55555555555555555555555555555555",
+        "endpoint": "3333333333333333333333333333333333333333333333333333333333333333",
+        "secret": "44444444444444444444444444444444",
+        "addresses": [],
+        "relays": [
+          "https://relay.example.localhost/"
+        ]
+      },
+      "string": "tapp://pair/1/BRERERERERERERERERERERERERERERERERERERERERERVVVVVVVVVVVVVVVVVVVVVTMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzRERERERERERERERERERERA9FeGFtcGxlIEludml0ZXIAASBodHRwczovL3JlbGF5LmV4YW1wbGUubG9jYWxob3N0L-wAYF8"
+    },
+    {
+      "about": "no name, no address, no relay: the joiner reaches the inviter on its own network only",
+      "message": {
+        "kind": "session_invite",
+        "peer": "1111111111111111111111111111111111111111111111111111111111111111",
+        "name": "",
+        "commitment": "55555555555555555555555555555555",
+        "endpoint": "3333333333333333333333333333333333333333333333333333333333333333",
+        "secret": "44444444444444444444444444444444",
+        "addresses": [],
+        "relays": []
+      },
+      "string": "tapp://pair/1/BRERERERERERERERERERERERERERERERERERERERERERVVVVVVVVVVVVVVVVVVVVVTMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzRERERERERERERERERERERAAAADDSv5g"
+    }
+  ],
+  "replies": [
+    {
+      "about": "a reply, bound to the invite it answers, with no name (kind 8)",
+      "message": {
+        "peer": "2222222222222222222222222222222222222222222222222222222222222222",
+        "nonce": "66666666666666666666666666666666",
+        "commitment": "77777777777777777777777777777777"
+      },
+      "string": "tapp://pair/1/CCIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiZmZmZmZmZmZmZmZmZmZmZnd3d3d3d3d3d3d3d3d3d3e2N5CI"
+    }
+  ],
+  "frames": [
+    {
+      "about": "the dial: kind 1, the secret, the joiner key, the joiner nonce",
+      "kind": "dial",
+      "frame": {
+        "secret": "44444444444444444444444444444444",
+        "joiner": "2222222222222222222222222222222222222222222222222222222222222222",
+        "nonce": "66666666666666666666666666666666"
+      },
+      "bytes": "0144444444444444444444444444444444222222222222222222222222222222222222222222222222222222222222222266666666666666666666666666666666"
+    },
+    {
+      "about": "the reveal: kind 2, the inviter nonce",
+      "kind": "answer",
+      "frame": {
+        "kind": "reveal",
+        "nonce": "77777777777777777777777777777777"
+      },
+      "bytes": "0277777777777777777777777777777777"
+    },
+    {
+      "about": "refused, no invite",
+      "kind": "answer",
+      "frame": {
+        "kind": "refused",
+        "reason": "no_invite"
+      },
+      "bytes": "0301"
+    },
+    {
+      "about": "refused, already used (call R3)",
+      "kind": "answer",
+      "frame": {
+        "kind": "refused",
+        "reason": "already_used"
+      },
+      "bytes": "0302"
+    }
+  ]
+}

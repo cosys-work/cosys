@@ -1,6 +1,6 @@
 {
   "name": "@cosys/bridge",
-  "version": "0.1.2",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "exports": {
     "./codec": "./src/codec.ts",
@@ -9,6 +9,7 @@
     "./loop": "./src/loop.ts",
     "./outbox": "./src/outbox.ts",
     "./pairing": "./src/pairing.ts",
+    "./posts": "./src/posts.ts",
     "./service/file-state": "./src/service/file-state.ts",
     "./service/network": "./src/service/network.ts",
     "./service/tick": "./src/service/tick.ts",
@@ -18,6 +19,7 @@
   "publish": {
     "include": [
       "src/**/*.ts",
+      "skills/**/*.md",
       "README.md",
       "LICENSE"
     ]

@@ -2,6 +2,8 @@
 
 `@cosys/crypto` is a small set of cryptographic primitives written in TypeScript over exactly pinned versions of `@noble/hashes`, `@noble/ciphers` and `@noble/curves`. It covers SHA-256 and HMAC, Argon2id and HKDF, XChaCha20-Poly1305 (one-shot and as a chunked stream), Ed25519 signatures, X25519 key agreement, a PIN verifier, and the byte, base64 and ULID helpers the rest builds on. It was written so that one package owns every cryptographic call in an offline-first React Native app and a desktop companion app, and so that the same code runs unchanged in Node for tests. It is for developers who want a narrow surface over `@noble` with a defined entropy source on React Native (Hermes) as well as on runtimes that have Web Crypto. It knows nothing about records, users or networks.
 
+For a coding agent: [`skills/cosys-crypto/SKILL.md`](skills/cosys-crypto/SKILL.md) has short examples and the rules to keep.
+
 ## Status
 
 This is version 0.1.0. It is early, and the API may change before 1.0.
@@ -327,8 +329,12 @@ ulidTime(id); // the creation time in milliseconds
 | [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer)     | The networking half: identity, pairing, the wire, the mailbox, grants, revocation and erasure.                                                                                                | `@cosys/crypto`, `@cosys/record`                |
 | [`@cosys/posts`](https://www.npmjs.com/package/@cosys/posts)   | The social modality: posts, reactions and reshares to a circle, with audience routing and landing rules.                                                                                      | `@cosys/crypto`, `@cosys/record`                |
 | [`@cosys/bridge`](https://www.npmjs.com/package/@cosys/bridge) | The actor at the network's edge that turns a foreign protocol, such as a lab's FHIR or CSV export, into signed rows deposited into one patient's mailbox. Runs on a server, never on a phone. | `@cosys/crypto`, `@cosys/peer`, `@cosys/record` |
+| [`@cosys/plugins`](https://www.npmjs.com/package/@cosys/plugins) | The plugin host: a WebAssembly module and its manifest, checked by size and SHA-256, run one event per call with only the host functions its manifest grants; the core plugins pinned in the build; signed listings and revocations. | `@cosys/crypto`, `zod` |
 | [`piroh`](https://crates.io/crates/piroh) (Rust)               | The iroh endpoint `@cosys/peer` drives as its direct transport.                                                                                                                               | `iroh`                                          |
 | [`prelay`](https://crates.io/crates/prelay) (Rust)             | The relay server: `iroh-relay` with an access check, so only the application's own builds can use it.                                                                                         | `iroh-relay`                                    |
+| [`cosys-plugin-conversations`](https://crates.io/crates/cosys-plugin-conversations) (Rust) | The conversations plugin: threads, reposts, quotes and reactions over the posts projection, as WebAssembly. | `serde_json` |
+| [`cosys-plugin-media`](https://crates.io/crates/cosys-plugin-media) (Rust) | The sound and video renderer: reads a container and describes it, as WebAssembly. | `serde_json` |
+| [`cosys-plugin-pdf`](https://crates.io/crates/cosys-plugin-pdf) (Rust) | The PDF renderer: each page's text, as WebAssembly. | `serde_json`, `miniz_oxide` |
 
 ## Licence
 

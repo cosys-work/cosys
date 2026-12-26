@@ -1,0 +1,14 @@
+[
+  "crypto",
+  "cosys-record",
+  "log",
+  "qr",
+  "peer",
+  "posts",
+  "bridge",
+  "plugins",
+  "patro",
+  "meta",
+  "cosys-cbor",
+  "cosys-macer"
+]

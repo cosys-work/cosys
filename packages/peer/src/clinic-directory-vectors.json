@@ -1,5 +1,5 @@
 {
-  "note": "Fixed seed 0x05 repeated. Both clinicEntryBytes implementations must produce bytes, and the signature must verify, in packages/peer/src/clinic.ts and packages/peer/server/clinic-directory.mjs.",
+  "note": "Fixed seed 0x05 repeated. Both clinicEntryBytes implementations must produce bytes, and the signature must verify, in packages/peer/src/clinic.ts and packages/peer/server/clinic-directory.mjs. The revoked cases hold clinicRevokedBytes, the signature and the link to the same in packages/peer/src/clinic-revocation.ts and packages/peer/server/clinic-directory.mjs. Cases with version 2 (PLAN M43-0) add the provider type, the HFR code, the licence and the checks after the first format's fields. Cases with version 3 (ADR-28 §3 as amended 2026-11-06, PLAN M31-7) add the rails the payee accepts a request to pay on, after the second format’s fields; a SOMA business is listed as `service`. The last case (ADR-38 §4, PLAN M58-2) is a third-format listing with its sites: site operator entries, signed with the listing, after the rails.",
   "seed": "0505050505050505050505050505050505050505050505050505050505050505",
   "cases": [
     {
@@ -37,6 +37,207 @@
       "signer": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
       "signature": "14490f2fc546bb52798d7c3ae709418312ed646be5f16e81c9e94c407efa5e03914fca27b3c846b9a65560a13013b0b69f3c0872d751004414f789d475a6b40b",
       "bytes": "746170702d636c696e69632d6469726563746f72792f76310a5b312c2261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162222c22e0a489e0a4a6e0a4bee0a4b9e0a4b0e0a4a320e0a495e0a58de0a4b2e0a4bfe0a4a8e0a4bfe0a4952042222c22544553542d30303032222c2270616964222c6e756c6c2c302c22323032362d31302d30315430303a30303a30302e3030305a222c22323032362d31322d33315430303a30303a30302e3030305a225d"
+    },
+    {
+      "entry": {
+        "version": 2,
+        "clinicKey": "000000000000000000000000000000000000000000000000000000000000000b",
+        "registration": "TEST-0002",
+        "tier": {
+          "name": "free",
+          "activeLimit": 25
+        },
+        "backupWindowDays": 30,
+        "issuedAt": "2026-10-01T00:00:00.000Z",
+        "expiresAt": "2027-09-30T00:00:00.000Z",
+        "name": "Example Clinic B",
+        "providerType": "clinic",
+        "hfrCode": "12345",
+        "licence": {
+          "authority": "DoHS",
+          "number": "LIC-0001"
+        },
+        "checks": [
+          "registration",
+          "hfr",
+          "licence",
+          "council:nmc"
+        ]
+      },
+      "signer": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+      "signature": "6f75fc46bd709ab4258ffc66b20608494df56a59c155afcdbb82665328e4bf7ba9daa067ffaf6f3b58da6f4ac00a3d903ead2c42e92dedace04f3abf19c49f09",
+      "bytes": "746170702d636c696e69632d6469726563746f72792f76310a5b322c2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303062222c224578616d706c6520436c696e69632042222c22544553542d30303032222c2266726565222c32352c33302c22323032362d31302d30315430303a30303a30302e3030305a222c22323032372d30392d33305430303a30303a30302e3030305a222c22636c696e6963222c223132333435222c22446f4853222c224c49432d30303031222c5b22726567697374726174696f6e222c22686672222c226c6963656e6365222c22636f756e63696c3a6e6d63225d5d"
+    },
+    {
+      "entry": {
+        "version": 2,
+        "clinicKey": "000000000000000000000000000000000000000000000000000000000000000c",
+        "registration": "TEST-0002",
+        "tier": {
+          "name": "free",
+          "activeLimit": 25
+        },
+        "backupWindowDays": 30,
+        "issuedAt": "2026-10-01T00:00:00.000Z",
+        "expiresAt": "2027-09-30T00:00:00.000Z",
+        "name": "Example Gym C",
+        "providerType": "gym",
+        "hfrCode": null,
+        "licence": {
+          "authority": "Municipality",
+          "number": "LIC-0002"
+        },
+        "checks": [
+          "registration",
+          "licence"
+        ]
+      },
+      "signer": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+      "signature": "fa56be8a287fd7091b6ae33fb1c91a4911e22e5df1ecd5edfbf40ae025966c0a6433e73b4b3199f62b6eaf5ec44c955408efe278c2b4d8d74680fe7ca3f1a00b",
+      "bytes": "746170702d636c696e69632d6469726563746f72792f76310a5b322c2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303063222c224578616d706c652047796d2043222c22544553542d30303032222c2266726565222c32352c33302c22323032362d31302d30315430303a30303a30302e3030305a222c22323032372d30392d33305430303a30303a30302e3030305a222c2267796d222c6e756c6c2c224d756e69636970616c697479222c224c49432d30303032222c5b22726567697374726174696f6e222c226c6963656e6365225d5d"
+    },
+    {
+      "entry": {
+        "version": 3,
+        "clinicKey": "000000000000000000000000000000000000000000000000000000000000000e",
+        "name": "Example Clinic E",
+        "registration": "TEST-0005",
+        "tier": {
+          "name": "free",
+          "activeLimit": 10
+        },
+        "backupWindowDays": 30,
+        "issuedAt": "2026-10-01T00:00:00.000Z",
+        "expiresAt": "2027-09-30T00:00:00.000Z",
+        "providerType": "clinic",
+        "hfrCode": null,
+        "licence": {
+          "authority": "DoHS",
+          "number": "LIC-0005"
+        },
+        "checks": [
+          "registration",
+          "licence",
+          "council:nmc"
+        ],
+        "rails": [
+          "rail-bank",
+          "rail-wallet"
+        ]
+      },
+      "signer": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+      "signature": "5ae4b206389709eabd640584fc13161af50d6918a4f65f2a1aa080f39067b6f6dc4d8d6c2a2086a45e4f3eecc67afdd04a0ceb6a835a96b8157045bb75d32902",
+      "bytes": "746170702d636c696e69632d6469726563746f72792f76310a5b332c2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303065222c224578616d706c6520436c696e69632045222c22544553542d30303035222c2266726565222c31302c33302c22323032362d31302d30315430303a30303a30302e3030305a222c22323032372d30392d33305430303a30303a30302e3030305a222c22636c696e6963222c6e756c6c2c22446f4853222c224c49432d30303035222c5b22726567697374726174696f6e222c226c6963656e6365222c22636f756e63696c3a6e6d63225d2c5b227261696c2d62616e6b222c227261696c2d77616c6c6574225d5d"
+    },
+    {
+      "entry": {
+        "version": 3,
+        "clinicKey": "000000000000000000000000000000000000000000000000000000000000000f",
+        "name": "Example Shop F",
+        "registration": "TEST-0006",
+        "tier": {
+          "name": "free",
+          "activeLimit": null
+        },
+        "backupWindowDays": 0,
+        "issuedAt": "2026-10-01T00:00:00.000Z",
+        "expiresAt": "2027-09-30T00:00:00.000Z",
+        "providerType": "service",
+        "hfrCode": null,
+        "licence": {
+          "authority": "Office of the Company Registrar",
+          "number": "REG-0006"
+        },
+        "checks": [
+          "registration",
+          "licence"
+        ],
+        "rails": []
+      },
+      "signer": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+      "signature": "41197685e107e8207544402de8cee83fec7999c7725fde5f18f05ac4b91929bd786e068231f2b6c4107c74b37c498380fba5bd71ea2567b1cbe79c4d1a926905",
+      "bytes": "746170702d636c696e69632d6469726563746f72792f76310a5b332c2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303066222c224578616d706c652053686f702046222c22544553542d30303036222c2266726565222c6e756c6c2c302c22323032362d31302d30315430303a30303a30302e3030305a222c22323032372d30392d33305430303a30303a30302e3030305a222c2273657276696365222c6e756c6c2c224f6666696365206f662074686520436f6d70616e7920526567697374726172222c225245472d30303036222c5b22726567697374726174696f6e222c226c6963656e6365225d2c5b5d5d"
+    },
+    {
+      "entry": {
+        "version": 3,
+        "clinicKey": "000000000000000000000000000000000000000000000000000000000000000e",
+        "name": "Example Clinic E",
+        "registration": "TEST-0005",
+        "tier": {
+          "name": "free",
+          "activeLimit": 10
+        },
+        "backupWindowDays": 30,
+        "issuedAt": "2026-10-01T00:00:00.000Z",
+        "expiresAt": "2027-09-30T00:00:00.000Z",
+        "providerType": "clinic",
+        "hfrCode": null,
+        "licence": {
+          "authority": "DoHS",
+          "number": "LIC-0005"
+        },
+        "checks": [
+          "registration",
+          "licence",
+          "council:nmc"
+        ],
+        "rails": [
+          "rail-bank",
+          "rail-wallet"
+        ],
+        "sites": [
+          {
+            "version": 1,
+            "id": "clinic-example-site-1",
+            "name": "Example Clinic, main site",
+            "kind": "site",
+            "area": {
+              "country": "NP",
+              "subdivision": "NP-P3"
+            },
+            "contact": "desk@clinic.example",
+            "relay": {
+              "url": "https://127.0.0.1:7843",
+              "certPin": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE=",
+              "deskEndpoint": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
+            },
+            "mailbox": null,
+            "models": null,
+            "issuedAt": "2026-10-01T00:00:00Z",
+            "expiresAt": "2027-09-30T00:00:00Z"
+          }
+        ]
+      },
+      "signer": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+      "signature": "45cb2f403a6d9ddafcc8e63d8e0d04c08ddc67e9e4673e6b0c289fe6fd4a39aa140f60af8ce38f06eb6f37bfd320704f2feae67159c1f41c226b2000e3b8b60c",
+      "bytes": "746170702d636c696e69632d6469726563746f72792f76310a5b332c2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303065222c224578616d706c6520436c696e69632045222c22544553542d30303035222c2266726565222c31302c33302c22323032362d31302d30315430303a30303a30302e3030305a222c22323032372d30392d33305430303a30303a30302e3030305a222c22636c696e6963222c6e756c6c2c22446f4853222c224c49432d30303035222c5b22726567697374726174696f6e222c226c6963656e6365222c22636f756e63696c3a6e6d63225d2c5b227261696c2d62616e6b222c227261696c2d77616c6c6574225d2c5b5b312c22636c696e69632d6578616d706c652d736974652d31222c224578616d706c6520436c696e69632c206d61696e2073697465222c2273697465222c224e50222c224e502d5033222c226465736b40636c696e69632e6578616d706c65222c5b2268747470733a2f2f3132372e302e302e313a37383433222c22454545454545454545454545454545454545454545454545454545454545454545454545454545454545453d222c2230653065306530653065306530653065306530653065306530653065306530653065306530653065306530653065306530653065306530653065306530653065225d2c6e756c6c2c6e756c6c2c22323032362d31302d30315430303a30303a30305a222c22323032372d30392d33305430303a30303a30305a225d5d5d"
+    }
+  ],
+  "revoked": [
+    {
+      "statement": {
+        "version": 1,
+        "claim": "revoked",
+        "clinicKey": "000000000000000000000000000000000000000000000000000000000000000a",
+        "revokedAt": "2026-11-02T00:00:00.000Z"
+      },
+      "signer": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+      "signature": "bed7e4f1f7c45a13e777771152433dc08a2fbfb05e2261109f14c4790c1fb901123c00d929626d9e96c96b7d6aa585f15248523d8286f1ade9e35b8cbd8da00c",
+      "bytes": "746170702d636c696e69632d6469726563746f72792f7265766f6b65642f76310a5b312c227265766f6b6564222c2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303061222c22323032362d31312d30325430303a30303a30302e3030305a225d",
+      "link": "tapp://clinic-revoked/1/WyI2ZTdhMWNkZDI5YjBiNzhmZDEzYWY0YzU1OThmZWZmNGVmMmE5NzE2NmUzY2E2ZjJlNGZiZmNjZDgwNTA1YmYxIiwiYmVkN2U0ZjFmN2M0NWExM2U3Nzc3NzExNTI0MzNkYzA4YTJmYmZiMDVlMjI2MTEwOWYxNGM0NzkwYzFmYjkwMTEyM2MwMGQ5Mjk2MjZkOWU5NmM5NmI3ZDZhYTU4NWYxNTI0ODUyM2Q4Mjg2ZjFhZGU5ZTM1YjhjYmQ4ZGEwMGMiLDEsInJldm9rZWQiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDBhIiwiMjAyNi0xMS0wMlQwMDowMDowMC4wMDBaIl0"
+    },
+    {
+      "statement": {
+        "version": 1,
+        "claim": "revoked",
+        "clinicKey": "abababababababababababababababababababababababababababababababab",
+        "revokedAt": "2026-12-01T06:15:00.000Z"
+      },
+      "signer": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+      "signature": "87285881e25054ed7759942fcda3beaed0507cafd13dba799740f2ddabbd804aea4f95f9ad414069db88cb27349dd3f4916a4905e021141a61a7f7186f325e0a",
+      "bytes": "746170702d636c696e69632d6469726563746f72792f7265766f6b65642f76310a5b312c227265766f6b6564222c2261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162222c22323032362d31322d30315430363a31353a30302e3030305a225d",
+      "link": "tapp://clinic-revoked/1/WyI2ZTdhMWNkZDI5YjBiNzhmZDEzYWY0YzU1OThmZWZmNGVmMmE5NzE2NmUzY2E2ZjJlNGZiZmNjZDgwNTA1YmYxIiwiODcyODU4ODFlMjUwNTRlZDc3NTk5NDJmY2RhM2JlYWVkMDUwN2NhZmQxM2RiYTc5OTc0MGYyZGRhYmJkODA0YWVhNGY5NWY5YWQ0MTQwNjlkYjg4Y2IyNzM0OWRkM2Y0OTE2YTQ5MDVlMDIxMTQxYTYxYTdmNzE4NmYzMjVlMGEiLDEsInJldm9rZWQiLCJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiMjAyNi0xMi0wMVQwNjoxNTowMC4wMDBaIl0"
     }
   ]
 }

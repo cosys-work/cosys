@@ -1,6 +1,6 @@
 # cosys packages
 
-The source of the seven `@cosys` TypeScript packages, exactly as they are published to JSR and npm. They are the shared layer under [TApp](https://cosys.work), a diabetes app, and its clinic desk app: cryptography, an append-only record, logging, QR codes, peer-to-peer sync, posts, and bridges to other systems. None of them knows about diabetes or any other domain.
+The source of the twelve `@cosys` TypeScript packages, exactly as they are published to JSR and npm. They are the shared layer under [TApp](https://cosys.work), a diabetes app, and its clinic desk app: cryptography, an append-only record, logging, QR codes, peer-to-peer sync, posts, and bridges to other systems. None of them knows about diabetes or any other domain.
 
 | Package | What it is | JSR | npm |
 | --- | --- | --- | --- |
@@ -11,6 +11,11 @@ The source of the seven `@cosys` TypeScript packages, exactly as they are publis
 | `@cosys/peer` | Sync between devices: identity, pairing, an encrypted wire, a mailbox for delivery while offline, grants, revocation, and erasure with signed receipts. | [jsr](https://jsr.io/@cosys/peer) | [npm](https://www.npmjs.com/package/@cosys/peer) |
 | `@cosys/posts` | Posts, reactions, reshares, votes and views as signed rows addressed to an audience. | [jsr](https://jsr.io/@cosys/posts) | [npm](https://www.npmjs.com/package/@cosys/posts) |
 | `@cosys/bridge` | Connects a foreign protocol to the peer network: an inbox, a codec to signed rows that each name their origin, and an outbox. Runs on a server. | [jsr](https://jsr.io/@cosys/bridge) | [npm](https://www.npmjs.com/package/@cosys/bridge) |
+| `@cosys/plugins` | A host for WebAssembly plugins: a module runs only if its SHA-256 is the one its manifest pins and it imports only the host functions its manifest grants, one event at a time. | [jsr](https://jsr.io/@cosys/plugins) | [npm](https://www.npmjs.com/package/@cosys/plugins) |
+| `@cosys/patro` | Bikram Sambat dates with no dependencies: AD to BS and back for BS 1970 to 2090, month and year lengths, the fiscal year, and month names in English and Nepali. | [jsr](https://jsr.io/@cosys/patro) | [npm](https://www.npmjs.com/package/@cosys/patro) |
+| `@cosys/meta` | An SDK for MACER records: records by level, a log that is only ever appended to, merges, models, views, seals and time, with its laws as seeded property tests. No dependencies. | [jsr](https://jsr.io/@cosys/meta) | [npm](https://www.npmjs.com/package/@cosys/meta) |
+| `@cosys/cbor` | Deterministic CBOR, from CBOR.js carried inside the package under its MIT licence, with types for the part the codecs use. | [jsr](https://jsr.io/@cosys/cbor) | [npm](https://www.npmjs.com/package/@cosys/cbor) |
+| `@cosys/macer` | The MACER records in TypeScript: types, CBOR codecs over `@cosys/cbor`, validity checks and JSON. | [jsr](https://jsr.io/@cosys/macer) | [npm](https://www.npmjs.com/package/@cosys/macer) |
 
 Each package has its own README in `packages/<name>/` with the API and examples.
 
@@ -47,9 +52,9 @@ the results for parties on different versions and for bounded storage, under the
 
 ## How this repository is made
 
-The packages are developed in a private repository, `cosys-work/tda`, next to the apps that use them. Each commit to `packages/` here is a sync of one release from there, and its message names the source commit. The workflow in `.github/workflows/publish.yml` publishes that release to JSR with provenance, so each version on JSR links back to the commit that built it.
+The packages are developed in a private repository, `cosys-work/tda`, next to the apps that use them. Each sync commit here brings one release from there, and its message names the source commit: the JSR copy of each package under `packages/`, and the npm copy under `npm/`. The workflow in `.github/workflows/publish.yml` publishes that release to JSR and npm with provenance, so each version links back to the commit that built it.
 
-Changes to `packages/` made here would be overwritten by the next sync, so please do not open pull requests against them. Issues are welcome, for the packages and for the proofs.
+Changes to `packages/` or `npm/` made here would be overwritten by the next sync, so please do not open pull requests against them. Issues are welcome, for the packages and for the proofs.
 
 ## Licence
 

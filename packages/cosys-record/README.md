@@ -2,6 +2,8 @@
 
 `@cosys/record` is the record substrate shared by the cosys packages: the part of an append-only, signed, peer-to-peer record that belongs to no particular kind of data. It holds local time with its UTC offset, the timestamp and row-reference primitives, the tombstone that a retraction is, the row as it travels between devices, the bytes a signed row's signature covers, and the registries through which each modality (health records, social posts, bridged lab results and so on) declares its own kinds, reference roles and views. It is for developers building an application or a network actor on top of `@cosys/peer`, `@cosys/posts` or `@cosys/bridge`, and for anyone writing a new modality that has to plug its kinds into that network.
 
+For a coding agent: [`skills/cosys-record/SKILL.md`](skills/cosys-record/SKILL.md) has short examples and the rules to keep.
+
 ## Status
 
 Version 0.1.0. This is an early release, and the API may change before 1.0.
@@ -151,7 +153,7 @@ The shapes of the rows a bridge writes into one record owner's log. It holds no 
 
 - `BRIDGE_MODALITY` (`'bridge'`), `BRIDGE_KINDS` (`bridge:import`, `bridge:message`, `bridge:ack`, `bridge:receipt`), type `BridgeKind`, `isBridgeKind(kind)`.
 - `BRIDGE_KIND_SPECS`: none of the four travels, all are authored by another unit, and the ack and receipt are control kinds.
-- `registerImportShapes(modality, shapes)`, `importShape(name)`: the registry of body shapes a `bridge:import` may carry, supplied by the modality that understands them.
+- `registerImportShapes(modality, shapes, standsFor?)`, `importShape(name)`, `importStandsFor(name)`: the registry of body shapes a `bridge:import` may carry, supplied by the modality that understands them, and for a shape a phone forwards, the modality's kind it stands for (so a patient's scope by that kind reaches the forwarded copy).
 - `FOREIGN_TEXT_MAX` (16,000), `BRIDGE_MESSAGE_MAX` (2,000).
 - `foreignObjectSchema`, type `ForeignObject`: the foreign object an import was translated from, inline when small or by SHA-256 digest when not.
 - `bridgeBodySchemas`, types `BridgeBody` and `BridgeBodyInput`: one body schema per bridge kind. Every body except the receipt must name exactly one `origin`.
@@ -292,8 +294,12 @@ The code enforces each of these, or states it in its own comments.
 | [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer)     | The networking half: identity, pairing, the wire, the mailbox, grants, revocation and erasure.                                                                                                | `@cosys/crypto`, `@cosys/record`.                |
 | [`@cosys/posts`](https://www.npmjs.com/package/@cosys/posts)   | The social modality: posts, reactions and reshares to a circle, with audience routing and landing rules.                                                                                      | `@cosys/crypto`, `@cosys/record`.                |
 | [`@cosys/bridge`](https://www.npmjs.com/package/@cosys/bridge) | The actor at the network's edge that turns a foreign protocol, such as a lab's FHIR or CSV export, into signed rows deposited into one patient's mailbox. Runs on a server, never on a phone. | `@cosys/crypto`, `@cosys/peer`, `@cosys/record`. |
+| [`@cosys/plugins`](https://www.npmjs.com/package/@cosys/plugins) | The plugin host: a WebAssembly module and its manifest, checked by size and SHA-256, run one event per call with only the host functions its manifest grants; the core plugins pinned in the build; signed listings and revocations. | `@cosys/crypto`, `zod` |
 | [`piroh`](https://crates.io/crates/piroh) (Rust)               | The iroh endpoint `@cosys/peer` drives as its direct transport.                                                                                                                               | `iroh`                                           |
 | [`prelay`](https://crates.io/crates/prelay) (Rust)             | The relay server: `iroh-relay` with an access check, so only the application's own builds can use it.                                                                                         | `iroh-relay`                                     |
+| [`cosys-plugin-conversations`](https://crates.io/crates/cosys-plugin-conversations) (Rust) | The conversations plugin: threads, reposts, quotes and reactions over the posts projection, as WebAssembly. | `serde_json` |
+| [`cosys-plugin-media`](https://crates.io/crates/cosys-plugin-media) (Rust) | The sound and video renderer: reads a container and describes it, as WebAssembly. | `serde_json` |
+| [`cosys-plugin-pdf`](https://crates.io/crates/cosys-plugin-pdf) (Rust) | The PDF renderer: each page's text, as WebAssembly. | `serde_json`, `miniz_oxide` |
 
 ## Licence
 

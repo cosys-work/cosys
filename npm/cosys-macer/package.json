@@ -1,0 +1,31 @@
+{
+  "name": "@cosys/macer",
+  "version": "0.3.0",
+  "description": "The MACER records in TypeScript, written by the emitter in spec/ (ADR-37 §9 as amended 2026-11-25): types, codecs over @cosys/cbor, validity and JSON. PLAN M56-5.",
+  "ring": [
+    "MA"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cosys/cbor": "0.3.0"
+  },
+  "license": "Apache-2.0",
+  "files": [
+    "src",
+    "skills",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "npm/cosys-macer"
+  }
+}

@@ -2,6 +2,8 @@
 
 `@cosys/peer` is the networking half of the cosys record substrate. It covers how one device proves who it is, how two people pair their devices and confirm the pairing by reading a short code to each other, and how two devices exchange sealed, append-only rows, either live over a stream or through a mailbox that holds ciphertext while one side is offline. It also covers grants that say what a peer may see, revocations that take a share back, and erasure requests that ask a holder to destroy what it holds and answer with a signed receipt. It has no transport and no vocabulary of its own: the transport, every network address and the kinds of rows that exist are supplied by the application. It was built for a patient-held health record app and a desktop app for clinics that read what patients share, and it is written so that any application with an append-only, per-device log can use it.
 
+For a coding agent: [`skills/cosys-peer/SKILL.md`](skills/cosys-peer/SKILL.md) has short examples and the rules to keep.
+
 ## Status
 
 Version 0.1.0. This is an early release and the API may change before 1.0.
@@ -44,7 +46,7 @@ Rows only parse once their kind is registered. The substrate's own kinds (`tombs
 
 ### Pairing and the confirmation code
 
-- Two people pair in three messages: an invite carrying the inviter's key and a commitment to a random nonce, a reply carrying the joiner's key and nonce, and a reveal of the inviter's nonce. `createPairingNonce`, `pairingCommitment`, `opensCommitment` and `pairingConfirmation` implement this, and `encodePairingMessage` / `decodePairingMessage` turn each `PairingMessage` into one line of text that survives being pasted into a chat app, with a checksum so a truncated paste fails.
+- Two people pair in three messages: an invite carrying the inviter's key and a commitment to a random nonce, a reply carrying the joiner's key and nonce and the commitment it answers, and a reveal of the inviter's nonce. `createPairingNonce`, `pairingCommitment`, `opensCommitment` and `pairingConfirmation` implement this, and `encodePairingMessage` / `decodePairingMessage` turn each `PairingMessage` into one line of text that survives being pasted into a chat app, with a checksum so a truncated paste fails.
 - `pairingConfirmation` derives a `ConfirmationCode` from both keys and both nonces: four picture ids from a list of 64 (`CONFIRMATION_EMOJI`, `CONFIRMATION_EMOJI_COUNT`) and six digits (`CONFIRMATION_DIGITS`). The display name is never an input.
 - `confirmationCode(a, b)` derives a code from two keys alone, for routes where one key arrives inside an operator-signed listing rather than through a chat.
 - `encodePairingInvite` / `decodePairingInvite` read and write the simpler key-and-name form. `PAIRING_URI_PREFIX`, `PAIRING_NONCE_BYTES` and `MAX_PAIRING_NAME_BYTES` are the format's constants.
@@ -141,18 +143,21 @@ import { bytesToHex } from '@cosys/crypto';
 // The seed comes from your secure storage; it is never logged or sent.
 const me = identityFromSeed('device-a', seed);
 const myNonce = createPairingNonce();
+const myCommitment = pairingCommitment(me.publicKey, myNonce);
 
 // 1. Send the invite.
 const invite = encodePairingMessage({
   kind: 'invite',
   peer: bytesToHex(me.publicKey),
   name: 'Asha',
-  commitment: pairingCommitment(me.publicKey, myNonce),
+  commitment: myCommitment,
 });
 
-// 2. When the reply arrives, send the reveal and show the code.
+// 2. When the reply arrives, check it answers this invite, then send the reveal and show the code.
+// A reply names the commitment it answers; one for any other invite is stale, and one from an
+// older app (`old_reply`) is refused with a word to update it.
 const reply = decodePairingMessage(replyText);
-if (reply?.kind === 'reply') {
+if (reply?.kind === 'reply' && reply.commitment === myCommitment) {
   const reveal = encodePairingMessage({ kind: 'reveal', nonce: myNonce });
   const code = pairingConfirmation({
     inviter: me.publicKey,
@@ -312,8 +317,12 @@ await provisioning.poke(me, peerKey); // optional wake-up; carries no content
 | [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer)     | The networking half: identity, pairing, the wire, the mailbox, grants, revocation and erasure.                                                                                          | `@cosys/crypto`, `@cosys/record`                |
 | [`@cosys/posts`](https://www.npmjs.com/package/@cosys/posts)   | The social modality: posts, reactions and reshares to a circle, with audience routing and landing rules.                                                                                | `@cosys/crypto`, `@cosys/record`                |
 | [`@cosys/bridge`](https://www.npmjs.com/package/@cosys/bridge) | The actor at the network's edge that turns a foreign protocol, such as a FHIR or CSV export, into signed rows deposited into one patient's mailbox. Runs on a server, never on a phone. | `@cosys/crypto`, `@cosys/peer`, `@cosys/record` |
+| [`@cosys/plugins`](https://www.npmjs.com/package/@cosys/plugins) | The plugin host: a WebAssembly module and its manifest, checked by size and SHA-256, run one event per call with only the host functions its manifest grants; the core plugins pinned in the build; signed listings and revocations. | `@cosys/crypto`, `zod` |
 | [`piroh`](https://crates.io/crates/piroh) (Rust)               | The iroh endpoint `@cosys/peer` drives as its direct transport.                                                                                                                         | `iroh`                                          |
 | [`prelay`](https://crates.io/crates/prelay) (Rust)             | The relay server: `iroh-relay` with an access check, so only the application's own builds can use it.                                                                                   | `iroh-relay`                                    |
+| [`cosys-plugin-conversations`](https://crates.io/crates/cosys-plugin-conversations) (Rust) | The conversations plugin: threads, reposts, quotes and reactions over the posts projection, as WebAssembly. | `serde_json` |
+| [`cosys-plugin-media`](https://crates.io/crates/cosys-plugin-media) (Rust) | The sound and video renderer: reads a container and describes it, as WebAssembly. | `serde_json` |
+| [`cosys-plugin-pdf`](https://crates.io/crates/cosys-plugin-pdf) (Rust) | The PDF renderer: each page's text, as WebAssembly. | `serde_json`, `miniz_oxide` |
 
 ## Licence
 

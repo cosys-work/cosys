@@ -1,0 +1,17 @@
+{
+  "name": "@cosys/patro",
+  "version": "0.3.0",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {},
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "skills/**/*.md",
+      "README.md",
+      "LICENSE"
+    ]
+  }
+}

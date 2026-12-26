@@ -44,7 +44,7 @@ export interface LogRecord {
 }
 
 /**
- * Where flushed records go. Implemented by `src/data/repo/app-log.ts`; the logger never
+ * Where flushed records go. Implemented by `@tapp/data/repo/app-log`; the logger never
  * imports the database, which is what lets the whole module be exercised in Vitest and
  * what lets it keep working while the database is down.
  */

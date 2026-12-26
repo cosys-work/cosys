@@ -1,0 +1,28 @@
+{
+  "name": "@cosys/cbor",
+  "version": "0.3.0",
+  "description": "Our name for the inlined CBOR.js (upstream/cyberphone/CBOR.js, ADR-01 §7 as amended 2026-11-24): a re-export, with the declarations for what our codecs use. ADR-37 §9a's profile is CBOR.js's deterministic encoding with no floats. PLAN M55-1.",
+  "ring": [
+    "MA"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "license": "Apache-2.0 AND MIT",
+  "files": [
+    "src",
+    "skills",
+    "README.md",
+    "vendor"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "npm/cosys-cbor"
+  }
+}

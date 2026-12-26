@@ -1,0 +1,8 @@
+{
+  "note": "A desk relay token (PLAN M51-16): clinic seed 0x07 repeated, directory seed 0x05 repeated, an entry that expires 2099-12-31 so the relay test holds. packages/peer/src/relay-desk.ts and packages/peer-relay/src/desk.rs both check it.",
+  "directoryKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+  "clinicKey": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "endpointId": "abababababababababababababababababababababababababababababababab",
+  "expiresAt": 4102358400,
+  "token": "d1.dGFwcC1jbGluaWMtZGlyZWN0b3J5L3YxClsxLCJlYTRhNmM2M2UyOWM1MjBhYmVmNTUwN2IxMzJlYzVmOTk1NDc3NmFlYmViZTdiOTI0MjFlZWE2OTE0NDZkMjJjIiwiRXhhbXBsZSBDbGluaWMgRCIsIlRFU1QtMDAwNCIsImZyZWUiLDEwLDMwLCIyMDI2LTEwLTAxVDAwOjAwOjAwLjAwMFoiLCIyMDk5LTEyLTMxVDAwOjAwOjAwLjAwMFoiXQ.6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1.0866628a42a7e89aa169a50c21d2bba5fbfc9aadfe6a82d420cdf436d6062ae79db17c333a22c8cf62771cf4fb62de3cf7d8fd8d82fc3570dfca278a076db903.45a50c3e590c86dd6304dbc0ebcebf67457e297a370b270bcefb62d614b38b4ce0cdf4a9070b713cb7e31df6866b385b4d9a0675b503828691e3d8e1f5f92d0a"
+}
