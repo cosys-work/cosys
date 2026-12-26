@@ -3,7 +3,8 @@
  * repository: tables arrive as JSON
  * (`{ "<name>": { "columns": [["<col>", "text" | "int" | "bool"], ...], "rows": [[...], ...] } }`),
  * SQL runs in DataFusion, rows come back as objects. Values reach SQL only as table rows, never
- * spliced into its text. The addon is built from `crates/cosys-datafusion` and placed at
+ * spliced into its text. Queries only: SQL or a Substrait plan that would define a table, write or
+ * change the session is refused, and a plan reads only the tables handed in, by name. The addon is built from `crates/cosys-datafusion` and placed at
  * `native/datafusion.node` beside `src/`, or named by `VT_DATAFUSION_ADDON` (the older
  * `VT_VIEWS_ADDON` name is still honoured); `loadDataFusion` is null where no addon is found.
  *
@@ -28,13 +29,14 @@ export interface ViewEngine {
   query(tables: Readonly<Record<string, Table>>, sql: string): Promise<Row[]>;
   /**
    * Runs a Substrait plan (protobuf bytes, as `produceSubstrait` returns) over the same tables,
-   * answering the same rows as the SQL it was produced from. Present only where the loaded
-   * addon exports it.
+   * answering the same rows as the SQL it was produced from. A plan reads only the tables handed
+   * in, by name, and one that would define, write or set anything is refused. Present only where
+   * the loaded addon exports it.
    */
   runSubstrait?(tables: Readonly<Record<string, Table>>, plan: Uint8Array): Promise<Row[]>;
   /**
-   * Produces Substrait plan bytes for `sql` over the same tables. Present only where the
-   * loaded addon exports it.
+   * Produces Substrait plan bytes for `sql` over the same tables, under the same read-only rule as
+   * `query`. Present only where the loaded addon exports it.
    */
   produceSubstrait?(tables: Readonly<Record<string, Table>>, sql: string): Promise<Uint8Array>;
 }
