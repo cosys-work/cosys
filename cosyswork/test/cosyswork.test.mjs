@@ -156,7 +156,6 @@ test('the command line lists, plans, copies and checks', () => {
   const plan = cli(['add', 'peer', 'qr', 'prelay', '--dry-run']);
   assert.match(plan.stdout, /\$ npm install @cosys\/peer @cosys\/crypto @cosys\/record @cosys\/qr\n/);
   assert.match(plan.stdout, /cargo install prelay --locked/);
-  assert.match(plan.stdout, /plain Node will not run/);
   assert.match(cli(['add', 'piroh']).stderr, /needs a Cargo.toml/);
   assert(!existsSync(join(root, '.agents')));
 

@@ -22,11 +22,11 @@ function run(command, ...args) {
 try {
   writeFileSync(join(root, 'package.json'), '{"private":true}');
   run(process.execPath, cli, 'add', 'peer', 'qr', '--dir', '.claude/skills');
-  run('npm', 'install', '--no-audit', '--no-fund', '-D', 'tsx', 'typescript', '@types/node');
+  run('npm', 'install', '--no-audit', '--no-fund', '-D', 'typescript', '@types/node');
   run('npx', 'tsc', '--noEmit', '--strict', '--noUncheckedIndexedAccess', '--allowImportingTsExtensions',
     '--module', 'esnext', '--moduleResolution', 'bundler', '--target', 'es2023', '--lib', 'es2023,dom',
     '--skipLibCheck', '--types', 'node', example);
-  run('npx', 'tsx', example);
+  run(process.execPath, example); // plain Node, which runs the libraries' compiled copies
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

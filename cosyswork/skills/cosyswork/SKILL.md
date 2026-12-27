@@ -143,5 +143,5 @@ A sync that makes either of these still reports `complete`.
 - Install every `@cosys` package from the same registry, in the same version: npm for Node, Bun and Expo,
   JSR for Deno. Before 0.5.0, two copies of `@cosys/record` did not share the kinds an app registered, and
   its rows did not travel.
-- The npm copies are TypeScript. Run them with tsx, Bun or a bundler, because plain Node refuses
-  TypeScript inside `node_modules`.
+- Use 0.5.1 or later on plain Node. Older npm copies are TypeScript, which Node refuses inside
+  `node_modules`.

@@ -13,17 +13,6 @@ export function managerOf(root) {
   return 'npm';
 }
 
-/** Tools that run or bundle TypeScript from node_modules, which plain Node refuses to do. */
-const RUNS_TYPESCRIPT = [
-  'tsx', 'vite', 'astro', 'expo', 'react-native', 'esbuild', 'webpack', 'rollup', 'rolldown', 'parcel',
-];
-
-export function runsTypeScript(root) {
-  const manifest = JSON.parse(read(join(root, 'package.json')) ?? '{}');
-  const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
-  return names.some((name) => RUNS_TYPESCRIPT.includes(name));
-}
-
 /**
  * The commands that add `names`: from JSR for Deno, from npm for everything else. JSR's npm mirror is
  * not offered: npm 12 refuses its packages unless it is told to allow remote ones.
