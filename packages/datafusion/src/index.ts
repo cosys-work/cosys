@@ -14,7 +14,7 @@
 import { existsSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The type of a table's column, as the addon reads it. */
@@ -44,13 +44,14 @@ export interface ViewEngine {
   produceSubstrait?(tables: Readonly<Record<string, Table>>, sql: string): Promise<Uint8Array>;
 }
 
-/** Where the addon is looked for when no environment variable names one: `native/datafusion.node` beside `src/`. */
-export const DEFAULT_ADDON: string = join(
-  dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'native',
-  'datafusion.node',
-);
+/**
+ * Where the addon is looked for when no environment variable names one: `native/datafusion.node` beside `src/`.
+ * Deno runs a package from JSR by its web address, with no folder of its own; there it is
+ * `native/datafusion.node` in the directory the program was started from.
+ */
+export const DEFAULT_ADDON: string = import.meta.url.startsWith('file:')
+  ? join(dirname(fileURLToPath(import.meta.url)), '..', 'native', 'datafusion.node')
+  : resolve('native', 'datafusion.node');
 
 /** DataFusion through the addon `VT_VIEWS_ADDON` names or the default build; null when neither is there. */
 export function loadDataFusion(
@@ -58,7 +59,7 @@ export function loadDataFusion(
 ): ViewEngine | null {
   const path = env['VT_DATAFUSION_ADDON']?.trim() || env['VT_VIEWS_ADDON']?.trim() || DEFAULT_ADDON;
   if (!existsSync(path)) return null;
-  const addon = createRequire(import.meta.url)(path) as {
+  const addon = createRequire(resolve(path))(resolve(path)) as {
     query(tables: string, sql: string): Promise<string>;
     querySubstrait?(tables: string, plan: Buffer): Promise<string>;
     sqlToSubstrait?(tables: string, sql: string): Promise<Buffer>;

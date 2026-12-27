@@ -14,7 +14,7 @@
 
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { SqlValue } from '@quereus/quereus';
@@ -26,13 +26,14 @@ interface ParquetAddon {
   parquetScan(path: string, projected: string[], filtersJson: string): string;
 }
 
-/** Where the addon is looked for when `VT_PARQUET_ADDON` is unset: `native/parquet.node` beside `src/`. */
-export const DEFAULT_ADDON: string = join(
-  dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'native',
-  'parquet.node',
-);
+/**
+ * Where the addon is looked for when `VT_PARQUET_ADDON` is unset: `native/parquet.node` beside `src/`.
+ * Deno runs a package from JSR by its web address, with no folder of its own; there it is
+ * `native/parquet.node` in the directory the program was started from.
+ */
+export const DEFAULT_ADDON: string = import.meta.url.startsWith('file:')
+  ? join(dirname(fileURLToPath(import.meta.url)), '..', 'native', 'parquet.node')
+  : resolve('native', 'parquet.node');
 
 /** The Parquet addon at `env.VT_PARQUET_ADDON` or the default build; null when neither is there. */
 export function loadParquetAddon(
@@ -40,7 +41,7 @@ export function loadParquetAddon(
 ): ParquetAddon | null {
   const path = env['VT_PARQUET_ADDON'] ?? DEFAULT_ADDON;
   if (!existsSync(path)) return null;
-  return createRequire(import.meta.url)(path) as ParquetAddon;
+  return createRequire(resolve(path))(resolve(path)) as ParquetAddon;
 }
 
 /** A `ParquetBridge` over local files through the addon. The file URI is a path. */
