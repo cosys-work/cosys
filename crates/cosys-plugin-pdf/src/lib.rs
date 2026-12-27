@@ -1,0 +1,54 @@
+//! **PDF**, the renderer for documents in posts (ADR-21 §7, ADR-24 §7; PLAN M22-6).
+//!
+//! A post may carry a PDF (`@cosys/posts/formats`). This module is handed the one the patient
+//! opened and reads each page's text; the app shows the pages as pictures from its own
+//! rasteriser, with this text beside them (founder, 2026-10-25). A scanned page has no text, and
+//! the app says so; a file it cannot read is refused, and the app shows its closed state.
+//!
+//! **What it may reach is the file and nothing else**: `cosys.file`, `cosys.file_into` and
+//! `cosys.render` are its only imports, and the host refuses a module that asks for more
+//! (`packages/plugins/src/host.ts`). It reads no projection, has no clock and no network.
+//!
+//! The reader lives in `pdf`, a plain module, so `cargo test` runs it on the laptop.
+
+pub mod pdf;
+
+#[cfg(target_arch = "wasm32")]
+mod abi {
+    #[link(wasm_import_module = "cosys")]
+    extern "C" {
+        /// The file's length in bytes, or -1 when none was handed over.
+        #[link_name = "file"]
+        fn host_file() -> i32;
+        /// Copies the file into `into`, which holds that many bytes.
+        #[link_name = "file_into"]
+        fn host_file_into(into: *mut u8);
+        /// The rendering, JSON.
+        #[link_name = "render"]
+        fn host_render(json: *const u8, len: usize);
+    }
+
+    /// Room for the event. Never freed: the host throws the whole instance away after one event.
+    #[no_mangle]
+    pub extern "C" fn cosys_alloc(len: usize) -> *mut u8 {
+        let mut buf = Vec::<u8>::with_capacity(len);
+        let ptr = buf.as_mut_ptr();
+        core::mem::forget(buf);
+        ptr
+    }
+
+    /// The event says only "render"; the file is what matters. 0 with a rendering, 1 without.
+    #[no_mangle]
+    pub unsafe extern "C" fn cosys_handle(_ptr: *const u8, _len: usize) -> i32 {
+        let len = host_file();
+        if len < 0 {
+            return 1;
+        }
+        let mut file = vec![0u8; len as usize];
+        host_file_into(file.as_mut_ptr());
+        let Some(rendering) = crate::pdf::render(&file) else { return 1 };
+        let json = rendering.to_string();
+        host_render(json.as_ptr(), json.len());
+        0
+    }
+}
