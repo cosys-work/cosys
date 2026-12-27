@@ -90,7 +90,7 @@ jobs:
             fi
             # npm can hold a version it took minutes ago without listing it yet, and then refuses it.
             if ! (cd "$1" && npm publish --provenance --access public) 2>&1 | tee publish.log; then
-              grep -q "Cannot publish over previously" publish.log || exit 1
+              grep -qi "cannot publish over" publish.log || exit 1
               echo "skip $name@$version (npm already has it)"
             fi
           }
