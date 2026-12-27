@@ -35,7 +35,7 @@ export interface BridgeNetwork {
    */
   publish(
     patients: readonly string[],
-    offers: readonly { readonly digest: string; readonly expiresAt: number }[],
+    offers: readonly { readonly digest: string; readonly expiresAt: number; readonly reusable?: boolean }[],
   ): Promise<void>;
   /** The patient's mailbox address, from their directory record. */
   addressOf(patient: string): Promise<MailboxAddress>;
@@ -103,6 +103,7 @@ export function createBridgeNetwork(options: BridgeNetworkOptions): BridgeNetwor
             .map((offer) => ({
               digest: offer.digest,
               until: new Date(offer.expiresAt).toISOString(),
+              ...(offer.reusable === true ? { reusable: true } : {}),
             })),
         },
         updatedAt: new Date(now()).toISOString(),

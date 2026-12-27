@@ -27,7 +27,8 @@ import type { BridgeState } from './state.ts';
  * own copy (the lab's record of its tests) is outside every receipt, as ADR-17's bounded claim
  * has it, and the operator's statement of that goes into every receipt, never left to be inferred.
  *
- * A request is answered once: a re-delivered one finds its answer recorded and is skipped.
+ * A request is answered once: a re-delivered one finds its answer recorded and is skipped. A receipt
+ * that could not be delivered is sent on the next run, listing the same rows.
  */
 export interface ErasureOptions {
   /** Rows collected from the bridge's mailbox; only `erasure_request` rows are read. */
@@ -74,12 +75,7 @@ export async function answerErasures(options: ErasureOptions): Promise<ErasureRe
       continue;
     }
     if (await options.state.answered(row.id)) continue;
-    const peeked =
-      options.state.rowIdsFor === undefined
-        ? null
-        : await options.state.rowIdsFor(asked.requester);
-    const rowIds =
-      peeked !== null ? peeked : (await options.state.forget(asked.requester)).rowIds;
+    const dropped = await options.state.forget(asked.requester, row.id);
     const at = now();
     await options.outbox.deliver(asked.requester, [
       {
@@ -89,13 +85,12 @@ export async function answerErasures(options: ErasureOptions): Promise<ErasureRe
           refs: [{ role: 'request', to: row.id, kind: 'entry' }],
           requestHash: erasureRequestDigest(row),
           purgedAt: at.toISOString(),
-          purged: [...rowIds],
+          purged: [...dropped.rowIds],
           backups: { retentionDays: options.backupWindowDays },
           foreignKeeps: options.foreignKeeps,
         },
       },
     ]);
-    if (peeked !== null) await options.state.forget(asked.requester);
     await options.state.markAnswered(row.id);
     report.answered += 1;
   }

@@ -26,6 +26,9 @@
 import { registerKinds, type KindSpec } from '@cosys/record/kinds';
 import { registerRefRoles } from '@cosys/record/refs';
 
+// Its payloads' versions travel with its kinds (PLAN M30-5).
+import './versions.ts';
+
 /** The modality's name, under which its kinds and roles are registered. */
 export const POSTS = 'posts';
 
@@ -36,6 +39,27 @@ export const POST_KINDS = [
   'public:reshare',
   'public:vote',
   'public:view',
+  /**
+   * A post's words as a signed Nostr event, for the operator's Nostr bridge and nobody else
+   * (founder, 2026-10-24; ADR-22 §5 as amended): the one row of this modality whose audience is
+   * a bridge. Its subject is the post; the event is a text note, or a deletion request for one.
+   * *2026-10-30:* written by the public posts app (ADR-25) and by no health app, which
+   * `check-share-gate.mjs` rule 6 holds; the kind stays here because the modality defines it.
+   */
+  'public:outward',
+  /**
+   * The Nostr accounts whose public notes come in, by key and nothing else (founder,
+   * 2026-10-24): addressed to the Nostr bridge alone, a newer list superseding the older.
+   * *2026-10-30:* in TApp, the accounts the patient added by hand and no others (ADR-22 call 6).
+   */
+  'public:follows',
+  /**
+   * A profile: the display name and the picture a person chose, and no other field (ADR-25 §3,
+   * Accepted 2026-10-30; PLAN M23). Pseudonymous by construction: there is no field for a legal
+   * name. A newer one supersedes the older. Defined here for the public posts app; no health app
+   * writes one.
+   */
+  'public:profile',
 ] as const;
 
 /** One of this modality's kinds. */
@@ -48,6 +72,12 @@ export const POST_REF_ROLES = [
   'reply_to',
   'mention',
   'collaborator',
+  /**
+   * The bridge a post was also sent outside the circle through (founder, 2026-10-24): named on
+   * the post, so everyone the post reaches sees that it left the circle too. *2026-10-30:* no
+   * health app writes it; a row that carries one from before is read as an ordinary post.
+   */
+  'beyond',
 ] as const;
 
 /** One of the roles this modality registers. */
@@ -59,9 +89,20 @@ const SPECS: { readonly [K in PostKind]: KindSpec } = {
   'public:reshare': { travels: false },
   'public:vote': { travels: false },
   'public:view': { travels: false },
+  'public:outward': { travels: false },
+  'public:follows': { travels: false },
+  'public:profile': { travels: false },
 };
 
 registerKinds(POSTS, SPECS);
+
+/**
+ * **A cohort's key, handed to one member** (ADR-24 §2 as amended 2026-11-11, founder; `cohort-key.ts`).
+ * Not a post, so not in `POST_KINDS`: it has a route of its own (`audienceRoute`, to the member it
+ * names and only from an account that holds the cohort), never a grant's.
+ */
+export const COHORT_KEY_KIND = 'cohort:key';
+registerKinds(POSTS, { [COHORT_KEY_KIND]: { travels: false } });
 registerRefRoles(POSTS, POST_REF_ROLES);
 
 /** Whether `kind` is one of this modality's kinds. */

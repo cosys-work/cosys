@@ -1,4 +1,5 @@
 import { relayAccessToken, type RelayAccessKey } from './relay-access.ts';
+import { environment } from './environment.ts';
 
 /**
  * The relay pass: Play Integrity behind a flag, the phone's half (ADR-15 §9 step 3, second
@@ -36,7 +37,13 @@ export function parseRelayAccessMode(value: unknown): RelayAccessMode {
 export const RELAY_PASS_VERSION = 'p1';
 
 const ENDPOINT_ID = /^[0-9a-f]{64}$/;
-const PASS = /^p1\.([a-z0-9-]{1,16})\.([0-9]{1,12})\.[0-9a-f]{64}$/;
+/**
+ * A pass our relay mints: `p1.` with an HMAC (64 hex), or `p2.` signed with Ed25519 (128 hex), which
+ * a listed operator's relay checks with public keys (PLAN M58-5; ADR-38 §3, call O3). The phone
+ * reads both the same way, and shows only a `p2.` to an operator's relay (PLAN M58-6).
+ */
+const PASS =
+  /^(?:p1\.([a-z0-9-]{1,16})\.([0-9]{1,12})\.[0-9a-f]{64}|p2\.([a-z0-9-]{1,16})\.([0-9]{1,12})\.[0-9a-f]{128})$/;
 /** What Play Integrity accepts as a Classic nonce: base64 web-safe, 16 to 500 characters. */
 const NONCE = /^[A-Za-z0-9_-]{16,500}={0,2}$/;
 
@@ -45,7 +52,7 @@ export function parseRelayPass(token: unknown): { kid: string; expiresAt: number
   if (typeof token !== 'string') return null;
   const match = PASS.exec(token);
   if (match === null) return null;
-  return { kid: match[1]!, expiresAt: Number(match[2]) };
+  return { kid: (match[1] ?? match[3])!, expiresAt: Number(match[2] ?? match[4]) };
 }
 
 /** Google Play's Classic integrity token over one nonce (`modules/play-integrity`). */
@@ -261,7 +268,7 @@ export interface RelayTokenSource {
 export function createRelayTokenSource(options: RelayTokenSourceOptions): RelayTokenSource {
   const cache = options.cache ?? createRelayPassCache();
   const store = options.store ?? null;
-  const now = options.now ?? (() => Date.now());
+  const now = options.now ?? (() => environment().now());
   const margin = options.renewMarginMs ?? RELAY_PASS_RENEW_MARGIN_MS;
   const stepMs = options.stepTimeoutMs ?? RELAY_PASS_STEP_TIMEOUT_MS;
   const refusedBackoff = options.refusedBackoffMs ?? RELAY_PASS_REFUSED_BACKOFF_MS;

@@ -1,0 +1,109 @@
+{
+  "note": "A fixed seed, never a real key: listing-vectors.json's. Built from server/catalogue-index.mjs (PLAN M22-10, M63-3). `early` lists the rated listing and an operator's revocation; `later`, issued after the listing's revocation, carries the revocation and no longer lists it. Both halves pass these.",
+  "seed": "0707070707070707070707070707070707070707070707070707070707070707",
+  "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "early": {
+    "statement": {
+      "version": 1,
+      "claim": "index",
+      "issuedAt": "2026-10-28T00:00:00.000Z",
+      "listings": [
+        {
+          "listing": {
+            "version": 1,
+            "manifest": {
+              "id": "example-threads",
+              "version": "1.2.0",
+              "abi": 1,
+              "provider": "abababababababababababababababababababababababababababababababab",
+              "module": {
+                "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+                "bytes": 1024
+              },
+              "grants": [
+                "read",
+                "describe"
+              ],
+              "reads": [
+                "posts"
+              ],
+              "views": [
+                "conversations"
+              ],
+              "formats": []
+            },
+            "provider": {
+              "name": "Example Provider (TEST)",
+              "approval": "TEST-0000 (not an approval)"
+            },
+            "name": {
+              "en": "Example threads",
+              "ne": "उदाहरण थ्रेड"
+            },
+            "summary": {
+              "en": "Shows your posts as threads.",
+              "ne": "तपाईंका पोस्टहरू थ्रेडमा देखाउँछ।"
+            },
+            "issuedAt": "2026-10-25T00:00:00.000Z",
+            "expiresAt": "2027-10-25T00:00:00.000Z",
+            "ageRating": "12+",
+            "contact": "reports@provider.example"
+          },
+          "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "signature": "f00c9a380eddd2bef1da9391b4bf70924c9257e1bb261f8c7de2d0251fea1b7a2464c9b50f546aed3b65375a61546b5de9912731bc39f24ab455110199a93402"
+        }
+      ],
+      "revoked": [],
+      "operatorsRevoked": [
+        {
+          "statement": {
+            "version": 1,
+            "claim": "revoked",
+            "id": "old-relay",
+            "revokedAt": "2026-10-27T00:00:00Z"
+          },
+          "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "signature": "a7ab3ea31b144201c7d3c3e2686cfa5530164848c988c1015d62bd2e868b7b33f4108d39bb451e518cabe12607df242befe68568cfa07fb47f190ed477031c0d"
+        }
+      ]
+    },
+    "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+    "signature": "59b8c9544d7988281b333cd44c3afe7a5d73ea0437a6cf6953ba76074353bbb85746a5a4d61de09f5553aa7f33a95741c3654d0acfe11efa39430938c15bd705"
+  },
+  "earlyBytesSha256": "c10ab32a85fa85f3f32a72c102d8485b7c1366ee0f967003740550f0a62aa634",
+  "later": {
+    "statement": {
+      "version": 1,
+      "claim": "index",
+      "issuedAt": "2026-11-02T00:00:00.000Z",
+      "listings": [],
+      "revoked": [
+        {
+          "statement": {
+            "version": 1,
+            "claim": "revoked",
+            "plugin": "example-threads",
+            "revokedAt": "2026-11-01T00:00:00.000Z"
+          },
+          "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "signature": "e177d3cc834777317d96c1bc67aa5c7d9b336f65fd92538565464e6cae419a99b68f6f295049cfdb2ed8d22da8572f4b8dbbfa821185fa09cd5a731cf0459800"
+        }
+      ],
+      "operatorsRevoked": [
+        {
+          "statement": {
+            "version": 1,
+            "claim": "revoked",
+            "id": "old-relay",
+            "revokedAt": "2026-10-27T00:00:00Z"
+          },
+          "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "signature": "a7ab3ea31b144201c7d3c3e2686cfa5530164848c988c1015d62bd2e868b7b33f4108d39bb451e518cabe12607df242befe68568cfa07fb47f190ed477031c0d"
+        }
+      ]
+    },
+    "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+    "signature": "79c18a38dc49943ae2337baf323e9d58efc1f14a408be1d0c736b34e0cdb3e370296c1bc1df668b20d66ac4b07f817fd10dcdaa066969d6e57ffe9f00ce8320a"
+  },
+  "laterBytesSha256": "f8a0b677f572ed00e77923ef0f49acb52f21af5a932ea6991ed7f3e67319c1f9"
+}

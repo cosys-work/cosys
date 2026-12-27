@@ -38,7 +38,7 @@ for (const folder of PACKAGES) {
   const deno = JSON.parse(readFileSync(join(from, 'deno.json'), 'utf8'));
   const to = join(out, folder);
   mkdirSync(to, { recursive: true });
-  cpSync(join(from, 'src'), join(to, 'src'), { recursive: true });
+  for (const dir of ['src', 'skills']) cpSync(join(from, dir), join(to, dir), { recursive: true });
   for (const extra of ['README.md', 'LICENSE']) {
     if (existsSync(join(from, extra))) cpSync(join(from, extra), join(to, extra));
   }
@@ -51,7 +51,7 @@ for (const folder of PACKAGES) {
     repository: { type: 'git', url: REPOSITORY },
     type: 'module',
     exports: deno.exports,
-    files: ['src/', 'README.md', 'LICENSE'],
+    files: ['src/', 'skills/', 'README.md', 'LICENSE'],
     publishConfig: { access: 'public' },
     ...(Object.keys(deps).length ? { dependencies: deps } : {}),
   };

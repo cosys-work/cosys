@@ -1,18 +1,32 @@
 # cosys packages
 
-The source of the seven `@cosys` TypeScript packages, exactly as they are published to JSR and npm. They are the shared layer under [TApp](https://cosys.work), a diabetes app, and its clinic desk app: cryptography, an append-only record, logging, QR codes, peer-to-peer sync, posts, and bridges to other systems. None of them knows about diabetes or any other domain.
+The source of the `@cosys` TypeScript packages, exactly as they are published to JSR and npm. Most are the shared layer under [TApp](https://cosys.work), a diabetes app, and its clinic desk app: cryptography, an append-only record, logging, QR codes, peer-to-peer sync, posts, and bridges to other systems. `@cosys/func` and `@cosys/graphoidal` stand on their own, as a small standard library and a course. `@cosys/parquet`, `@cosys/arrow-flight` and `@cosys/datafusion` open Apache Arrow's tools to TypeScript, through Rust addons in `crates/`. None of them knows about diabetes or any other domain.
 
-| Package | What it is | JSR | npm |
-| --- | --- | --- | --- |
-| `@cosys/crypto` | Primitives over `@noble`, pinned to exact versions: hashing, signing, ciphers, key agreement, a PIN verifier, base64 and ULIDs. | [jsr](https://jsr.io/@cosys/crypto) | [npm](https://www.npmjs.com/package/@cosys/crypto) |
-| `@cosys/record` | The substrate of an append-only record: timestamps, references and tombstones, signed rows, the registries of kinds, roles and claims, and views. | [jsr](https://jsr.io/@cosys/record) | [npm](https://www.npmjs.com/package/@cosys/record) |
-| `@cosys/log` | A typed logger: a closed code catalogue, primitive fields only, a buffered queue that never blocks, a sink the app supplies, and crash capture. | [jsr](https://jsr.io/@cosys/log) | [npm](https://www.npmjs.com/package/@cosys/log) |
-| `@cosys/qr` | A QR code encoder with no dependencies: byte mode at level M, versions 1 to 20. It returns the matrix; drawing is yours. | [jsr](https://jsr.io/@cosys/qr) | [npm](https://www.npmjs.com/package/@cosys/qr) |
-| `@cosys/peer` | Sync between devices: identity, pairing, an encrypted wire, a mailbox for delivery while offline, grants, revocation, and erasure with signed receipts. | [jsr](https://jsr.io/@cosys/peer) | [npm](https://www.npmjs.com/package/@cosys/peer) |
-| `@cosys/posts` | Posts, reactions, reshares, votes and views as signed rows addressed to an audience. | [jsr](https://jsr.io/@cosys/posts) | [npm](https://www.npmjs.com/package/@cosys/posts) |
-| `@cosys/bridge` | Connects a foreign protocol to the peer network: an inbox, a codec to signed rows that each name their origin, and an outbox. Runs on a server. | [jsr](https://jsr.io/@cosys/bridge) | [npm](https://www.npmjs.com/package/@cosys/bridge) |
+<!-- cosys-packages:start (written by scripts/check-package-list.mjs in cosys-work/tda) -->
 
-Each package has its own README in `packages/<name>/` with the API and examples.
+| Package               | What it is                                                                                                                                                                       | JSR                                       | npm                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
+| `@cosys/crypto`       | Primitives over `@noble`, pinned to exact versions: hashing, signing, ciphers, key agreement, a PIN verifier, base64 and ULIDs.                                                  | [jsr](https://jsr.io/@cosys/crypto)       | [npm](https://www.npmjs.com/package/@cosys/crypto)       |
+| `@cosys/record`       | The substrate of an append-only record: timestamps, references and tombstones, signed rows, the registries of kinds, roles and claims, and views.                                | [jsr](https://jsr.io/@cosys/record)       | [npm](https://www.npmjs.com/package/@cosys/record)       |
+| `@cosys/log`          | A typed logger: a closed code catalogue, primitive fields only, a buffered queue that never blocks, a sink the app supplies, and crash capture.                                  | [jsr](https://jsr.io/@cosys/log)          | [npm](https://www.npmjs.com/package/@cosys/log)          |
+| `@cosys/qr`           | A QR code encoder with no dependencies: byte mode at level M, versions 1 to 20. It returns the matrix; drawing is yours.                                                         | [jsr](https://jsr.io/@cosys/qr)           | [npm](https://www.npmjs.com/package/@cosys/qr)           |
+| `@cosys/peer`         | Sync between devices: identity, pairing, an encrypted wire, a mailbox for delivery while offline, grants, revocation, and erasure with signed receipts.                          | [jsr](https://jsr.io/@cosys/peer)         | [npm](https://www.npmjs.com/package/@cosys/peer)         |
+| `@cosys/posts`        | Posts, reactions, reshares, votes and views as signed rows addressed to an audience.                                                                                             | [jsr](https://jsr.io/@cosys/posts)        | [npm](https://www.npmjs.com/package/@cosys/posts)        |
+| `@cosys/bridge`       | Connects a foreign protocol to the peer network: an inbox, a codec to signed rows that each name their origin, and an outbox. Runs on a server.                                  | [jsr](https://jsr.io/@cosys/bridge)       | [npm](https://www.npmjs.com/package/@cosys/bridge)       |
+| `@cosys/plugins`      | A host for WebAssembly plugins: a module runs only if its SHA-256 is the one its manifest pins and it imports only the host functions its manifest grants, one event at a time.  | [jsr](https://jsr.io/@cosys/plugins)      | [npm](https://www.npmjs.com/package/@cosys/plugins)      |
+| `@cosys/patro`        | Bikram Sambat dates with no dependencies: AD to BS and back for BS 1970 to 2090, month and year lengths, the fiscal year, and month names in English and Nepali.                 | [jsr](https://jsr.io/@cosys/patro)        | [npm](https://www.npmjs.com/package/@cosys/patro)        |
+| `@cosys/meta`         | An SDK for MACER records: records by level, a log that is only ever appended to, merges, models, views, seals and time, with its laws as seeded property tests. No dependencies. | [jsr](https://jsr.io/@cosys/meta)         | [npm](https://www.npmjs.com/package/@cosys/meta)         |
+| `@cosys/cbor`         | Deterministic CBOR, from CBOR.js carried inside the package under its MIT licence, with types for the part the codecs use.                                                       | [jsr](https://jsr.io/@cosys/cbor)         | [npm](https://www.npmjs.com/package/@cosys/cbor)         |
+| `@cosys/macer`        | The MACER records in TypeScript: types, CBOR codecs over `@cosys/cbor`, validity checks and JSON.                                                                                | [jsr](https://jsr.io/@cosys/macer)        | [npm](https://www.npmjs.com/package/@cosys/macer)        |
+| `@cosys/func`         | A small functional standard library: `pipe`, `Maybe`, `Result`, `List`, `Task`, monoids and groups, and their laws as code that checks them, with a tutorial. No dependencies.   | [jsr](https://jsr.io/@cosys/func)         | [npm](https://www.npmjs.com/package/@cosys/func)         |
+| `@cosys/graphoidal`   | Graphs, hypergraphs and the categories they generate, on `@cosys/func`: search, shortest paths, topological order, paths and walks, with a tutorial.                             | [jsr](https://jsr.io/@cosys/graphoidal)   | [npm](https://www.npmjs.com/package/@cosys/graphoidal)   |
+| `@cosys/parquet`      | Local Parquet files as read-only SQL tables in Quereus, with columns and filters pushed down to a Rust addon you build.                                                          | [jsr](https://jsr.io/@cosys/parquet)      | [npm](https://www.npmjs.com/package/@cosys/parquet)      |
+| `@cosys/arrow-flight` | Starts an Arrow Flight SQL server on this machine over a folder of Parquet files, behind a token, through a Rust addon you build.                                                | [jsr](https://jsr.io/@cosys/arrow-flight) | [npm](https://www.npmjs.com/package/@cosys/arrow-flight) |
+| `@cosys/datafusion`   | SQL and Substrait queries over tables you pass in, run by DataFusion through a Rust addon you build. Queries only.                                                               | [jsr](https://jsr.io/@cosys/datafusion)   | [npm](https://www.npmjs.com/package/@cosys/datafusion)   |
+
+<!-- cosys-packages:end -->
+
+Each package has its own README in `packages/<name>/` with the API and examples, and a skill for coding agents in `packages/<name>/skills/`.
 
 The repository also holds Lean 4 proofs of the model behind the packages, in `proofs/`. See
 [Proofs](#proofs).
@@ -25,7 +39,7 @@ npx jsr add @cosys/peer       # Node.js or Bun, from JSR
 npm install @cosys/peer       # Node.js or Bun, from npm
 ```
 
-They run on Deno, Node.js and Bun. In a React Native or Expo app, install from npm: only the npm copy of `@cosys/crypto` carries the React Native entropy source.
+They run on Deno, Node.js and Bun. The npm copies are TypeScript sources, which Bun runs as they are. On Node.js, use a bundler or a loader such as [`tsx`](https://tsx.is): Node does not strip types from files in `node_modules`. On Deno, install from JSR. In a React Native or Expo app, install from npm: only the npm copy of `@cosys/crypto` carries the React Native entropy source.
 
 ## Proofs
 
@@ -47,9 +61,9 @@ the results for parties on different versions and for bounded storage, under the
 
 ## How this repository is made
 
-The packages are developed in a private repository, `cosys-work/tda`, next to the apps that use them. Each commit to `packages/` here is a sync of one release from there, and its message names the source commit. The workflow in `.github/workflows/publish.yml` publishes that release to JSR with provenance, so each version on JSR links back to the commit that built it.
+The packages are developed in a private repository, `cosys-work/tda`, next to the apps that use them. Each sync commit here brings one release from there, and its message names the source commit: the JSR copy of each package under `packages/`, and the npm copy under `npm/`. The workflow in `.github/workflows/publish.yml` publishes that release to JSR and npm with provenance, so each version links back to the commit that built it.
 
-Changes to `packages/` made here would be overwritten by the next sync, so please do not open pull requests against them. Issues are welcome, for the packages and for the proofs.
+Changes to `packages/` or `npm/` made here would be overwritten by the next sync, so please do not open pull requests against them. Issues are welcome, for the packages and for the proofs.
 
 ## Licence
 

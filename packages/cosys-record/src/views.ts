@@ -27,6 +27,42 @@ export interface RowView {
   project(row: SyncEntry): SyncEntry | null;
   /** Whether attachments travel with the rows it passes (a grant can still say no). */
   readonly attachments: boolean;
+  /**
+   * Whether the files of this one row travel, when the view has an answer for it (founder,
+   * 2026-10-22, ADR-24 §4 item 1; built 2026-10-30, PLAN M26-2). `undefined`, or no function at
+   * all, keeps the per-view rule above, so every view that answers nothing is unchanged. Asked
+   * only of a row the view passes as itself (`projectsItself`).
+   */
+  rowAttachments?(row: SyncEntry): boolean | undefined;
+  /**
+   * What goes beside a row this view passes, when it needs a statement to be checked (ADR-15 §4 as
+   * amended 2026-11-02): a lab's forwarded `bridge:import` goes with the bridge's signed directory
+   * entry, so the clinic checks who wrote it rather than trusting the phone. `undefined` for a
+   * row with nothing beside it, which is every row of every view but that route. The batch
+   * carries each distinct companion once (`companionsOf`).
+   */
+  companion?(row: SyncEntry): unknown;
+}
+
+/** The distinct companions `view` puts beside `rows`, in the order they first appear. */
+export function companionsOf(view: RowView, rows: readonly SyncEntry[]): unknown[] {
+  if (view.companion === undefined) return [];
+  const seen = new Set<string>();
+  const out: unknown[] = [];
+  for (const row of rows) {
+    const companion = view.companion(row);
+    if (companion === undefined) continue;
+    const key = JSON.stringify(companion);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(companion);
+  }
+  return out;
+}
+
+/** Whether the files of `row`, which `view` passes as itself, travel with it. */
+export function attachmentsTravel(view: RowView, row: SyncEntry): boolean {
+  return view.rowAttachments?.(row) ?? view.attachments;
 }
 
 /** Whether `view` sends `row` as it is, rather than a projection of it or nothing. */

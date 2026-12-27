@@ -20,6 +20,7 @@ import {
   parsePostPayload,
   POST_PAYLOAD_SCHEMAS,
   viewSettingOf,
+  type OutwardEvent,
   type PostPayload,
   type ViewSetting,
   type Vote,
@@ -52,12 +53,14 @@ function write(
   lookup: PostLookup,
   now: number,
   supersedesId: string | null = null,
+  attachments: readonly string[] = [],
 ): SyncEntry {
   const parsed = POST_PAYLOAD_SCHEMAS[kind].safeParse({ refs: normaliseRefs(refs), ...body });
   if (!parsed.success) throw new PostRefused(parsed.error.issues.map((issue) => issue.message));
   const payload = JSON.stringify(parsed.data);
   if (payload.length > PAYLOAD_MAX) throw new PostRefused([TOO_LONG]);
-  const problems = postGateProblems({ kind, payload }, [], lookup);
+  // The files' digests, so the gate sees at writing what it sees again at sending (PLAN M25-10).
+  const problems = postGateProblems({ kind, payload }, attachments, lookup);
   if (problems.length > 0) throw new PostRefused(problems);
   const at = new Date(now).toISOString();
   return {
@@ -98,14 +101,24 @@ export function createPost(
     readonly collaborators?: readonly string[];
     /** Who learns it was opened; nobody unless the author chooses (ADR-24 §7). */
     readonly views?: ViewSetting;
+    /** Replies off for this post (ADR-24 §7; PLAN M30-5): a version 2 payload, downgraded for older phones. */
+    readonly replies?: 'off';
     /** The editor's Yjs state, base64 (`postDocSchema`); left off when the row would not fit. */
     readonly doc?: string;
+    /**
+     * The bridge this post also goes outside the circle through (founder, 2026-10-24), by key.
+     * Named on the post, so the circle sees it left; the words go there as `createOutward`.
+     */
+    readonly beyond?: string;
+    /** The sha256 of each file the post carries, for the gate (PLAN M25-10). */
+    readonly attachments?: readonly string[];
   },
   lookup: PostLookup,
   now: number = Date.now(),
 ): SyncEntry {
   const refs = [
     ...addressedBy(author, input.audience),
+    ...(input.beyond === undefined ? [] : [keyRef('beyond', input.beyond)]),
     ...(input.replyTo === undefined ? [] : [entryRef('reply_to', input.replyTo)]),
     ...(input.mentions ?? []).map((unit) => keyRef('mention', unit)),
     ...(input.collaborators ?? []).map((unit) => keyRef('collaborator', unit)),
@@ -114,10 +127,16 @@ export function createPost(
   return writeWithDoc(
     author,
     refs,
-    { text: input.text, ...(views === 'none' ? {} : { views }) },
+    {
+      text: input.text,
+      ...(views === 'none' ? {} : { views }),
+      ...(input.replies === 'off' ? { v: 2 as const, replies: 'off' as const } : {}),
+    },
     input.doc,
     lookup,
     now,
+    null,
+    input.attachments ?? [],
   );
 }
 
@@ -136,13 +155,24 @@ function writeWithDoc(
   lookup: PostLookup,
   now: number,
   supersedesId: string | null = null,
+  attachments: readonly string[] = [],
 ): SyncEntry {
-  if (doc === undefined) return write('public:post', author, refs, body, lookup, now, supersedesId);
+  if (doc === undefined)
+    return write('public:post', author, refs, body, lookup, now, supersedesId, attachments);
   try {
-    return write('public:post', author, refs, { ...body, doc }, lookup, now, supersedesId);
+    return write(
+      'public:post',
+      author,
+      refs,
+      { ...body, doc },
+      lookup,
+      now,
+      supersedesId,
+      attachments,
+    );
   } catch (error) {
     if (!(error instanceof PostRefused) || !error.problems.includes(TOO_LONG)) throw error;
-    return write('public:post', author, refs, body, lookup, now, supersedesId);
+    return write('public:post', author, refs, body, lookup, now, supersedesId, attachments);
   }
 }
 
@@ -156,7 +186,12 @@ function writeWithDoc(
 export function revisePost(
   writer: PostAuthor,
   post: Pick<SyncEntry, 'id' | 'payload'>,
-  change: { readonly text: string; readonly doc?: string },
+  change: {
+    readonly text: string;
+    readonly doc?: string;
+    /** The sha256 of each file this version adds, for the gate (PLAN M25-10). */
+    readonly attachments?: readonly string[];
+  },
   lookup: PostLookup,
   now: number = Date.now(),
 ): SyncEntry {
@@ -168,7 +203,16 @@ export function revisePost(
     throw new PostRefused(['only its author or a collaborator it names writes a new version']);
   }
   const { refs, ...body } = revision;
-  return writeWithDoc(writer, refs, body, change.doc, lookup, now, post.id);
+  return writeWithDoc(
+    writer,
+    refs,
+    body,
+    change.doc,
+    lookup,
+    now,
+    post.id,
+    change.attachments ?? [],
+  );
 }
 
 /** A vote, addressed to the post's audience so its totals are theirs to see (ADR-24 §7). */
@@ -251,5 +295,86 @@ export function createReshare(
     input.text === undefined ? {} : { text: input.text },
     lookup,
     now,
+  );
+}
+
+/**
+ * **A post's words, signed as a Nostr event, for the bridge that takes them outside the circle**
+ * (founder, 2026-10-24; ADR-22 §5 as amended). The event is signed on the phone before this is
+ * called (`@cosys/peer`'s `nostrTextNote` over `outwardText(post.text)`, or `nostrDeletion`);
+ * this row only carries it, addressed to the bridge and about the post, and it goes nowhere else.
+ */
+export function createOutward(
+  author: PostAuthor,
+  input: {
+    /** The post this is the words of, or the deletion of. */
+    readonly post: string;
+    /** The bridge, by key: the row's one audience. */
+    readonly bridge: string;
+    /** As `@cosys/peer` signs it; the schema holds it to `OutwardEvent`'s shape. */
+    readonly event: Omit<OutwardEvent, 'kind' | 'tags'> & {
+      readonly kind: number;
+      readonly tags: readonly (readonly string[])[];
+    };
+  },
+  lookup: PostLookup,
+  now: number = Date.now(),
+): SyncEntry {
+  return write(
+    'public:outward',
+    author,
+    [...addressedBy(author, [input.bridge]), entryRef('subject', input.post)],
+    { event: input.event },
+    lookup,
+    now,
+  );
+}
+
+/**
+ * **The Nostr accounts whose public notes come in, for the bridge alone** (founder, 2026-10-24).
+ * Keys only. A newer list supersedes the one before (`previous`), so the bridge always holds one.
+ */
+export function createFollows(
+  author: PostAuthor,
+  input: { readonly bridge: string; readonly keys: readonly string[]; readonly previous?: string },
+  lookup: PostLookup,
+  now: number = Date.now(),
+): SyncEntry {
+  return write(
+    'public:follows',
+    author,
+    addressedBy(author, [input.bridge]),
+    { keys: [...new Set(input.keys)].sort() },
+    lookup,
+    now,
+    input.previous ?? null,
+  );
+}
+
+/**
+ * A profile by `author` (ADR-25 §3): a display name and optionally a picture, by the id of the one
+ * attachment the profile will carry, shown to `input.audience`. A newer one names the one it
+ * replaces (`previous`). Throws `PostRefused` for a name that is not one short line, or any field a
+ * profile does not have.
+ */
+export function createProfile(
+  author: PostAuthor,
+  input: {
+    readonly audience: readonly string[];
+    readonly name: string;
+    readonly picture?: string;
+    readonly previous?: string;
+  },
+  lookup: PostLookup,
+  now: number = Date.now(),
+): SyncEntry {
+  return write(
+    'public:profile',
+    author,
+    addressedBy(author, input.audience),
+    { name: input.name, ...(input.picture === undefined ? {} : { picture: input.picture }) },
+    lookup,
+    now,
+    input.previous ?? null,
   );
 }
