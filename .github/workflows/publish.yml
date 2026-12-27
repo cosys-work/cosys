@@ -80,7 +80,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          set -e
+          set -eo pipefail
           publish() {
             name=$(node -p "require('./$1/package.json').name")
             version=$(node -p "require('./$1/package.json').version")
@@ -88,7 +88,11 @@ jobs:
               echo "skip $name@$version (already published)"
               return
             fi
-            (cd "$1" && npm publish --provenance --access public)
+            # npm can hold a version it took minutes ago without listing it yet, and then refuses it.
+            if ! (cd "$1" && npm publish --provenance --access public) 2>&1 | tee publish.log; then
+              grep -q "Cannot publish over previously" publish.log || exit 1
+              echo "skip $name@$version (npm already has it)"
+            fi
           }
           for folder in $(node -p "require('./npm/publish-order.json').join(' ')"); do
             publish "npm/$folder"
