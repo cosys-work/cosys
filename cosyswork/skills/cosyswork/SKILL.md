@@ -66,6 +66,13 @@ each library has a skill of its own with the details.
 Add what you need, and its skill, with `npx cosyswork add peer qr`. Read the library's skill before
 you write code against it.
 
+## Start from the starter
+
+For a new app on Node, run `npx cosyswork new my-app`. It has every step below already working, over
+SQLite, TCP and a mailbox on disk, with tests. Change `src/app.ts` first, keep `npm test` passing, and
+read its README for what it leaves to the app. In an existing project, or for a phone or a browser, copy
+what fits from its `src/cosy` and replace the store and the connection.
+
 ## Build in this order
 
 1. **Rows.** List what the app writes and register each kind with `@cosys/record`. Decide now which
@@ -93,7 +100,8 @@ replace one in-memory part at a time.
   such as TCP or a browser, write a `PeerTransport`. The key a caller claims is enough for `remoteKey`,
   because the handshake proves it.
 - **A relay**, which `prelay` is, for devices that cannot see each other.
-- **A mailbox** for delivery while offline: CouchDB, and a service you write that hands out its tokens.
+- **A mailbox** for delivery while offline: the starter's `mailbox.ts` on a computer that stays on, or
+  CouchDB and a service you write that hands out its tokens.
   The other device must send its `addressOf` first; nobody else can make it.
 
 Tell the person which of these the plan needs before you start. Never point an app at a public relay

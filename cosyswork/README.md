@@ -6,6 +6,12 @@ each one. A skill is a short [Agent Skills](https://agentskills.io) file with wo
 
 ## Start
 
+For a new app:
+
+```sh
+npx cosyswork new my-app      # a small app that already pairs, syncs and leaves mail
+```
+
 In a project with a `package.json`, a `deno.json` or a `Cargo.toml`:
 
 ```sh
@@ -23,6 +29,7 @@ the project does not show which you use. Name another folder with `--dir`.
 
 | Command | What it does |
 | --- | --- |
+| `cosyswork new <folder>` | Copies the starter app, installs it and gives your agent the skills. |
 | `cosyswork list [--json]` | Shows the catalogue. |
 | `cosyswork add <library...>` | Installs with your package manager and copies the skills. `--dry-run` prints the commands and runs nothing. |
 | `cosyswork skills` | Copies the skills again, in the versions installed. Run it after an upgrade. |
@@ -92,6 +99,12 @@ Vite. Plain Node refuses TypeScript inside `node_modules`. Deno uses the JSR cop
 
 Do not install the JSR copies through npm. `@cosys/peer` then gets its own copy of `@cosys/record`,
 does not know the kinds your app registers, and sends none of their rows.
+
+## The starter
+
+[`starter`](starter) is a working app for Node 22.13 or later, with a process for each device. It keeps rows
+in SQLite, connects over TCP, and leaves sealed mail on a mailbox you run. The code is copied into your
+project for you to change. Its [README](starter/README.md) says what it leaves to you.
 
 ## An example
 

@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { GROUPS, find, isCrate } from '../src/catalogue.mjs';
 import { installCommands, managerOf, runsTypeScript } from '../src/project.mjs';
+import { copyStarter } from '../src/starter.mjs';
 import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.mjs';
 
 const HELP = `cosyswork: build peer-to-peer, local-first apps with the @cosys libraries and your agent
 
+  cosyswork new <folder>          start an app: two devices that pair, sync and leave each other mail
   cosyswork list [--json]         the libraries, and what each helps with
   cosyswork add <library...>      install libraries and give your agent their skills
   cosyswork skills [--force]      copy the skills of every installed library again
@@ -17,7 +19,7 @@ const HELP = `cosyswork: build peer-to-peer, local-first apps with the @cosys li
 
   --with <npm|pnpm|yarn|bun|deno>  the package manager, when the lockfile does not say
   --dir <folder>                   where skills go, when it is not .claude/skills or .agents/skills
-  --dry-run                        with add: print the commands and run nothing
+  --dry-run                        with new and add: print the commands and run nothing
 `;
 
 const fail = (message) => {
@@ -53,7 +55,7 @@ function list() {
   console.log('\nAdd one with: npx cosyswork add peer');
 }
 
-async function skills() {
+async function skills(root = process.cwd()) {
   const { skills: wanted, without } = await wantedSkills(root);
   for (const folder of skillFolders(root, values)) {
     const results = writeSkills(folder, wanted, values);
@@ -76,6 +78,20 @@ async function check() {
   if (wrong.length === 0) return console.log(`${wanted.length} skills are up to date`);
   console.error(wrong.join('\n'));
   fail('run "npx cosyswork skills"');
+}
+
+async function create() {
+  if (names.length !== 1) fail('name one folder, for example: cosyswork new my-app');
+  const manager = values.with ?? 'npm';
+  if (!['npm', 'pnpm', 'yarn'].includes(manager)) fail('the starter runs on Node: use --with npm, pnpm or yarn');
+  const folder = resolve(root, names[0]);
+  if (values['dry-run']) return console.log(`copy the starter to ${folder}\n$ ${manager} install`);
+  copyStarter(folder);
+  console.log(`$ ${manager} install`);
+  const { status, error } = spawnSync(manager, ['install'], { stdio: 'inherit', cwd: folder });
+  if (status !== 0) fail(error ? `${manager}: ${error.message}` : `${manager} exited with ${status}`);
+  await skills(folder);
+  console.log(`\nYour app is in ${names[0]}. Read its README, then run "${manager} test" there.`);
 }
 
 async function add() {
@@ -121,7 +137,7 @@ if (values.version) {
 } else if (values.help || !command) {
   console.log(HELP);
 } else {
-  const run = { list, add, skills, check }[command] ?? fail(`no command called ${command}\n\n${HELP}`);
+  const run = { new: create, list, add, skills: () => skills(), check }[command] ?? fail(`no command called ${command}\n\n${HELP}`);
   try {
     await run();
   } catch (error) {
