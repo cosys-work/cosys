@@ -1,0 +1,21 @@
+name: Windows check
+on:
+  push:
+    branches: [windows-check]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: addons-win32-x64, path: out, run-id: 52122083378, github-token: '${{ github.token }}' }
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: 2.9.10 }
+      - run: |
+          here=$(pwd -W); ls -l out
+          export VT_PARQUET_ADDON="$here/out/parquet.node" VT_FLIGHT_ADDON="$here/out/flight.node" VT_DATAFUSION_ADDON="$here/out/datafusion.node"
+          deno run -A --no-lock scripts/check-skills.mjs
