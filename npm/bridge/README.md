@@ -18,7 +18,7 @@ Tests are not part of the published package.
 npm install @cosys/bridge zod
 ```
 
-It is also on JSR as [`@cosys/bridge`](https://jsr.io/@cosys/bridge): `deno add jsr:@cosys/bridge`. On Node.js or Bun, install from npm: `npx jsr add` can give each package its own copy of `@cosys/record`, and a kind registered in one is unknown to the other.
+It is also on JSR as [`@cosys/bridge`](https://jsr.io/@cosys/bridge): `deno add jsr:@cosys/bridge`. On Node.js or Bun, install from npm.
 
 `@cosys/bridge` depends on three sibling packages, installed with it:
 

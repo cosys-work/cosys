@@ -8,7 +8,7 @@ import { createErasureRequest, erasureRoute, honourErasure, readErasureReceipt }
 import { identityFromSeed } from '../src/identity.ts';
 import { createLoopbackNetwork } from '../src/loopback.ts';
 import type { SyncEntry } from '../src/messages.ts';
-import { runSession } from '../src/session.ts';
+import { admitAny, runSession } from '../src/session.ts';
 import { createMemoryStore } from '../src/store.ts';
 
 registerKinds('test_erasure_post_rows', { glucose: { travels: true } });
@@ -73,6 +73,7 @@ describe('honourErasure post-request row preservation', () => {
         store: patientStore,
         view: erasureRoute(clinicHex, FULL_VIEW, [request]),
         authors: true,
+        admit: admitAny,
         isInitiator: true,
       }),
       runSession(cStream, {
@@ -80,6 +81,7 @@ describe('honourErasure post-request row preservation', () => {
         store: clinicStore,
         view: FULL_VIEW,
         authors: false,
+        admit: admitAny,
         isInitiator: false,
       }),
     ]);

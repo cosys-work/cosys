@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- No change here: the `@cosys` packages are released together.
+
 ## 0.4.2
 
 - The README lists all the `@cosys` packages. No code changed.

@@ -102,8 +102,8 @@ export { chunksOf, createMemoryStore } from './store';
 export type { ConnectionPath, PeerReach, PeerStream, PeerTransport } from './transport';
 export { PeerStreamError } from './transport';
 
-export type { CataloguePort, SessionOptions, SyncResult } from './session';
-export { runSession } from './session';
+export type { AdmitRow, CataloguePort, SessionOptions, SyncResult } from './session';
+export { admitAny, admitDevices, runSession } from './session';
 
 export type {
   Mailbox,

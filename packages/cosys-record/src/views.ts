@@ -18,6 +18,7 @@
 
 import { isKind, SUBSTRATE } from './kinds.ts';
 import type { SyncEntry } from './row.ts';
+import { sharedMap } from './shared.ts';
 
 /** A view, made: what a peer is allowed to be told, row by row. */
 export interface RowView {
@@ -107,7 +108,7 @@ interface Registered extends ViewSpec {
   readonly modality: string;
 }
 
-const registry = new Map<string, Registered>([
+const registry = sharedMap<string, Registered>('views', () => [
   ['full', { modality: SUBSTRATE, reads: '*', writes: null, make: () => FULL_VIEW }],
 ]);
 

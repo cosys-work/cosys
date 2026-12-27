@@ -54,6 +54,7 @@ The two people compare the code before either device trusts the other.
 ```ts
 import { ulid } from '@cosys/crypto/ulid';
 import {
+  admitDevices,
   createLoopbackNetwork,
   createMemoryStore,
   FULL_VIEW,
@@ -93,22 +94,23 @@ const [fromAsha, atBina] = await Promise.all([
     identity: asha,
     store: createMemoryStore([row]),
     isInitiator: true,
+    admit: admitDevices([bina.deviceId]),
   }),
   runSession(answered, {
     ...shared,
     identity: bina,
     store: createMemoryStore(),
     isInitiator: false,
-    admit: (row) => row.deviceId === asha.deviceId, // whose rows this peer may bring
+    admit: admitDevices([asha.deviceId]), // whose rows this peer may bring
   }),
 ]);
 fromAsha.status; // => 'complete'
 atBina.received.inserted; // => 1
 ```
 
-A device's rows are sent in the order of their ids, from the last one the peer holds. A row whose id
-is earlier than that is never sent, and the session still says `complete`. Take the time for a new id
-from `nextRowTime`, which stays ahead of the last one even when the clock is set back:
+A device's rows are sent in the order of their ids, from the last one the peer holds. A row written
+later under an earlier id is behind that point and is not sent. Avoid it by taking the time for a new
+id from `nextRowTime`, which stays ahead of the last one even when the clock is set back:
 
 ```ts
 import { nextRowTime } from '@cosys/record/timeline';
@@ -116,6 +118,15 @@ import { nextRowTime } from '@cosys/record/timeline';
 const clockSetBack = Date.now() - 3_600_000;
 const nextId = ulid(nextRowTime({ now: clockSetBack, own: row.id, others: null }));
 nextId > row.id; // => true
+```
+
+When it does happen, the side that is short says so. `behind` names each log and how many rows are
+missing, and passing those ids as `askWhole` to the next session brings them:
+
+```ts
+atBina.behind; // => []
+const nextOptions = { askWhole: atBina.behind.map((log) => log.deviceId) };
+nextOptions.askWhole.length; // => 0
 ```
 
 ## Share, then stop
@@ -142,12 +153,15 @@ ended?.project(row) ?? null; // => null
 ## Rules
 
 - Import from the root.
-- Pass `viewForState(...)` as `view` to `runSession`. It gives `null` when nothing was ever granted, and
-  a session cannot take that: do not start one, or pass `FULL_VIEW` with `authors: false` to receive
-  and send nothing. Otherwise `FULL_VIEW` is for tests and a person's own devices.
-- Pass `admit`. Rows are not signed one by one, so it alone says whose rows a peer may bring. Without
-  it, only rows under this device's own id are refused.
-- Give every new row an id from `nextRowTime`, or it may never sync.
+- Pass `viewForState(...)` as `view` to `runSession`. It is `null` when nothing was ever granted, and a
+  session given `null` sends nothing and still receives. `FULL_VIEW` is for tests and a person's own
+  devices.
+- `admit` is required: rows are not signed one by one, so it alone says whose rows a peer may bring.
+  Use `admitDevices` with the device ids you know are that person's. `admitAny` is for tests and a
+  person's own devices.
+- Give every new row an id from `nextRowTime`, and look at `behind` after a session. Rows you refused
+  or erased count in it too, so a log still named after `askWhole` is short on purpose.
+- `askWhole` asks for erased rows again as well. Send through `erasureRoute` so they stay gone.
 - Never log or send an identity seed, a nonce before its reveal, or a pairing code.
 - Never trust a peer until the confirmation codes match.
 - Every server address is configuration. The package has none built in.
