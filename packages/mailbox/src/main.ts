@@ -91,7 +91,7 @@ export function start(config: MailboxConfig): void {
         () => console.error('the sweep could not reach CouchDB'),
       );
     };
-    setInterval(sweep, config.sweepMs).unref();
+    setInterval(sweep, config.sweepMs);
   }
 }
 

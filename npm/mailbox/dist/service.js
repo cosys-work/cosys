@@ -15,6 +15,7 @@
  *
  * @module
  */
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { createServer, } from 'node:http';
 import { callerKey, UNKNOWN_ADDRESS } from "./address.js";
