@@ -1,0 +1,67 @@
+name: Relay agreement
+
+# Connects piroh through prelay, with the right token and with wrong ones
+# (crates/relay-agreement). prelay is fixed to one iroh-relay and piroh takes any iroh 1.x, so it
+# runs on the iroh piroh is locked to and on the newest one, and once a week for a new iroh.
+on:
+  pull_request:
+    paths: &paths
+      - 'crates/piroh/**'
+      - 'crates/prelay/**'
+      - 'crates/relay-agreement/**'
+      - '.github/workflows/relay-agreement.yml'
+  push:
+    branches: [main]
+    paths: *paths
+  schedule:
+    - cron: '20 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  agreement:
+    name: piroh through prelay, ${{ matrix.iroh }} iroh
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        iroh: [locked, newest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build prelay
+        run: cargo build --locked --manifest-path crates/prelay/Cargo.toml
+
+      # The test has no lockfile of its own, so without this one cargo picks the newest iroh.
+      - name: Take piroh's lockfile
+        if: ${{ matrix.iroh == 'locked' }}
+        run: cp crates/piroh/Cargo.lock crates/relay-agreement/Cargo.lock
+
+      - name: Connect piroh through prelay
+        env:
+          PRELAY_BIN: ${{ github.workspace }}/crates/prelay/target/debug/prelay
+        run: |
+          cargo test --manifest-path crates/relay-agreement/Cargo.toml
+          echo "iroh $(grep -A1 '^name = "iroh"$' crates/relay-agreement/Cargo.lock | tail -1)" >> "$GITHUB_STEP_SUMMARY"
+
+  token:
+    name: '@cosys/peer makes the token'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Ask the published @cosys/peer for the token
+        run: |
+          mkdir "$RUNNER_TEMP/peer" && cd "$RUNNER_TEMP/peer"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @cosys/peer
+          node "$GITHUB_WORKSPACE/crates/relay-agreement/peer-token.mjs" "$GITHUB_WORKSPACE/crates/relay-agreement/tests/agreement.rs"

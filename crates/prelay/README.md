@@ -6,7 +6,7 @@ The phones that use it run [`piroh`](https://crates.io/crates/piroh), driven by 
 
 ## Status
 
-Version 0.1.0. This is an early release and the configuration and the library API may change before 1.0.
+Version 0.1.2. This is an early release and the configuration and the library API may change before 1.0.
 
 The crate is a binary, `prelay`, with a library of the same name beside it.
 
@@ -16,7 +16,18 @@ The crate is a binary, `prelay`, with a library of the same name beside it.
 cargo install prelay --locked
 ```
 
-That installs the `prelay` binary. The relay protocol is the one thing both ends must agree on, so `iroh-relay` is pinned to exactly 1.2.0, the version `piroh` is built against.
+That installs the `prelay` binary. The relay protocol is the one thing both ends must agree on, so `iroh-relay` is pinned to exactly 1.2.0.
+
+## Which devices it works with
+
+These versions of `prelay` and [`piroh`](https://crates.io/crates/piroh) have been tested together:
+
+| `piroh` | with iroh | `prelay` | with iroh-relay |
+| ------- | --------- | -------- | --------------- |
+| 0.1.2   | 1.2.0     | 0.1.2    | 1.2.0           |
+| 0.1.2   | 1.7.0     | 0.1.2    | 1.2.0           |
+
+In each pair, a device with its own token gets through the relay to another device, and one with a wrong token or none is refused. [CI](https://github.com/cosys-work/cosys/actions/workflows/relay-agreement.yml) runs that test when either crate changes, and every week against the newest iroh 1.x. Versions of iroh between these two have not been tested.
 
 ## Running it
 

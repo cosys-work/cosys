@@ -1,0 +1,13 @@
+[package]
+name = "relay-agreement"
+version = "0.0.0"
+edition = "2021"
+description = "Checks that piroh and prelay still work together. Never published."
+license = "Apache-2.0"
+publish = false
+
+# Only piroh is a dependency. prelay runs as the program an operator runs: in one build, cargo would
+# give both the same iroh, and hide the difference this looks for.
+[dev-dependencies]
+piroh = { path = "../piroh" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
