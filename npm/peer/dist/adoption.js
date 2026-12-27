@@ -1,4 +1,4 @@
-import { adoptPayloadSchema, ulid } from './deps.js';
+import { blankRowFields, adoptPayloadSchema, ulid } from './deps.js';
 import { environment } from './environment.js';
 /**
  * **Her adoption of a release** (ADR-21 §7 as amended 2026-11-24, call N4; PLAN M62-3): a row on her
@@ -19,8 +19,6 @@ export function createAdoption(identity, payload, now = environment().now()) {
         supersedesId: null,
         targetId: null,
         payload: JSON.stringify(adoptPayloadSchema.parse(payload)),
-        glucoseMgdl: null,
-        aiModelId: null,
-        aiSuggestion: null,
+        ...blankRowFields(),
     };
 }

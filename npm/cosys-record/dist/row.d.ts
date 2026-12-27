@@ -11,6 +11,7 @@
  * @module
  */
 import { z } from 'zod';
+import { type RowFields } from './row-fields.js';
 /** ADR-02 §5: provenance of every row. Moved from `@tapp/record`'s `schema/entries.ts`, which re-exports it. */
 export declare const ENTRY_SOURCES: readonly ["manual", "photo_assisted", "imported", "system"];
 /** One of `ENTRY_SOURCES`: how a row came to be written. */
@@ -36,6 +37,20 @@ export declare const ROW_ID_GLOBS: {
     readonly first: string;
     readonly foreign: string;
 };
+/** The fields every row has, whatever app wrote it. */
+declare const coreEntrySchema: z.ZodObject<{
+    id: z.ZodString;
+    kind: z.ZodString;
+    occurredAt: z.ZodString;
+    recordedAt: z.ZodString;
+    deviceId: z.ZodString;
+    source: z.ZodEnum<z.core.util.ToEnum<EntrySource>>;
+    supersedesId: z.ZodNullable<z.ZodString>;
+    targetId: z.ZodNullable<z.ZodString>;
+    payload: z.ZodString;
+}, z.core.$strip>;
+/** The fields every row has. */
+export type CoreEntry = z.infer<typeof coreEntrySchema>;
 /**
  * An entry as it travels.
  *
@@ -66,21 +81,11 @@ export declare const ROW_ID_GLOBS: {
  * the substrate knows. An app accepts what the modalities it loads registered: TApp and the clinic
  * load the health and clinic modalities and no other, so for them this is `ENTRY_KINDS` still. An
  * app that loads another modality also takes on deciding whether its store holds those kinds.
+ *
+ * *2026-12-27:* **an app's own columns are registered too** (`row-fields.ts`). A field no loaded
+ * modality registered is dropped, and a registered one that is absent reads as its empty value.
  */
-export declare const syncEntrySchema: z.ZodObject<{
-    id: z.ZodString;
-    kind: z.ZodString;
-    occurredAt: z.ZodString;
-    recordedAt: z.ZodString;
-    deviceId: z.ZodString;
-    source: z.ZodEnum<z.core.util.ToEnum<EntrySource>>;
-    supersedesId: z.ZodNullable<z.ZodString>;
-    targetId: z.ZodNullable<z.ZodString>;
-    payload: z.ZodString;
-    glucoseMgdl: z.ZodNullable<z.ZodInt>;
-    aiModelId: z.ZodNullable<z.ZodString>;
-    aiSuggestion: z.ZodNullable<z.ZodString>;
-}, z.core.$strip>;
+export declare const syncEntrySchema: z.ZodType<CoreEntry & RowFields>;
 /**
  * Two facts about a correction that the sender reads and never sends (ADR-16 §Open questions,
  * answered 2026-09-24; the app's migration `0010_`).
@@ -106,7 +111,7 @@ export interface LocalCorrectionFacts {
  * A row as it travels, with the local correction facts a sender may hold beside it and never sends
  * (`toWireRow` strips them).
  */
-export type SyncEntry = z.infer<typeof syncEntrySchema> & LocalCorrectionFacts;
+export type SyncEntry = CoreEntry & RowFields & LocalCorrectionFacts;
 /** The fields of `LocalCorrectionFacts`, which no encoded batch may carry. */
 export declare const LOCAL_ONLY_FIELDS: readonly ["supersededKind", "supersededOccurredAt"];
 /**
@@ -117,3 +122,4 @@ export declare const LOCAL_ONLY_FIELDS: readonly ["supersededKind", "supersededO
  * than four to remember it in.
  */
 export declare function toWireRow(row: unknown): unknown;
+export {};

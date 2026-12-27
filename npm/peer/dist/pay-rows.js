@@ -1,16 +1,14 @@
-import { bytesToHex, cosignMessage, ed25519, fromBase64, hexToBytes, isCoSigned, isPayKind, openMessage, payRequestDraftSchema, payOpenSchema, payRequestSchema, payStatusSchema, requestMessage, statusMessage, toBase64, } from './deps.js';
+import { blankRowFields, bytesToHex, cosignMessage, ed25519, fromBase64, hexToBytes, isCoSigned, isPayKind, openMessage, payRequestDraftSchema, payOpenSchema, payRequestSchema, payStatusSchema, requestMessage, statusMessage, toBase64, } from './deps.js';
 import { bridgeEntryProblem } from './bridge-directory.js';
 import { clinicEntryProblem, payRailsOf } from './clinic.js';
 import { environment } from './environment.js';
 /** The columns every pay row has beyond its header: nothing unsigned acts on a record. */
-const FIXED = {
+const FIXED = () => ({
     source: 'system',
     supersedesId: null,
     targetId: null,
-    glucoseMgdl: null,
-    aiModelId: null,
-    aiSuggestion: null,
-};
+    ...blankRowFields(),
+});
 function headerOf(read) {
     switch (read.kind) {
         case 'pay:request':
@@ -32,7 +30,7 @@ export function payRow(read, recordedAt) {
         ...headerOf(read),
         kind: read.kind,
         recordedAt,
-        ...FIXED,
+        ...FIXED(),
         payload: JSON.stringify(payload),
     };
 }

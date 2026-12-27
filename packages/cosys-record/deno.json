@@ -1,6 +1,6 @@
 {
   "name": "@cosys/record",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "license": "Apache-2.0",
   "exports": {
     "./as-of": "./src/as-of.ts",
@@ -17,6 +17,7 @@
     "./protocols": "./src/protocols.ts",
     "./refs": "./src/refs.ts",
     "./rendition": "./src/rendition.ts",
+    "./row-fields": "./src/row-fields.ts",
     "./row": "./src/row.ts",
     "./schema/adopt": "./src/schema/adopt.ts",
     "./schema/assert": "./src/schema/assert.ts",

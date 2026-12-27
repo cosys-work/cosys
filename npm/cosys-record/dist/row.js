@@ -12,6 +12,7 @@
  */
 import { z } from 'zod';
 import { isKind } from './kinds.js';
+import { rowFields } from './row-fields.js';
 /** ADR-02 §5: provenance of every row. Moved from `@tapp/record`'s `schema/entries.ts`, which re-exports it. */
 export const ENTRY_SOURCES = ['manual', 'photo_assisted', 'imported', 'system'];
 /**
@@ -40,6 +41,18 @@ export const ROW_ID_GLOBS = {
 const id = rowIdSchema;
 const timestamp = z.string().min(1).max(40);
 const jsonText = z.string().max(64 * 1024);
+/** The fields every row has, whatever app wrote it. */
+const coreEntrySchema = z.object({
+    id,
+    kind: z.string().max(81).refine(isKind, { message: 'a kind no loaded modality registered' }),
+    occurredAt: timestamp,
+    recordedAt: timestamp,
+    deviceId: z.string().min(1).max(64),
+    source: z.enum(ENTRY_SOURCES),
+    supersedesId: id.nullable(),
+    targetId: id.nullable(),
+    payload: jsonText,
+});
 /**
  * An entry as it travels.
  *
@@ -70,23 +83,34 @@ const jsonText = z.string().max(64 * 1024);
  * the substrate knows. An app accepts what the modalities it loads registered: TApp and the clinic
  * load the health and clinic modalities and no other, so for them this is `ENTRY_KINDS` still. An
  * app that loads another modality also takes on deciding whether its store holds those kinds.
+ *
+ * *2026-12-27:* **an app's own columns are registered too** (`row-fields.ts`). A field no loaded
+ * modality registered is dropped, and a registered one that is absent reads as its empty value.
  */
-export const syncEntrySchema = z.object({
-    id,
-    kind: z.string().max(81).refine(isKind, { message: 'a kind no loaded modality registered' }),
-    occurredAt: timestamp,
-    recordedAt: timestamp,
-    deviceId: z.string().min(1).max(64),
-    source: z.enum(ENTRY_SOURCES),
-    supersedesId: id.nullable(),
-    targetId: id.nullable(),
-    payload: jsonText,
-    glucoseMgdl: z.int().nullable(),
-    aiModelId: z.string().max(120).nullable(),
-    aiSuggestion: z
-        .string()
-        .max(64 * 1024)
-        .nullable(),
+export const syncEntrySchema = z
+    .looseObject({})
+    .transform((row, context) => {
+    const core = coreEntrySchema.safeParse(row);
+    if (!core.success) {
+        for (const issue of core.error.issues)
+            context.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+        return z.NEVER;
+    }
+    const extra = {};
+    for (const [name, { schema, empty }] of rowFields()) {
+        const field = row[name] === undefined ? empty : row[name];
+        const read = schema.safeParse(field);
+        if (read.success)
+            extra[name] = read.data;
+        else
+            for (const issue of read.error.issues)
+                context.addIssue({
+                    code: 'custom',
+                    path: [name, ...issue.path],
+                    message: issue.message,
+                });
+    }
+    return { ...core.data, ...extra };
 });
 /** The fields of `LocalCorrectionFacts`, which no encoded batch may carry. */
 export const LOCAL_ONLY_FIELDS = ['supersededKind', 'supersededOccurredAt'];

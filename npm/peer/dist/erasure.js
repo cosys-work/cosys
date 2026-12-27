@@ -1,4 +1,4 @@
-import { BEYOND_REACH, bytesToHex, concatBytes, ed25519, erasureHeldPayloadSchema, erasureReceiptPayloadSchema, erasureRequestPayloadSchema, hexToBytes, revocationScopeSchema, sha256, ulid, utf8, } from './deps.js';
+import { blankRowFields, BEYOND_REACH, bytesToHex, concatBytes, ed25519, erasureHeldPayloadSchema, erasureReceiptPayloadSchema, erasureRequestPayloadSchema, hexToBytes, revocationScopeSchema, sha256, ulid, utf8, } from './deps.js';
 import { withinScope } from './revocation.js';
 import { environment } from './environment.js';
 /**
@@ -140,9 +140,7 @@ const blankRow = (identity, kind, now) => {
         source: kind === 'erasure_request' ? 'manual' : 'system',
         supersedesId: null,
         targetId: null,
-        glucoseMgdl: null,
-        aiModelId: null,
-        aiSuggestion: null,
+        ...blankRowFields(),
     };
 };
 // ── The request ─────────────────────────────────────────────────────────────────────────────

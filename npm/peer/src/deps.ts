@@ -55,6 +55,7 @@ export {
 export { fromBase64, toBase64 } from '@cosys/crypto/base64';
 export { ulid } from '@cosys/crypto/ulid';
 export { nextRowTime } from '@cosys/record/timeline';
+export { blankRowFields, type RowFields } from '@cosys/record/row-fields';
 
 /**
  * The curve primitives, borrowed from `src/lib/crypto` like everything above.

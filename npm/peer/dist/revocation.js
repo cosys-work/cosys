@@ -1,4 +1,4 @@
-import { importStandsFor, isAuthoredByAnother, isControlKind, REVOCATION_MODES, revocationPayloadSchema, revocationScopeSchema, ulid, relayOf, scopeKindsOf, } from './deps.js';
+import { blankRowFields, importStandsFor, isAuthoredByAnother, isControlKind, REVOCATION_MODES, revocationPayloadSchema, revocationScopeSchema, ulid, relayOf, scopeKindsOf, } from './deps.js';
 import { readImport } from './forwarded.js';
 import { environment } from './environment.js';
 /**
@@ -52,9 +52,7 @@ export function createRevocation(identity, payload, now = environment().now()) {
         supersedesId: null,
         targetId: null,
         payload: JSON.stringify(revocationPayloadSchema.parse(payload)),
-        glucoseMgdl: null,
-        aiModelId: null,
-        aiSuggestion: null,
+        ...blankRowFields(),
     };
 }
 /**

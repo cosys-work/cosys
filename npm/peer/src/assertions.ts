@@ -1,4 +1,5 @@
 import {
+  blankRowFields,
   assertPayloadSchema,
   CLAIM_SIGNERS,
   assertRowMessage,
@@ -56,9 +57,7 @@ export function signAssertion(
     supersedesId: null,
     targetId: null,
     payload: JSON.stringify(payload),
-    glucoseMgdl: null,
-    aiModelId: null,
-    aiSuggestion: null,
+    ...blankRowFields(),
   } as SyncEntry;
 }
 

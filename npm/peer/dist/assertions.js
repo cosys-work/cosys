@@ -1,4 +1,4 @@
-import { assertPayloadSchema, CLAIM_SIGNERS, assertRowMessage, bytesToHex, ed25519, hexToBytes, } from './deps.js';
+import { blankRowFields, assertPayloadSchema, CLAIM_SIGNERS, assertRowMessage, bytesToHex, ed25519, hexToBytes, } from './deps.js';
 import { environment } from './environment.js';
 /**
  * Signing an assertion and checking one on arrival (ADR-23 §5; PLAN M20-4).
@@ -33,9 +33,7 @@ export function signAssertion(header, assertion, seed) {
         supersedesId: null,
         targetId: null,
         payload: JSON.stringify(payload),
-        glucoseMgdl: null,
-        aiModelId: null,
-        aiSuggestion: null,
+        ...blankRowFields(),
     };
 }
 /**

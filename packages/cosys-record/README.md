@@ -98,7 +98,7 @@ The kind registry. Each modality registers its kinds at import time, with whethe
 The row as it travels between devices.
 
 - `ENTRY_SOURCES` (`manual`, `photo_assisted`, `imported`, `system`), type `EntrySource`: the provenance of a row.
-- `syncEntrySchema`: Zod schema for a row on the wire: `id`, `kind` (must be registered), `occurredAt`, `recordedAt`, `deviceId`, `source`, `supersedesId`, `targetId`, `payload` (JSON text up to 64 KiB), and the nullable columns `glucoseMgdl`, `aiModelId` and `aiSuggestion` inherited from the first app that used it.
+- `syncEntrySchema`: Zod schema for a row on the wire: `id`, `kind` (must be registered), `occurredAt`, `recordedAt`, `deviceId`, `source`, `supersedesId`, `targetId`, `payload` (JSON text up to 64 KiB), and whatever fields the app registered with `registerRowFields` (`@cosys/record/row-fields`). A field nobody registered is dropped.
 - `LocalCorrectionFacts`, `SyncEntry`: the parsed row plus two optional local-only facts about a correction (`supersededKind`, `supersededOccurredAt`) that a sender reads and never sends.
 - `LOCAL_ONLY_FIELDS`: the names of those two fields.
 - `toWireRow(row)`: a shallow copy with the local-only fields removed.

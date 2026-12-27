@@ -76,9 +76,6 @@ const row: SyncEntry = {
   supersedesId: null,
   targetId: null,
   payload: JSON.stringify({ text: 'hello' }),
-  glucoseMgdl: null,
-  aiModelId: null,
-  aiSuggestion: null,
 };
 
 const network = createLoopbackNetwork(); // in memory, for tests

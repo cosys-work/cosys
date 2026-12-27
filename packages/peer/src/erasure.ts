@@ -1,4 +1,5 @@
 import {
+  blankRowFields,
   BEYOND_REACH,
   bytesToHex,
   concatBytes,
@@ -195,9 +196,7 @@ const blankRow = (
     source: kind === 'erasure_request' ? 'manual' : 'system',
     supersedesId: null,
     targetId: null,
-    glucoseMgdl: null,
-    aiModelId: null,
-    aiSuggestion: null,
+    ...blankRowFields(),
   };
 };
 

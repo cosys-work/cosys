@@ -8,6 +8,7 @@
  */
 import { ulid } from '@cosys/crypto/ulid';
 import { entryRef, keyRef, normaliseRefs } from '@cosys/record/refs';
+import { blankRowFields } from '@cosys/record/row-fields';
 import { postGateProblems } from './gate.js';
 import { audienceOf, authorOf, mayRevise, PAYLOAD_MAX, parsePostPayload, POST_PAYLOAD_SCHEMAS, viewSettingOf, } from './schema.js';
 /**
@@ -44,9 +45,7 @@ function write(kind, author, refs, body, lookup, now, supersedesId = null, attac
         supersedesId,
         targetId: null,
         payload,
-        glucoseMgdl: null,
-        aiModelId: null,
-        aiSuggestion: null,
+        ...blankRowFields(),
     };
 }
 const addressedBy = (author, audience) => [

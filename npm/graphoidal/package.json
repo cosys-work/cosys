@@ -1,6 +1,6 @@
 {
   "name": "@cosys/graphoidal",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Graphs, hypergraphs and the categories they generate, as values that never change: search, shortest paths, topological order, duals, paths, walks that can be undone, and grids. Built on @cosys/func. It comes with a tutorial.",
   "ring": [
     "surface"
@@ -15,7 +15,7 @@
     }
   },
   "dependencies": {
-    "@cosys/func": "0.5.1"
+    "@cosys/func": "0.6.0"
   },
   "files": [
     "dist",

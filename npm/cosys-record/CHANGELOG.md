@@ -3,6 +3,15 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 0.6.0
+
+- **Breaking: a row no longer carries `glucoseMgdl`, `aiModelId` and `aiSuggestion`.** They were the first
+  app's own columns. Leave them out of the rows you make.
+- **`registerRowFields`** (`@cosys/record/row-fields`): an app that keeps columns of its own on each row
+  registers them, with a schema and the value an absent one reads as, and types them by declaration
+  merging. `blankRowFields()` gives them at that value.
+- `syncEntrySchema` still parses a row, and is no longer a `ZodObject`: it has no `shape` or `extend`.
+
 ## 0.5.1
 
 - The npm package has compiled JavaScript and declarations in `dist/`, so plain Node.js runs it. The
