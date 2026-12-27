@@ -158,6 +158,8 @@ jobs:
               echo "skip $crate $version (already published)"
               continue
             fi
+            # cargo publish keeps no .crate file; this leaves the same bytes for the attestation below.
+            cargo package --no-verify --manifest-path "crates/$crate/Cargo.toml"
             cargo publish --manifest-path "crates/$crate/Cargo.toml"
           done
 
