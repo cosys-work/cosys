@@ -15,8 +15,9 @@ import {
 } from '../packages/peer/src/index.ts';
 import { loadPiroh } from '../packages/piroh/src/index.ts';
 
+let said = '';
 const fail = (why) => {
-  console.error(`✗ piroh: ${why}`);
+  console.error(`✗ piroh: ${why}\n${said}`);
   process.exit(1);
 };
 const within = (ms, work, what) =>
@@ -25,10 +26,16 @@ const within = (ms, work, what) =>
 const binding = loadPiroh() ?? fail('set PIROH_ADDON to a build of the addon');
 const folder = mkdtempSync(join(tmpdir(), 'cosys-piroh-'));
 const config = join(folder, 'relay.toml');
-writeFileSync(config, '[access]\nmode = "everyone"\n');
-const relay = spawn(process.env.PRELAY ?? 'prelay', ['--dev', '--config-path', config], { stdio: 'ignore' });
+// The address is IPv4 because the one it takes by itself, [::], does not answer IPv4 on Windows.
+const at4 = process.env.RELAY_BIND ?? '127.0.0.1:3340';
+writeFileSync(config, `http_bind_addr = "${at4}"\n[access]\nmode = "everyone"\n`);
+const relay = spawn(process.env.PRELAY ?? 'prelay', ['--dev', '--config-path', config], { stdio: ['ignore', 'pipe', 'pipe'] });
 relay.on('error', (error) => fail(`the relay did not start: ${error.message}`));
-await new Promise((resolve) => setTimeout(resolve, 1500));
+for (const out of [relay.stdout, relay.stderr]) out.on('data', (text) => (said += text));
+for (let tries = 0; !said.includes('relay listening'); tries += 1) {
+  if (tries > 200) fail('the relay did not start');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+}
 
 try {
   registerKinds('notes', { note: { travels: true } });

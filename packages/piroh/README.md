@@ -36,7 +36,18 @@ network.endpointId === irohEndpointId(me); // what your friends need to reach yo
 
 ## The relay
 
-Run your own with [`prelay`](https://crates.io/crates/prelay). It serves only clients that hold your key, and `withRelayAccess` in `@cosys/peer` puts that on the URL. On your own machine, `prelay --dev` with `mode = "everyone"` under `[access]` serves anyone at `http://127.0.0.1:3340`.
+Run your own with [`prelay`](https://crates.io/crates/prelay). It serves only clients that hold your key, and `withRelayAccess` in `@cosys/peer` puts that on the URL.
+
+On your own machine, `prelay --dev --config-path relay.toml` serves anyone at `http://127.0.0.1:3340`, with this in `relay.toml`:
+
+```toml
+http_bind_addr = "127.0.0.1:3340"
+
+[access]
+mode = "everyone"
+```
+
+Keep the first line on Windows: without it, the relay listens only on IPv6 there.
 
 The relay learns which endpoints talk to each other and when. A peer you connect to directly learns your address.
 
