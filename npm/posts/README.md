@@ -18,7 +18,7 @@ Tests are not published.
 npm install @cosys/posts
 ```
 
-It is also on JSR as [`@cosys/posts`](https://jsr.io/@cosys/posts): `deno add jsr:@cosys/posts`. On Node.js or Bun, install from npm: `npx jsr add` can give each package its own copy of `@cosys/record`, and a kind registered in one is unknown to the other.
+It is also on JSR as [`@cosys/posts`](https://jsr.io/@cosys/posts): `deno add jsr:@cosys/posts`. On Node.js or Bun, install from npm.
 
 Dependencies, installed with it:
 

@@ -129,13 +129,35 @@ export interface CataloguePort {
  * What `runSession` needs: this device's identity and store, what it will tell this peer, and which
  * side speaks first.
  */
+/** Whether an arriving row may land: `SessionOptions.admit`. */
+export type AdmitRow = (row: SyncEntry, entries: readonly unknown[]) => boolean;
+
+/** Admits rows written under these device ids and no others. */
+export function admitDevices(deviceIds: Iterable<string>): AdmitRow {
+  const known = new Set(deviceIds);
+  return (row) => known.has(row.deviceId);
+}
+
+/**
+ * Admits every row, whoever it says wrote it: for tests, and for a session between one person's own
+ * devices.
+ */
+export const admitAny: AdmitRow = () => true;
+
+/** What a null view stands for: nothing leaves. */
+const NOTHING: RowView = { name: 'none', attachments: false, project: () => null };
+
 export interface SessionOptions {
   /** This device's identity, which signs its half of the handshake. */
   readonly identity: DeviceIdentity;
   /** Where rows are read from to send and applied to as they arrive. */
   readonly store: PeerStore;
-  /** What this device is willing to tell this peer (§2). Applied before sealing. */
-  readonly view: RowView;
+  /**
+   * What this device is willing to tell this peer (§2). Applied before sealing. Null, which is what
+   * `viewForState` gives when nothing was granted, sends none of this device's logs and still takes
+   * what the peer sends.
+   */
+  readonly view: RowView | null;
   /**
    * Whether this store is a record this device **authors in** (ADR-15 §4, ADR-18 §1, §7).
    *
@@ -224,6 +246,17 @@ export interface SessionOptions {
    */
   readonly sendFrom?: ReadonlyMap<string, string | null>;
   /**
+   * Whether to say how many rows of each log the peer should already hold, so it can tell when it is
+   * short (`SyncResult.behind`). Default true. It reads each log below the peer's cursor, so an app
+   * whose writer always takes a new id from `nextRowTime` may turn it off.
+   */
+  readonly countHeld?: boolean;
+  /**
+   * Device logs to ask for from their first row, whatever this store holds of them: the ones the last
+   * session named in `behind`. Rows already held arrive again and are skipped by id.
+   */
+  readonly askWhole?: Iterable<string>;
+  /**
    * Called with what each arriving batch carried beside its rows, **before** those rows are
    * admitted, so a statement that changes who may write here (an install's retirement) is in
    * force for them. Absent, entries are read only by `admit`.
@@ -240,13 +273,13 @@ export interface SessionOptions {
    * mailbox, and hands the same rule in here so a live session cannot be the way round it.
    *
    * **Rows are not signed one by one**: the session proves who is at the other end, and only this
-   * says whose rows they may bring. Absent, every parsed row is admitted except one under this
-   * side's own `deviceId`, which would be the peer writing in this device's name (2026-12-27). An
-   * app that takes its own lost rows back from another of the person's devices passes an `admit`
-   * that allows them. `entries` are the statements the batch carried beside its rows
+   * says whose rows they may bring. **Required, with no default** (2026-12-27): any default takes
+   * rows in the name of a device the peer does not own, and says nothing. `admitDevices` names the
+   * devices a peer may write for; `admitAny` is for tests and for a person's own devices, which may
+   * bring back rows this one lost. `entries` are the statements the batch carried beside its rows
    * (`batchBodySchema`), which a row such as a forwarded lab result is checked against.
    */
-  readonly admit?: (row: SyncEntry, entries: readonly unknown[]) => boolean;
+  readonly admit: AdmitRow;
   /**
    * The stop-and-remove revocations this side has already honoured, and where to keep the ones a
    * session honours (PLAN M50-10; `honourRevocations`). Absent, each delivery honours every one
@@ -336,6 +369,14 @@ export interface SyncResult {
    * cursor, which is the same repair the mailbox relies on.
    */
   readonly sentThrough: readonly Cursor[];
+  /**
+   * Logs of the peer's that this side holds fewer rows of than the peer says it should, and by how
+   * many. A row written under an id lower than one already sent is behind the cursor, so no session
+   * sends it by itself: pass these ids as `askWhole` to the next one. Rows this side refused or
+   * erased count too, so a log that is still named after that is short on purpose. Empty when nothing
+   * is missing, or when the peer did not say (`countHeld`, or an older build).
+   */
+  readonly behind: readonly { readonly deviceId: string; readonly rows: number }[];
   /** The view name the peer's batches declared (ADR-18 §6), or null if none did. */
   readonly peerView: string | null;
   /** How long the session took, in ms from when it started. */
@@ -381,6 +422,8 @@ function deferred<T>(): Deferred<T> {
 const MAX_OWED_BATCH_ROWS = 512;
 
 export async function runSession(stream: PeerStream, options: SessionOptions): Promise<SyncResult> {
+  if (typeof options.admit !== 'function')
+    throw new TypeError('runSession needs `admit`: whose rows this peer may bring');
   const guard = quietGuard(stream, options.idleMs ?? SESSION_IDLE_MS);
   try {
     return await runGuarded(guard.stream, options);
@@ -456,6 +499,9 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
   const now = options.now ?? (() => environment().now());
   const started = now();
   const batchRows = options.batchRows ?? BATCH_ROWS;
+  const shares = options.view ?? NOTHING;
+  const authors = options.authors && options.view !== null;
+  const askWhole = new Set(options.askWhole ?? []);
 
   const sent = { rows: 0, attachments: 0, bytes: 0 };
   const received = {
@@ -476,6 +522,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
   let peerHave: readonly Cursor[] = [];
   let peerView: string | null = null;
   const readThrough = new Map<string, string>();
+  const behind = new Map<string, number>();
 
   const reader = createByteReader(stream.receive());
 
@@ -558,12 +605,27 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
       : [...new Set(await options.catalogue.wantedModules())].slice(0, MAX_WANTED_MODULES),
   );
 
+  /** How many rows of one log, up to and including `last`, the view shows under their own ids. */
+  async function shownThrough(deviceId: string, last: string, view: RowView): Promise<number> {
+    let shown = 0;
+    let after: string | null = null;
+    for (;;) {
+      const rows: readonly SyncEntry[] = await options.store.rowsSince(deviceId, after, batchRows);
+      for (const row of rows) {
+        if (row.id > last) return shown;
+        if (view.project(row)?.id === row.id) shown += 1;
+      }
+      if (rows.length < batchRows) return shown;
+      after = rows[rows.length - 1]!.id;
+    }
+  }
+
   /** What we will say, in order. Blocks once on the peer's cursors, then streams. */
   async function* outgoing(): AsyncIterable<Message> {
     yield {
       type: MESSAGE_TYPE.cursors,
       body: {
-        have: [...(await options.store.cursors())],
+        have: (await options.store.cursors()).filter((cursor) => !askWhole.has(cursor.deviceId)),
         wantAttachments: options.wantAttachments ?? true,
         haveAttachments: [...advertised],
         ...(options.catalogue === undefined ? {} : { catalogue: { wantModules: [...wanted] } }),
@@ -576,19 +638,29 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
 
     const want = await peerCursors.promise;
     // What leaves goes as the payload versions the peer reads (PLAN M30-5).
-    const view = downgradeView(options.view, want.payloadVersions ?? {});
+    const view = downgradeView(shares, want.payloadVersions ?? {});
     const wantedFrom = new Map(want.have.map((cursor) => [cursor.deviceId, cursor.lastUlid]));
     const sentIds: string[] = [];
     let batches = 0;
 
     // ADR-15 §4's forwarding invariant, and the only place it can be enforced: a projection
     // narrows a row, and nothing narrows a row that should not have been selected at all.
-    for (const cursor of options.authors ? await options.store.cursors() : []) {
+    for (const cursor of authors ? await options.store.cursors() : []) {
       let after = lowerCursor(
         wantedFrom.get(cursor.deviceId) ?? null,
         options.sendFrom,
         cursor.deviceId,
       );
+      if (after !== null && options.countHeld !== false) {
+        const before = await shownThrough(cursor.deviceId, after, view);
+        if (before > 0) {
+          batches += 1;
+          yield {
+            type: MESSAGE_TYPE.batch,
+            body: { deviceId: cursor.deviceId, after, rows: [], view: shares.name, before },
+          };
+        }
+      }
       for (;;) {
         const rows = await options.store.rowsSince(cursor.deviceId, after, batchRows);
         if (rows.length === 0) break;
@@ -607,8 +679,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
           // correction's id is news about the correction, and its photographs stay here. And
           // only when the view says this row's files go (`attachmentsTravel`, 2026-10-30): a
           // view with no answer for the row falls back to its own per-view rule.
-          if (projectsItself(options.view, row) && attachmentsTravel(options.view, row))
-            sentIds.push(row.id);
+          if (projectsItself(shares, row) && attachmentsTravel(shares, row)) sentIds.push(row.id);
         }
 
         // A batch is one sealed chunk, so it is filled by bytes rather than by row count: a
@@ -620,7 +691,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
 
         const flush = (): Message | null => {
           if (held.length === 0) return null;
-          const entries = [...companionsOf(options.view, held), ...(options.besideEntries ?? [])];
+          const entries = [...companionsOf(shares, held), ...(options.besideEntries ?? [])];
           const message: Message = {
             type: MESSAGE_TYPE.batch,
             // The view's name travels with the rows, as it does in a mailbox deposit, so the
@@ -629,7 +700,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
               deviceId: cursor.deviceId,
               after: heldAfter,
               rows: held,
-              view: options.view.name,
+              view: shares.name,
               // What the view puts beside these rows (a lab bridge's entry), once each.
               ...(entries.length === 0 ? {} : { entries: entries.slice(0, MAX_BATCH_ENTRIES) }),
             },
@@ -685,14 +756,14 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
     // **One empty batch to say what the window is**, when nothing else would (ADR-18 §6). The
     // mailbox does this on its first deposit; a live session is cheap enough to do it every
     // time, and a receiver that already knows is told the same fact again.
-    if (options.authors && batches === 0) {
+    if (authors && batches === 0) {
       yield {
         type: MESSAGE_TYPE.batch,
         body: {
           deviceId: options.identity.deviceId,
           after: null,
           rows: [],
-          view: options.view.name,
+          view: shares.name,
         },
       };
     }
@@ -702,9 +773,9 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
       // The caller asked the view about each offered file's row (`offerAttachments`), which a
       // view that answers per row is trusted to have had asked; a view that carries none and has
       // no per-row answer is offered nothing, whatever the caller passed.
-      const offers = options.view.attachments || options.view.rowAttachments !== undefined;
+      const offers = shares.attachments || shares.rowAttachments !== undefined;
       const offered = [
-        ...(options.authors && offers ? (options.offerAttachments ?? []) : []),
+        ...(authors && offers ? (options.offerAttachments ?? []) : []),
         ...(options.ownAttachments ?? []),
       ];
       const queued = new Set<string>();
@@ -848,7 +919,8 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
     }
   }
 
-  const admit = options.admit ?? ((row: SyncEntry) => row.deviceId !== options.identity.deviceId);
+  // Each log's count is taken once: the first is before any of its rows arrive.
+  const counted = new Set<string>();
 
   async function receiveMessages(): Promise<void> {
     for await (const message of openMessages(
@@ -875,6 +947,14 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
 
         case MESSAGE_TYPE.batch: {
           if (message.body.view !== undefined) peerView = message.body.view;
+          const { deviceId: log, after: last, before } = message.body;
+          if (before !== undefined && last !== null && !counted.has(log)) {
+            counted.add(log);
+            const held = await options.store.countRows(
+              (row) => row.deviceId === log && row.id <= last,
+            );
+            if (held < before) behind.set(log, before - held);
+          }
           received.rows += message.body.rows.length;
           // Row by row, and a row that does not parse costs one row. See `batchBodySchema`.
           const rows: SyncEntry[] = [];
@@ -885,7 +965,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
             const parsed = syncEntrySchema.safeParse(row);
             if (!parsed.success) received.rejected += 1;
             // Parsed is not the same as admitted: see `SessionOptions.admit`.
-            else if (!admit(parsed.data, entries)) received.rejected += 1;
+            else if (!options.admit(parsed.data, entries)) received.rejected += 1;
             else rows.push(parsed.data);
           }
           const result = await options.store.applyRows(rows);
@@ -1041,6 +1121,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
     sentThrough: complete
       ? [...readThrough].map(([deviceId, lastUlid]) => ({ deviceId, lastUlid }))
       : [],
+    behind: [...behind].map(([deviceId, rows]) => ({ deviceId, rows })),
     peerView,
     timings: { handshakeMs, firstMessageMs, totalMs: now() - started },
     ...(complete ? {} : { reason: reason ?? 'the peer stopped before saying it was done' }),

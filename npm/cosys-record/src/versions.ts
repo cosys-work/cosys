@@ -24,6 +24,8 @@
  * @module
  */
 
+import { sharedMap } from './shared';
+
 /** A payload as JSON: an object, before its kind's schema reads it. */
 export type Payload = Readonly<Record<string, unknown>>;
 
@@ -61,7 +63,7 @@ export function isLossless(lens: LensBody): boolean {
   return lens.loses.length === 0;
 }
 
-const graphs = new Map<string, LensEdge[]>();
+const graphs = sharedMap<string, LensEdge[]>('lenses', () => []);
 
 function edgesOf(kind: string): readonly LensEdge[] {
   return graphs.get(kind) ?? [];

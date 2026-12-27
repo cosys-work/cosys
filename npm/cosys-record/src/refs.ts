@@ -18,6 +18,7 @@ import { z } from 'zod';
 
 import { parseOrigin } from './protocols';
 import { isoTimestamp } from './schema/common';
+import { sharedMap } from './shared';
 
 /** What an incidence points at. `origin` is ADR-22 §2's foreign identifier, the one `to` not ours. */
 export const REF_KINDS = ['entry', 'key', 'blob', 'origin'] as const;
@@ -55,7 +56,9 @@ export type CoreRefRole = (typeof CORE_REF_ROLES)[number];
 /** The modality name the core is registered under. */
 export const SUBSTRATE = 'substrate';
 
-const owners = new Map<string, string>(CORE_REF_ROLES.map((role) => [role, SUBSTRATE]));
+const owners = sharedMap<string, string>('ref-roles', () =>
+  CORE_REF_ROLES.map((role) => [role, SUBSTRATE] as const),
+);
 
 /**
  * Adds a modality's roles to the vocabulary. Called once, at import time, by the module that

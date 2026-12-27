@@ -1,6 +1,6 @@
 {
   "name": "@cosys/cbor",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Our name for the inlined CBOR.js (upstream/cyberphone/CBOR.js, ADR-01 §7 as amended 2026-11-24): a re-export, with the declarations for what our codecs use. ADR-37 §9a's profile is CBOR.js's deterministic encoding with no floats. PLAN M55-1.",
   "ring": [
     "MA"
