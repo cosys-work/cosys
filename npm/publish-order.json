@@ -12,5 +12,6 @@
   "cosys-cbor",
   "cosys-macer",
   "func",
-  "graphoidal"
+  "graphoidal",
+  "mailbox"
 ]

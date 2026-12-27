@@ -1,6 +1,6 @@
 {
   "name": "cosyswork",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "The toolkit for building peer-to-peer, local-first apps with the @cosys libraries and your coding agent: a catalogue, an installer and the skills that teach an agent each library.",
   "license": "Apache-2.0",
   "type": "module",

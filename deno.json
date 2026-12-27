@@ -10,6 +10,7 @@
     "./packages/func",
     "./packages/graphoidal",
     "./packages/log",
+    "./packages/mailbox",
     "./packages/meta",
     "./packages/parquet",
     "./packages/patro",

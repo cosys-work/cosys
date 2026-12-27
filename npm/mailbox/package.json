@@ -1,0 +1,46 @@
+{
+  "name": "@cosys/mailbox",
+  "version": "0.6.2",
+  "description": "The server side of the mailbox in @cosys/peer: signed sign-in, five-minute CouchDB tokens that open one mailbox in one direction, and the directory of signed records. It cannot read the mail. No dependencies.",
+  "ring": [
+    "transport"
+  ],
+  "type": "module",
+  "bin": {
+    "cosys-mailbox": "./dist/main.js"
+  },
+  "exports": {
+    ".": {
+      "react-native": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./main": {
+      "react-native": "./src/main.ts",
+      "types": "./dist/main.d.ts",
+      "default": "./dist/main.js"
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "Apache-2.0",
+  "files": [
+    "dist",
+    "src",
+    "skills",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "npm/mailbox"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts"
+}

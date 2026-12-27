@@ -1,6 +1,6 @@
 {
   "name": "@cosys/bridge",
-  "version": "0.6.0",
+  "version": "0.6.2",
   "description": "The actor at the edge of the network (ADR-22): an inbox for a foreign protocol, a codec to signed bridge: rows that each name their origin, and an outbox that deposits them into one patient's mailbox. Runs on the estate or a clinic's node, never on a phone; no app imports it.",
   "ring": [
     "edge"
@@ -14,10 +14,10 @@
     }
   },
   "dependencies": {
-    "@cosys/crypto": "0.6.0",
-    "@cosys/peer": "0.6.0",
-    "@cosys/posts": "0.6.0",
-    "@cosys/record": "0.6.0"
+    "@cosys/crypto": "0.6.2",
+    "@cosys/peer": "0.6.2",
+    "@cosys/posts": "0.6.2",
+    "@cosys/record": "0.6.2"
   },
   "license": "Apache-2.0",
   "files": [

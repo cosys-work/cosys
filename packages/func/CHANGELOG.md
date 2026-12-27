@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.2
+
+- The first release npm accepts from the public repository's workflow itself, with no stored token. No
+  change in code.
+
+## 0.6.1
+
+- No change here: the `@cosys` packages are released together.
+
 ## 0.6.0
 
 - No change here: the `@cosys` packages are released together.

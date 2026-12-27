@@ -1,0 +1,19 @@
+{
+  "name": "@cosys/mailbox",
+  "version": "0.6.2",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./main": "./src/main.ts"
+  },
+  "imports": {},
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "skills/**/*.md",
+      "README.md",
+      "LICENSE",
+      "CHANGELOG.md"
+    ]
+  }
+}
