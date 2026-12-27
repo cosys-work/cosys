@@ -3,6 +3,11 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 0.5.1
+
+- The npm package has compiled JavaScript and declarations in `dist/`, so plain Node.js runs it. The
+  sources still ship, and React Native reads them.
+
 ## 0.5.0
 
 - **One registry per process.** Two installed copies of this package share their kinds, views, roles,

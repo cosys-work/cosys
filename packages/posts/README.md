@@ -8,7 +8,7 @@ For a coding agent: [`skills/cosys-posts/SKILL.md`](skills/cosys-posts/SKILL.md)
 
 Version 0.1.0. This is an early release and the API may change before 1.0.
 
-The package ships its TypeScript sources, not compiled JavaScript: every entry in `exports` points at a `./src/*.ts` file. You need a toolchain that compiles TypeScript from `node_modules`, such as Metro, Vite, esbuild, tsx, Bun or Deno. Plain `node` without a loader will not run it, and a bundler configured to skip `node_modules` must be told to include it. The sources are written for TypeScript strict mode and ES modules (`"type": "module"`).
+The npm package has compiled JavaScript with type declarations, so Node.js, Bun, Deno and any bundler run it as it is. The TypeScript sources are in `src/`, and React Native and Expo read those. On JSR the package is TypeScript. It is an ES module.
 
 Tests are not published.
 

@@ -1,18 +1,19 @@
 {
   "name": "@cosys/peer",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "The substrate's networking half (ADR-14 to ADR-18): identity, the wire, the mailbox, grants, revocation and erasure. It names no modality; the views a grant may name and the kinds a row may be are the registries' (@cosys/record).",
   "ring": [
     "transport"
   ],
   "type": "module",
   "dependencies": {
-    "@cosys/crypto": "0.5.0",
-    "@cosys/record": "0.5.0",
+    "@cosys/crypto": "0.5.1",
+    "@cosys/record": "0.5.1",
     "zod": "^4.6.6"
   },
   "license": "Apache-2.0",
   "files": [
+    "dist",
     "src",
     "skills",
     "README.md"
@@ -27,6 +28,12 @@
     "directory": "npm/peer"
   },
   "exports": {
-    ".": "./src/index.ts"
-  }
+    ".": {
+      "react-native": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts"
 }
