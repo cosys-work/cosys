@@ -1,0 +1,104 @@
+# cosyswork
+
+The toolkit for building peer-to-peer, local-first apps with the `@cosys` libraries and your coding
+agent. It holds a catalogue of the libraries, an installer, and the skills that teach an agent to use
+each one. A skill is a short [Agent Skills](https://agentskills.io) file with working examples.
+
+## Start
+
+In a project with a `package.json`, a `deno.json` or a `Cargo.toml`:
+
+```sh
+npx cosyswork list            # the libraries, and what each helps with
+npx cosyswork add peer qr     # install them, with their skills
+```
+
+Then ask your agent for what you want: "Build a peer review app where reviewers keep their own
+reports and no journal runs a server. Use the cosyswork skill."
+
+Skills go to `.claude/skills` for Claude Code and `.agents/skills` for other agents, or to both when
+the project does not show which you use. Name another folder with `--dir`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `cosyswork list [--json]` | Shows the catalogue. |
+| `cosyswork add <library...>` | Installs with your package manager and copies the skills. `--dry-run` prints the commands and runs nothing. |
+| `cosyswork skills` | Copies the skills again, in the versions installed. Run it after an upgrade. |
+| `cosyswork check` | Exits with 1 when a skill is missing, out of date or edited, for use in CI. |
+
+A skill comes out of the package you installed, so it describes the version you have. On Deno it comes
+from JSR. If you edit a skill, `cosyswork skills` keeps your version unless you pass `--force`.
+
+## The libraries
+
+<!-- catalogue:start -->
+
+**Keep a record**
+
+| Library | What it helps with |
+| --- | --- |
+| [`@cosys/record`](https://jsr.io/@cosys/record) | Shapes for an append-only record: the kinds of row an app writes, corrections, deletions, references and views. |
+| [`@cosys/meta`](https://jsr.io/@cosys/meta) | Logs that merge the same way on every device, and a way to ask whether an answer needs people to coordinate. |
+| [`@cosys/cbor`](https://jsr.io/@cosys/cbor) | Deterministic CBOR, so two devices that agree on a value agree on the bytes they hash and sign. |
+| [`@cosys/macer`](https://jsr.io/@cosys/macer) | Record types and codecs generated from a Lean specification, with validity checks and JSON. |
+
+**Connect people and devices**
+
+| Library | What it helps with |
+| --- | --- |
+| [`@cosys/crypto`](https://jsr.io/@cosys/crypto) | Hashing, signing, encryption, passphrase keys, PIN checks and sortable ids. |
+| [`@cosys/peer`](https://jsr.io/@cosys/peer) | Pairing, encrypted sync, mail for a device that is offline, sharing, and taking a share back. |
+| [`@cosys/qr`](https://jsr.io/@cosys/qr) | QR codes as a grid you draw yourself, for showing a pairing invite. |
+| [`@cosys/posts`](https://jsr.io/@cosys/posts) | Posts, replies, reactions and votes addressed to a circle of people. |
+| [`piroh`](https://crates.io/crates/piroh) | The direct connection between two devices, over iroh, through the one relay you name. |
+| [`prelay`](https://crates.io/crates/prelay) | The relay server two devices meet at, which admits only your own app's builds. |
+
+**Open the edges**
+
+| Library | What it helps with |
+| --- | --- |
+| [`@cosys/bridge`](https://jsr.io/@cosys/bridge) | A server that turns items from another system, such as FHIR or CSV, into signed rows for one person. |
+| [`@cosys/plugins`](https://jsr.io/@cosys/plugins) | A host for WebAssembly plugins that may reach only what their manifest grants. |
+| [`cosys-plugin-media`](https://crates.io/crates/cosys-plugin-media) | A plugin that checks a sound or video file and describes it: length, codec, size. |
+| [`cosys-plugin-pdf`](https://crates.io/crates/cosys-plugin-pdf) | A plugin that reads the text of each page of a PDF. |
+
+**Query data on the device**
+
+| Library | What it helps with |
+| --- | --- |
+| [`@cosys/datafusion`](https://jsr.io/@cosys/datafusion) | Read-only SQL, or Substrait plans, over tables you pass in. |
+| [`@cosys/parquet`](https://jsr.io/@cosys/parquet) | SQL over local Parquet files. |
+| [`@cosys/arrow-flight`](https://jsr.io/@cosys/arrow-flight) | A local, read-only Arrow Flight SQL server over a folder of Parquet files. |
+| [`cosys-datafusion-core`](https://crates.io/crates/cosys-datafusion-core) | The DataFusion engine as a plain Rust library. |
+| [`cosys-flight-core`](https://crates.io/crates/cosys-flight-core) | The Flight SQL server as a plain Rust library. |
+
+**Write the rest of the app**
+
+| Library | What it helps with |
+| --- | --- |
+| [`@cosys/log`](https://jsr.io/@cosys/log) | Logging with a fixed list of codes and fields, so private text cannot slip into a log line. |
+| [`@cosys/func`](https://jsr.io/@cosys/func) | Missing values, failures and folds as plain values, with their laws checked in code. |
+| [`@cosys/graphoidal`](https://jsr.io/@cosys/graphoidal) | Graphs and hypergraphs: ordering, shortest paths, cycles and connected groups. |
+| [`@cosys/patro`](https://jsr.io/@cosys/patro) | Bikram Sambat dates, the Nepali calendar: conversion, month lengths and fiscal years. |
+
+<!-- catalogue:end -->
+
+## Where they run
+
+The npm copies are TypeScript. They run in Expo, in Bun, under `tsx` and through a bundler such as
+Vite. Plain Node refuses TypeScript inside `node_modules`. Deno uses the JSR copies.
+
+Do not install the JSR copies through npm. `@cosys/peer` then gets its own copy of `@cosys/record`,
+does not know the kinds your app registers, and sends none of their rows.
+
+## An example
+
+[`skills/cosyswork/example`](skills/cosyswork/example) is peer review of a paper on five devices, with
+local reviewers, an organization's reviewers and anyone who joins. `review.mts` is the app, and
+`npx tsx run.mts` takes one paper from submission to decision and then tries to cheat.
+
+## Licence
+
+Apache-2.0.

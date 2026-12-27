@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { GROUPS, find, isCrate } from '../src/catalogue.mjs';
+import { installCommands, managerOf, runsTypeScript } from '../src/project.mjs';
+import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.mjs';
+
+const HELP = `cosyswork: build peer-to-peer, local-first apps with the @cosys libraries and your agent
+
+  cosyswork list [--json]         the libraries, and what each helps with
+  cosyswork add <library...>      install libraries and give your agent their skills
+  cosyswork skills [--force]      copy the skills of every installed library again
+  cosyswork check                 fail if a skill is missing, out of date or edited
+
+  --with <npm|pnpm|yarn|bun|deno>  the package manager, when the lockfile does not say
+  --dir <folder>                   where skills go, when it is not .claude/skills or .agents/skills
+  --dry-run                        with add: print the commands and run nothing
+`;
+
+const fail = (message) => {
+  console.error(`cosyswork: ${message}`);
+  process.exit(1);
+};
+
+const options = {
+  json: { type: 'boolean' },
+  force: { type: 'boolean' },
+  'dry-run': { type: 'boolean' },
+  with: { type: 'string' },
+  dir: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
+};
+let parsed;
+try {
+  parsed = parseArgs({ options, allowPositionals: true });
+} catch (error) {
+  fail(error.message);
+}
+const { values, positionals } = parsed;
+const [command, ...names] = positionals;
+const root = process.cwd();
+
+function list() {
+  if (values.json) return console.log(JSON.stringify(GROUPS, null, 2));
+  for (const { title, libraries } of GROUPS) {
+    console.log(`\n${title}`);
+    for (const { name, helps } of libraries) console.log(`  ${name.padEnd(23)}${helps}`);
+  }
+  console.log('\nAdd one with: npx cosyswork add peer');
+}
+
+async function skills() {
+  const { skills: wanted, without } = await wantedSkills(root);
+  for (const folder of skillFolders(root, values)) {
+    const results = writeSkills(folder, wanted, values);
+    const wrote = results.filter((r) => r.state !== 'current' && (r.state !== 'edited' || values.force));
+    const at = relative(root, folder) || '.';
+    console.log(`${wanted.length} skills in ${at}, ${wrote.length} files written`);
+    for (const { file } of results.filter((r) => r.state === 'edited' && !values.force))
+      console.log(`  kept your edits in ${file} (--force replaces them)`);
+  }
+  for (const name of without) console.log(`  no skill in the installed ${name}`);
+}
+
+async function check() {
+  const { skills: wanted } = await wantedSkills(root);
+  const wrong = skillFolders(root, values).flatMap((folder) =>
+    compare(folder, wanted)
+      .filter((r) => r.state !== 'current')
+      .map((r) => `${r.state.padEnd(8)}${relative(root, join(folder, r.file))}`),
+  );
+  if (wrong.length === 0) return console.log(`${wanted.length} skills are up to date`);
+  console.error(wrong.join('\n'));
+  fail('run "npx cosyswork skills"');
+}
+
+async function add() {
+  if (names.length === 0) fail('name a library, for example: cosyswork add peer');
+  const libraries = names.map((name) => find(name) ?? fail(`no library called ${name}; see cosyswork list`));
+  const packages = [
+    ...new Set(libraries.filter((l) => !isCrate(l)).flatMap((l) => [l.name, ...(l.with ?? [])])),
+  ];
+  const crates = libraries.filter((l) => isCrate(l) && !l.binary).map((l) => l.name);
+  const manager = values.with ?? managerOf(root);
+  if (!['npm', 'pnpm', 'yarn', 'bun', 'deno'].includes(manager)) fail(`--with ${manager} is not known`);
+  if (packages.length > 0 && manager !== 'deno' && !existsSync(join(root, 'package.json')))
+    fail('no package.json or deno.json here; make one first with "npm init" or "deno init"');
+  if (crates.length > 0 && !existsSync(join(root, 'Cargo.toml')))
+    fail(`${crates.join(', ')} needs a Cargo.toml here`);
+
+  const commands = [
+    ...installCommands(manager, packages),
+    ...(crates.length > 0 ? [['cargo', 'add', ...crates]] : []),
+  ];
+  for (const [program, ...args] of commands) {
+    console.log(`$ ${[program, ...args].join(' ')}`);
+    if (values['dry-run']) continue;
+    const { status, error } = spawnSync(program, args, { stdio: 'inherit', cwd: root });
+    if (status !== 0) fail(error ? `${program}: ${error.message}` : `${program} exited with ${status}`);
+  }
+
+  if (!values['dry-run']) await skills();
+  for (const library of libraries) {
+    if (library.binary) console.log(`${library.name} is a server: cargo install ${library.name} --locked`);
+    if (library.addon)
+      console.log(`${library.name} needs its native addon, the ${library.addon} crate, built once: see its skill`);
+  }
+  if (packages.length > 0 && !['deno', 'bun'].includes(manager) && !runsTypeScript(root))
+    console.log(
+      'The npm copies are TypeScript, which plain Node will not run from node_modules. ' +
+        'Run your app with tsx, Bun or a bundler.',
+    );
+}
+
+if (values.version) {
+  console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+} else if (values.help || !command) {
+  console.log(HELP);
+} else {
+  const run = { list, add, skills, check }[command] ?? fail(`no command called ${command}\n\n${HELP}`);
+  try {
+    await run();
+  } catch (error) {
+    fail(error.message);
+  }
+}

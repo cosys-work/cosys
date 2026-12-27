@@ -1,0 +1,23 @@
+{
+  "name": "cosyswork",
+  "version": "0.1.0",
+  "description": "The toolkit for building peer-to-peer, local-first apps with the @cosys libraries and your coding agent: a catalogue, an installer and the skills that teach an agent each library.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": { "cosyswork": "bin/cosyswork.mjs" },
+  "files": ["bin", "src", "skills", "catalogue.json", "README.md", "LICENSE"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:example": "node test/example.mjs",
+    "catalogue": "node src/catalogue-doc.mjs"
+  },
+  "keywords": ["local-first", "p2p", "agent-skills", "cosys"],
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "cosyswork"
+  },
+  "publishConfig": { "access": "public" }
+}
