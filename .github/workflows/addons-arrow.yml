@@ -1,0 +1,20 @@
+name: Arrow addons
+
+on:
+  pull_request:
+    paths:
+      - 'crates/cosys-parquet/**'
+      - 'crates/cosys-datafusion*/**'
+      - 'crates/cosys-flight*/**'
+      - 'packages/parquet/src/**'
+      - 'packages/arrow-flight/src/**'
+      - 'packages/datafusion/src/**'
+
+permissions:
+  contents: read
+
+jobs:
+  addons:
+    uses: ./.github/workflows/addons.yml
+    with:
+      set: arrow

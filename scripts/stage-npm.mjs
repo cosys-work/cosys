@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `node scripts/stage-npm.mjs [--out <dir>] [--addons <dir>]`
 //
-// Stages the addon-backed packages (parquet, arrow-flight, datafusion) for npm. Nothing in the
+// Stages the addon-backed packages (`platforms.mjs`) for npm. Nothing in the
 // repository changes; the packages' deno.json files stay the source of truth for name, version and
 // exports, and Deno `npm:` import specifiers become ordinary npm dependencies.
 //
@@ -9,7 +9,8 @@
 //   <out>/platforms/<name>   one package a platform, holding only its addon (`platforms.mjs`)
 //
 // `--addons` is a folder with `<os>-<cpu>/<addon>.node` for every platform, as `addons.yml` builds
-// them. Without it no platform package is staged, and the main packages do not name any, which is for
+// them. A package whose addon is in none of them is left out; one that lacks a platform is an error.
+// Without it no platform package is staged, and the main packages do not name any, which is for
 // a local look: the publish workflow always passes it. TypeScript and `@types/node` are read from
 // `node_modules`, with the packages' own dependencies.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -81,6 +82,8 @@ const write = (to, manifest) => writeFileSync(join(to, 'package.json'), `${JSON.
 rmSync(join(out, 'packages'), { recursive: true, force: true });
 rmSync(join(out, 'platforms'), { recursive: true, force: true });
 for (const [folder, addon] of Object.entries(ADDONS)) {
+  const builtFor = ({ os, cpu }) => join(addons, `${os}-${cpu}`, `${addon}.node`);
+  if (addons && !PLATFORMS.some((platform) => existsSync(builtFor(platform)))) continue;
   const from = join(root, 'packages', folder);
   const deno = JSON.parse(readFileSync(join(from, 'deno.json'), 'utf8'));
   const shared = {
@@ -93,7 +96,7 @@ for (const [folder, addon] of Object.entries(ADDONS)) {
 
   const platforms = {};
   for (const { os, cpu, libc } of addons ? PLATFORMS : []) {
-    const built = join(addons, `${os}-${cpu}`, `${addon}.node`);
+    const built = builtFor({ os, cpu });
     if (!existsSync(built)) {
       console.error(`stage-npm: no ${built}`);
       process.exit(1);
