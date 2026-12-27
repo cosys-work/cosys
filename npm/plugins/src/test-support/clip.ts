@@ -3,6 +3,8 @@
  * moov with an mvhd, one video track, and the metadata a phone's camera leaves behind (a `udta`
  * naming where it was filmed, and the creation time in the mvhd), so a test can see both go.
  * The same shapes the media module's own Rust tests build.
+ *
+ * @module
  */
 const enc = new TextEncoder();
 

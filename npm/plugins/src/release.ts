@@ -1,3 +1,9 @@
+/**
+ * Signed listings of desk app releases: their schema, their links, and the checks a desk makes
+ * before it trusts one (ADR-21 §7).
+ *
+ * @module
+ */
 import { fromBase64, toBase64 } from '@cosys/crypto/base64';
 import { sha256Hex } from '@cosys/crypto/hash';
 import { z } from 'zod';
