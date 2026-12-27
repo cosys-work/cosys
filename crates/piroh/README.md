@@ -6,7 +6,7 @@ It was built for a patient-held health record app on Android, where it runs insi
 
 ## Status
 
-Version 0.1.0. This is an early release and the API may change before 1.0.
+Version 0.1.2. This is an early release and the API may change before 1.0.
 
 ## Install
 
@@ -27,6 +27,19 @@ The crate builds as `lib`, `cdylib` and `staticlib`. The `cdylib` is what Androi
 | `uniffi`    | 0.31, `tokio`                             | The FFI scaffolding for the mobile bindings. In plain Rust the exported items are ordinary functions and methods. |
 | `tokio`     | 1                                         | The runtime the exported async functions run on.                                                                  |
 | `thiserror` | 2                                         | `PeerError`.                                                                                                      |
+
+## Which relay it works with
+
+These versions of `piroh` and [`prelay`](https://crates.io/crates/prelay) have been tested together:
+
+| `piroh` | with iroh | `prelay` | with iroh-relay |
+| ------- | --------- | -------- | --------------- |
+| 0.1.2   | 1.2.0     | 0.1.2    | 1.2.0           |
+| 0.1.2   | 1.7.0     | 0.1.2    | 1.2.0           |
+
+In each pair, a device with its own token gets through the relay to another device, and one with a wrong token or none is refused. [CI](https://github.com/cosys-work/cosys/actions/workflows/relay-agreement.yml) runs that test when either crate changes, and every week against the newest iroh 1.x. Versions of iroh between these two have not been tested.
+
+`iroh = "1"` lets your project take the newest iroh. Your `Cargo.lock` says which one it has.
 
 ## What the endpoint can reach
 
