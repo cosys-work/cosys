@@ -1,0 +1,82 @@
+name: Addons
+
+# Builds the native addons of @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion for every
+# platform in scripts/platforms.mjs, and runs the packages' skill examples against each build on that
+# platform. The publish workflow calls it and puts the results on npm. A pull request that touches the
+# crates, the three packages or this file runs it too.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'packages/parquet/**'
+      - 'packages/arrow-flight/**'
+      - 'packages/datafusion/**'
+      - 'scripts/platforms.mjs'
+      - 'scripts/stage-npm.mjs'
+      - 'scripts/check-skills.mjs'
+      - '.github/workflows/addons.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu 22.04 for its older glibc, so the addons load on more systems.
+          - { platform: linux-x64, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, file: 'lib*.so' }
+          - { platform: linux-arm64, runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, file: 'lib*.so' }
+          - { platform: darwin-arm64, runner: macos-latest, target: aarch64-apple-darwin, file: 'lib*.dylib' }
+          # Built on Apple silicon and not run: the runner is another processor.
+          - { platform: darwin-x64, runner: macos-latest, target: x86_64-apple-darwin, file: 'lib*.dylib', cross: true }
+          - { platform: win32-x64, runner: windows-latest, target: x86_64-pc-windows-msvc, file: '*.dll' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: protoc, which substrait's build script runs
+        uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ github.token }}
+
+      - name: Build
+        env:
+          CARGO_TARGET_DIR: target
+        run: |
+          set -e
+          mkdir -p out
+          for addon in parquet flight datafusion; do
+            cargo build --release --locked --target ${{ matrix.target }} --manifest-path crates/cosys-$addon/Cargo.toml
+            built=$(ls target/${{ matrix.target }}/release/ | grep -E "^(lib)?cosys_$addon\.(so|dylib|dll)$")
+            cp "target/${{ matrix.target }}/release/$built" "out/$addon.node"
+          done
+          ls -l out
+
+      - name: Run the skills' examples
+        if: ${{ !matrix.cross }}
+        run: |
+          export VT_PARQUET_ADDON="$PWD/out/parquet.node" VT_FLIGHT_ADDON="$PWD/out/flight.node" VT_DATAFUSION_ADDON="$PWD/out/datafusion.node"
+          npx --yes deno@2.9.10 run -A --no-lock scripts/check-skills.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: addons-${{ matrix.platform }}
+          path: out/*.node
+          if-no-files-found: error

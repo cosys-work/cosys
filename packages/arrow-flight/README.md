@@ -4,6 +4,8 @@ The loader door for vt's Flight SQL sidecar: a loopback Arrow Flight server over
 snapshot tables, living in the `cosys-flight` and `cosys-flight-core` crates in this
 repository and loaded from here.
 
+npm installs the addon for Linux (glibc, x64 and arm64), macOS (x64 and arm64) and Windows (x64). Elsewhere, build it from `crates/`. The npm package is compiled JavaScript, so plain Node.js runs it.
+
 For a coding agent: [`skills/cosys-arrow-flight/SKILL.md`](skills/cosys-arrow-flight/SKILL.md) says how to build the addon and has short examples and the rules to keep.
 
 `loadFlightAddon()` returns the addon at `VT_FLIGHT_ADDON` or `native/flight.node` beside
@@ -19,7 +21,7 @@ logged.
 import { readFileSync } from "node:fs";
 import { loadFlightAddon } from "@cosys/arrow-flight";
 
-const addon = loadFlightAddon(process.env); // null where the addon is not built
+const addon = loadFlightAddon(process.env); // null where there is no addon
 if (addon) {
   const tokenHex = readFileSync("flight.token", "utf8").trim(); // a file only you can read
   console.log(await addon.flightServe("./snapshots", 0, tokenHex)); // the ready line

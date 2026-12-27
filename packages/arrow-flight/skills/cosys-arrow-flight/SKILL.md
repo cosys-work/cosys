@@ -5,7 +5,9 @@ description: Serve a folder of Parquet files as SQL tables over Arrow Flight SQL
 
 # @cosys/arrow-flight
 
-Starts a Flight SQL server on `127.0.0.1`. The server is a Rust addon that the package does not ship, so build it first. From a checkout of [cosys-work/cosys](https://github.com/cosys-work/cosys), on Linux, with `protoc` installed:
+Starts a Flight SQL server on `127.0.0.1`. The server is a Rust addon. npm installs a build of it on Linux (glibc, x64 and arm64), macOS (x64 and arm64) and Windows (x64), so there is nothing to do there.
+
+Deno from JSR has no build of its own: add `npm:@cosys/arrow-flight-linux-x64`, or the name for your platform, to a project with a `node_modules` folder. Anywhere else, build it. From a checkout of [cosys-work/cosys](https://github.com/cosys-work/cosys), on Linux, with `protoc` installed:
 
 ```sh
 cargo build --release --manifest-path crates/cosys-flight/Cargo.toml
@@ -22,7 +24,7 @@ import { randomBytes } from 'node:crypto';
 import { loadFlightAddon } from '@cosys/arrow-flight';
 
 const addon = loadFlightAddon();
-if (!addon) throw new Error('build crates/cosys-flight first');
+if (!addon) throw new Error('no addon for this platform');
 
 const token = randomBytes(32).toString('hex');
 const ready = await addon.flightServe('./snapshots', 0, token);

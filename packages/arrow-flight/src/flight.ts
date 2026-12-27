@@ -11,7 +11,8 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** What the loaded addon exports: the function that starts the Flight SQL server. */
 export interface FlightAddon {
@@ -28,11 +29,30 @@ export const DEFAULT_ADDON: string = import.meta.url.startsWith('file:')
   ? join(dirname(fileURLToPath(import.meta.url)), '..', 'native', 'flight.node')
   : resolve('native', 'flight.node');
 
-/** The Flight addon at `env.VT_FLIGHT_ADDON` or the default build; null when neither is there. */
+/**
+ * The addon built for this platform, from the `@cosys/arrow-flight-<platform>-<arch>` package npm installs
+ * beside this one, or null where there is none. Deno from JSR looks from the working directory.
+ */
+function prebuilt(): string | null {
+  const from = import.meta.url.startsWith('file:')
+    ? import.meta.url
+    : pathToFileURL(resolve('_')).href;
+  try {
+    return createRequire(from).resolve(`@cosys/arrow-flight-${process.platform}-${process.arch}`);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The Flight addon at `env.VT_FLIGHT_ADDON`, else a build at `DEFAULT_ADDON`,
+ * else the one npm installed for this platform. Null when there is none.
+ */
 export function loadFlightAddon(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): FlightAddon | null {
-  const path = env['VT_FLIGHT_ADDON'] ?? DEFAULT_ADDON;
-  if (!existsSync(path)) return null;
+  const named = env['VT_FLIGHT_ADDON'];
+  const path = named || (existsSync(DEFAULT_ADDON) ? DEFAULT_ADDON : prebuilt());
+  if (path === null || !existsSync(path)) return null;
   return createRequire(resolve(path))(resolve(path)) as FlightAddon;
 }

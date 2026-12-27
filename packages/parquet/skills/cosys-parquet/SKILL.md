@@ -5,7 +5,9 @@ description: Query local Parquet files with SQL through Quereus using @cosys/par
 
 # @cosys/parquet
 
-Registers a read-only table module on a Quereus database. The reading is done by a Rust addon that the package does not ship, so build it first. From a checkout of [cosys-work/cosys](https://github.com/cosys-work/cosys), on Linux:
+Registers a read-only table module on a Quereus database. The reading is done by a Rust addon. npm installs a build of it on Linux (glibc, x64 and arm64), macOS (x64 and arm64) and Windows (x64), so there is nothing to do there.
+
+Deno from JSR has no build of its own: add `npm:@cosys/parquet-linux-x64`, or the name for your platform, to a project with a `node_modules` folder. Anywhere else, build it. From a checkout of [cosys-work/cosys](https://github.com/cosys-work/cosys), on Linux:
 
 ```sh
 cargo build --release --manifest-path crates/cosys-parquet/Cargo.toml
@@ -21,7 +23,7 @@ On macOS the library ends in `.dylib`, and on Windows it is `cosys_parquet.dll`.
 import { AddonParquetBridge, loadParquetAddon, openParquetDatabase } from '@cosys/parquet';
 
 const addon = loadParquetAddon();
-if (!addon) throw new Error('build crates/cosys-parquet first');
+if (!addon) throw new Error('no addon for this platform');
 
 const bridge = new AddonParquetBridge(addon);
 const db = openParquetDatabase(bridge);

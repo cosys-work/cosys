@@ -6,7 +6,7 @@
  * spliced into its text. Queries only: SQL or a Substrait plan that would define a table, write or
  * change the session is refused, and a plan reads only the tables handed in, by name. The addon is built from `crates/cosys-datafusion` and placed at
  * `native/datafusion.node` beside `src/`, or named by `VT_DATAFUSION_ADDON` (the older
- * `VT_VIEWS_ADDON` name is still honoured); `loadDataFusion` is null where no addon is found.
+ * `VT_VIEWS_ADDON` name is still honoured); `loadDataFusion` is null where no addon is found. npm installs a build of it for the common platforms.
  *
  * @module
  */
@@ -15,7 +15,8 @@ import { existsSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** The type of a table's column, as the addon reads it. */
 export type ColumnType = 'text' | 'int' | 'bool';
@@ -53,12 +54,31 @@ export const DEFAULT_ADDON: string = import.meta.url.startsWith('file:')
   ? join(dirname(fileURLToPath(import.meta.url)), '..', 'native', 'datafusion.node')
   : resolve('native', 'datafusion.node');
 
-/** DataFusion through the addon `VT_VIEWS_ADDON` names or the default build; null when neither is there. */
+/**
+ * The addon built for this platform, from the `@cosys/datafusion-<platform>-<arch>` package npm installs
+ * beside this one, or null where there is none. Deno from JSR looks from the working directory.
+ */
+function prebuilt(): string | null {
+  const from = import.meta.url.startsWith('file:')
+    ? import.meta.url
+    : pathToFileURL(resolve('_')).href;
+  try {
+    return createRequire(from).resolve(`@cosys/datafusion-${process.platform}-${process.arch}`);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * DataFusion through the addon that `VT_DATAFUSION_ADDON` (or the older `VT_VIEWS_ADDON`) names, else a build at `DEFAULT_ADDON`,
+ * else the one npm installed for this platform. Null when there is none.
+ */
 export function loadDataFusion(
   env: Readonly<Record<string, string | undefined>>,
 ): ViewEngine | null {
-  const path = env['VT_DATAFUSION_ADDON']?.trim() || env['VT_VIEWS_ADDON']?.trim() || DEFAULT_ADDON;
-  if (!existsSync(path)) return null;
+  const named = env['VT_DATAFUSION_ADDON']?.trim() || env['VT_VIEWS_ADDON']?.trim();
+  const path = named || (existsSync(DEFAULT_ADDON) ? DEFAULT_ADDON : prebuilt());
+  if (path === null || !existsSync(path)) return null;
   const addon = createRequire(resolve(path))(resolve(path)) as {
     query(tables: string, sql: string): Promise<string>;
     querySubstrait?(tables: string, plan: Buffer): Promise<string>;
