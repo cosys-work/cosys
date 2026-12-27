@@ -7,6 +7,8 @@
     "./packages/cosys-record",
     "./packages/crypto",
     "./packages/datafusion",
+    "./packages/func",
+    "./packages/graphoidal",
     "./packages/log",
     "./packages/meta",
     "./packages/parquet",

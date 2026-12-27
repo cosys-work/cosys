@@ -10,5 +10,7 @@
   "patro",
   "meta",
   "cosys-cbor",
-  "cosys-macer"
+  "cosys-macer",
+  "func",
+  "graphoidal"
 ]

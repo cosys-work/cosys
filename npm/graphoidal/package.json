@@ -1,0 +1,33 @@
+{
+  "name": "@cosys/graphoidal",
+  "version": "0.4.1",
+  "description": "Graphs, hypergraphs and the categories they generate, as values that never change: search, shortest paths, topological order, duals, paths, walks that can be undone, and grids. Built on @cosys/func. It comes with a tutorial.",
+  "ring": [
+    "surface"
+  ],
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cosys/func": "0.4.1"
+  },
+  "files": [
+    "src",
+    "skills",
+    "tutorial",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "npm/graphoidal"
+  }
+}

@@ -1,6 +1,6 @@
 # cosys packages
 
-The source of the twelve `@cosys` TypeScript packages, exactly as they are published to JSR and npm. They are the shared layer under [TApp](https://cosys.work), a diabetes app, and its clinic desk app: cryptography, an append-only record, logging, QR codes, peer-to-peer sync, posts, and bridges to other systems. None of them knows about diabetes or any other domain.
+The source of the fourteen `@cosys` TypeScript packages, exactly as they are published to JSR and npm. They are the shared layer under [TApp](https://cosys.work), a diabetes app, and its clinic desk app: cryptography, an append-only record, logging, QR codes, peer-to-peer sync, posts, and bridges to other systems. `@cosys/func` and `@cosys/graphoidal` stand on their own, as a small standard library and a course. None of them knows about diabetes or any other domain.
 
 | Package | What it is | JSR | npm |
 | --- | --- | --- | --- |
@@ -16,6 +16,8 @@ The source of the twelve `@cosys` TypeScript packages, exactly as they are publi
 | `@cosys/meta` | An SDK for MACER records: records by level, a log that is only ever appended to, merges, models, views, seals and time, with its laws as seeded property tests. No dependencies. | [jsr](https://jsr.io/@cosys/meta) | [npm](https://www.npmjs.com/package/@cosys/meta) |
 | `@cosys/cbor` | Deterministic CBOR, from CBOR.js carried inside the package under its MIT licence, with types for the part the codecs use. | [jsr](https://jsr.io/@cosys/cbor) | [npm](https://www.npmjs.com/package/@cosys/cbor) |
 | `@cosys/macer` | The MACER records in TypeScript: types, CBOR codecs over `@cosys/cbor`, validity checks and JSON. | [jsr](https://jsr.io/@cosys/macer) | [npm](https://www.npmjs.com/package/@cosys/macer) |
+| `@cosys/func` | A small functional standard library: `pipe`, `Maybe`, `Result`, `List`, `Task`, monoids and groups, and their laws as code that checks them, with a tutorial. No dependencies. | [jsr](https://jsr.io/@cosys/func) | [npm](https://www.npmjs.com/package/@cosys/func) |
+| `@cosys/graphoidal` | Graphs, hypergraphs and the categories they generate, on `@cosys/func`: search, shortest paths, topological order, paths and walks, with a tutorial. | [jsr](https://jsr.io/@cosys/graphoidal) | [npm](https://www.npmjs.com/package/@cosys/graphoidal) |
 
 Each package has its own README in `packages/<name>/` with the API and examples.
 
