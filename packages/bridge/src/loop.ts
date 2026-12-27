@@ -127,6 +127,7 @@ export async function runOnce<Foreign>(options: LoopOptions<Foreign>): Promise<R
     try {
       rows = await outbox.deliver(patient, fresh);
     } catch {
+      // One patient's mailbox failing holds back that patient's item and nobody else's.
       await settle(item, 'deferred', 'outbox delivery failed', decoded.subject);
       continue;
     }

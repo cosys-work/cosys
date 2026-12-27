@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+import { RENDITION_MAX_BYTES, rowIdSchema } from './deps.ts';
+
 /**
- * The six things one device says to another, and the shapes they arrive in.
+ * The things one device says to another, and the shapes they arrive in.
  *
  * Every message here came off a socket. ADR-02's restore already treats a `.tappbak` as
  * untrusted input because "the AEAD proves nobody edited it after it was written; it proves
@@ -38,8 +40,11 @@ export const cursorSchema: z.ZodObject<
   z.core.$strip
 > = z.object({
   deviceId: z.string().min(1).max(64),
-  /** The highest ULID held from that device, or null for "nothing yet". */
-  lastUlid: id.nullable(),
+  /**
+   * The highest ULID held from that device, or null for "nothing yet". Strict (`rowIdSchema`):
+   * ids compare as text, so anything else would sort past every real id and stall the log.
+   */
+  lastUlid: rowIdSchema.nullable(),
 });
 
 /** One device log's cursor, as `cursorSchema` parses it. */
@@ -65,15 +70,34 @@ export const MESSAGE_TYPE = {
   chunk: 4,
   /** "I have nothing further to send." Not a close: the other direction may still run. */
   done: 5,
+  /**
+   * Signed statements of the plugin catalogue: listings and revocations (ADR-21 §7, *Built from
+   * 2026-10-25*). Opaque here; the app believes one only when it verifies. Sent only to a peer
+   * whose cursors carried `catalogue`, so a peer on an older build never sees the type.
+   */
+  statements: 6,
+  /** A plugin module the peer asked for by digest; its bytes follow in `chunk` messages. */
+  module: 7,
+  /**
+   * A preview rendition of an image attachment, in a mailbox frame of its own (ADR-15 §5 as
+   * amended 2026-10-30, PLAN M26-4); its bytes follow in `chunk` messages. Never sent in a live
+   * session, which carries the file itself.
+   */
+  rendition: 8,
 } as const;
 
 export type MessageType = (typeof MESSAGE_TYPE)[keyof typeof MESSAGE_TYPE];
+
+/** Modules one side may ask for in one session. */
+export const MAX_WANTED_MODULES = 32;
 
 export const cursorsBodySchema: z.ZodObject<
   {
     have: z.ZodArray<typeof cursorSchema>;
     wantAttachments: z.ZodBoolean;
     haveAttachments: z.ZodArray<z.ZodString>;
+    catalogue: z.ZodOptional<z.ZodObject<{ wantModules: z.ZodArray<z.ZodString> }, z.core.$strip>>;
+    payloadVersions: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodInt>>;
   },
   z.core.$strip
 > = z.object({
@@ -89,6 +113,41 @@ export const cursorsBodySchema: z.ZodObject<
    * a protocol that could be made to allocate without limit by a peer is a vulnerability.
    */
   haveAttachments: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(1024),
+  /**
+   * Present when this side speaks the plugin catalogue (ADR-21 §7, *Built from 2026-10-25*): it
+   * will take `statements` and `module` messages, and these are the modules it wants, by the
+   * digest a listing it believes pins. Absent from an older build, which a `$strip` schema
+   * already ignores, so the catalogue is never sent to a peer that would refuse the message type.
+   */
+  catalogue: z
+    .object({ wantModules: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(MAX_WANTED_MODULES) })
+    .optional(),
+  /**
+   * The payload versions this side reads, for each kind that has changed (ADR-02 §4 as amended
+   * 2026-11-04; PLAN M30-5). The other side downgrades what it sends to them; a kind not named, or
+   * a peer on an older build that sends none, reads version 1.
+   */
+  payloadVersions: z.record(z.string().max(64), z.int().min(1).max(1000)).optional(),
+});
+
+/** Statements per `statements` message, at most. */
+export const MAX_STATEMENTS = 64;
+
+export const statementsBodySchema: z.ZodObject<{ items: z.ZodArray<z.ZodUnknown> }, z.core.$strip> =
+  z.object({
+    /** Each a signed listing or revocation, unparsed: the app's catalogue decides what it is. */
+    items: z.array(z.unknown()).max(MAX_STATEMENTS),
+  });
+
+/** The largest module the host compiles (`@cosys/plugins`' `MODULE_MAX`), and so the most sent. */
+export const MODULE_MAX_BYTES = 4 * 1024 * 1024;
+
+export const moduleBodySchema: z.ZodObject<
+  { sha256: z.ZodString; byteSize: z.ZodInt },
+  z.core.$strip
+> = z.object({
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, 'expected a lowercase sha-256 hex digest'),
+  byteSize: z.int().min(1).max(MODULE_MAX_BYTES),
 });
 
 /**
@@ -101,6 +160,9 @@ export const cursorsBodySchema: z.ZodObject<
  * than cost one reading. So the envelope is checked here and each row is checked on its own in
  * `session.ts`, which is where the counting lives.
  */
+/** The most statements one batch carries beside its rows: one per lab bridge, and few are paired. */
+export const MAX_BATCH_ENTRIES = 16;
+
 /** The longest view name a batch may declare. Every name a grant can produce is well inside it. */
 export const VIEW_NAME_MAX_LENGTH = 120;
 
@@ -110,6 +172,7 @@ export const batchBodySchema: z.ZodObject<
     after: z.ZodNullable<z.ZodString>;
     rows: z.ZodArray<z.ZodUnknown>;
     view: z.ZodOptional<z.ZodString>;
+    entries: z.ZodOptional<z.ZodArray<z.ZodUnknown>>;
   },
   z.core.$strip
 > = z.object({
@@ -144,6 +207,14 @@ export const batchBodySchema: z.ZodObject<
    * produce against the bound.
    */
   view: z.string().min(1).max(VIEW_NAME_MAX_LENGTH).optional(),
+  /**
+   * The statements beside the batch's rows (`RowView.companion`), unparsed: today only a lab
+   * bridge's signed directory entry beside the `bridge:import` rows a phone forwards to a clinic
+   * (ADR-15 §4 as amended 2026-11-02). The receiver checks each against what it trusts before it
+   * lets a row that needs one land (`SessionOptions.admit`). Optional and stripped by an older
+   * build, which then refuses those rows for want of an entry, as it should.
+   */
+  entries: z.array(z.unknown()).max(MAX_BATCH_ENTRIES).optional(),
 });
 
 export const attachmentBodySchema: z.ZodObject<
@@ -168,10 +239,27 @@ export const attachmentBodySchema: z.ZodObject<
   createdAt: timestamp,
 });
 
+/**
+ * A rendition: the full attachment it stands in for, and its own size and digest. The receiver
+ * keeps it only beside a row it holds and only until that file arrives (PLAN M26-4).
+ */
+export const renditionBodySchema: z.ZodObject<
+  { of: typeof attachmentBodySchema; byteSize: z.ZodInt; sha256: z.ZodString },
+  z.core.$strip
+> = z.object({
+  of: attachmentBodySchema,
+  byteSize: z.int().min(1).max(RENDITION_MAX_BYTES),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, 'expected a lowercase sha-256 hex digest'),
+});
+
 export type CursorsBody = z.infer<typeof cursorsBodySchema>;
 export type BatchBody = z.infer<typeof batchBodySchema>;
 /** An `attachment` message's body, as `attachmentBodySchema` parses it. */
 export type AttachmentBody = z.infer<typeof attachmentBodySchema>;
+export type StatementsBody = z.infer<typeof statementsBodySchema>;
+export type ModuleBody = z.infer<typeof moduleBodySchema>;
+/** A `rendition` message's body. */
+export type RenditionBody = z.infer<typeof renditionBodySchema>;
 
 /** A decoded sync message: its `MESSAGE_TYPE` and its parsed body, or raw bytes for a `chunk`. */
 export type Message =
@@ -179,6 +267,9 @@ export type Message =
   | { readonly type: typeof MESSAGE_TYPE.batch; readonly body: BatchBody }
   | { readonly type: typeof MESSAGE_TYPE.attachment; readonly body: AttachmentBody }
   | { readonly type: typeof MESSAGE_TYPE.chunk; readonly bytes: Uint8Array }
+  | { readonly type: typeof MESSAGE_TYPE.statements; readonly body: StatementsBody }
+  | { readonly type: typeof MESSAGE_TYPE.module; readonly body: ModuleBody }
+  | { readonly type: typeof MESSAGE_TYPE.rendition; readonly body: RenditionBody }
   | { readonly type: typeof MESSAGE_TYPE.done };
 
 /**

@@ -1,4 +1,4 @@
-import { concatBytes, ed25519, hkdfSha256, sha256, utf8, x25519 } from './deps.ts';
+import { asKey, concatBytes, ed25519, hkdfSha256, sha256, utf8, x25519, type KeyFor } from './deps.ts';
 
 /**
  * Who a device is, and how two of them agree on a key without either becoming a new secret.
@@ -27,10 +27,10 @@ import { concatBytes, ed25519, hkdfSha256, sha256, utf8, x25519 } from './deps.t
 export interface DeviceIdentity {
   /** ADR-02 §3's per-install id, carried on every row. Not secret, not a key. */
   readonly deviceId: string;
-  /** The Ed25519 public key, 32 bytes. */
-  readonly publicKey: Uint8Array;
+  /** The Ed25519 public key, 32 bytes. No other role's key fits here (PLAN M30-4 (b)). */
+  readonly publicKey: KeyFor<'identity'>;
   /** The Ed25519 seed, 32 bytes. Secret. */
-  readonly secretKey: Uint8Array;
+  readonly secretKey: KeyFor<'identity'>;
 }
 
 const HELLO_CONTEXT = utf8('tapp-peer/hello/v1');
@@ -45,7 +45,11 @@ export const SESSION_KEY_BYTES = 32;
 /** The identity a 32-byte Ed25519 seed gives. Throws `TypeError` for a seed of any other length. */
 export function identityFromSeed(deviceId: string, seed: Uint8Array): DeviceIdentity {
   if (seed.length !== 32) throw new TypeError('an identity seed is 32 bytes');
-  return { deviceId, publicKey: ed25519.getPublicKey(seed), secretKey: seed };
+  return {
+    deviceId,
+    publicKey: asKey('identity', ed25519.getPublicKey(seed)),
+    secretKey: asKey('identity', seed),
+  };
 }
 
 /**

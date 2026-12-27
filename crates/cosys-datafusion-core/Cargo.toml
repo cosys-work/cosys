@@ -10,6 +10,8 @@ homepage = "https://cosys.work"
 [dependencies]
 datafusion = { version = "=55.2.0", default-features = false, features = ["nested_expressions", "string_expressions", "unicode_expressions", "datetime_expressions", "sql"] }
 datafusion-substrait = "=55.2.0"
+# Encodes a produced plan to bytes (the Message trait); the version datafusion-substrait carries.
+prost = "=0.14.6"
 serde_json = "=1.0.157"
 
 [dev-dependencies]

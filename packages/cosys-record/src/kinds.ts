@@ -39,7 +39,41 @@ export interface KindSpec {
    * here from a test of the clinic's prefix in `@cosys/peer`'s `revocation.ts`.
    */
   readonly authoredByAnother?: boolean;
+  /**
+   * A route of its own beside the grant, for a kind that does not travel under one: the registry's
+   * third answer, beside yes and no (ADR-22 §3 as amended 2026-11-02, the demo build's call 3).
+   * `paired_clinic` was the first: the row goes **to a clinic the patient is paired with, and to
+   * nothing else**, when that clinic's grant carries lab results, whole and with its writer's
+   * signed directory entry beside it. Only `bridge:import` carries it; `request_parties` is the
+   * `pay:` class's (ADR-28 §11). `travels` stays `false`,
+   * so no ordinary grant, view or retraction ever lets such a row out; the route that may is
+   * `@cosys/peer`'s `lab-forward.ts`, and it asks `relayOf` rather than testing a prefix.
+   */
+  readonly relay?: Relay;
+  /**
+   * The kind's payload schema, which `registerKinds` reads for a number about a person (ADR-23 §5
+   * as amended 2026-11-06, rule 4; PLAN M50-11): a kind whose schema has a score, rank, rating,
+   * trust or reputation field anywhere in it is refused. A modality joins its schema map to its
+   * specs with `withSchemas`. Read at registration only; not kept.
+   */
+  readonly schema?: unknown;
 }
+
+/**
+ * A kind's route beside the grant (`KindSpec.relay`).
+ *
+ * - `paired_clinic`: to a clinic the patient is paired with, and to nothing else (`bridge:import`).
+ * - `request_parties`: to a payment request's parties only, the payee that co-signed it and the
+ *   payer it names, and to the bridge it went to (ADR-28 §11, call 3, 2026-11-05). The `pay:`
+ *   class; `@cosys/peer`'s `pay-rows.ts` says who may receive which.
+ */
+/**
+ * `scope_parties`, `concerned_units` and `run_parties` are the `derived:` class's (ADR-27 §3): an
+ * aggregate to the parties its scope names, a finding to the operator and the units it concerns, a
+ * simulation to whoever ran it and the operator. Each is a route of its own, never a grant's.
+ */
+export type Relay =
+  'paired_clinic' | 'request_parties' | 'scope_parties' | 'concerned_units' | 'run_parties';
 
 /** The registry answers of a control kind: an act about sharing, which never travels. */
 type ControlKindSpec = { readonly travels: false; readonly control: true };
@@ -61,6 +95,9 @@ type ControlKindSpec = { readonly travels: false; readonly control: true };
  * - **`assert` does not travel** (ADR-23 §5, 2026-10-21, PLAN M20-4). An assertion goes only
  *   between the two parties it names (`paired_with`), which a grant cannot express. It needs a
  *   route of its own, as the clinic's replies have, and until there is one none leaves the phone.
+ * - **`adopt` does not travel** (ADR-21 §7 as amended 2026-11-24; PLAN M62-3). An adoption is hers,
+ *   for her own devices: it goes to her own other installs with her shares (the sibling sync), and
+ *   to nobody else, whose devices another person's adoption does not move.
  */
 export const SUBSTRATE_KINDS: {
   readonly tombstone: { readonly travels: true };
@@ -68,14 +105,20 @@ export const SUBSTRATE_KINDS: {
   readonly revoke: ControlKindSpec;
   readonly erasure_request: ControlKindSpec;
   readonly erasure_receipt: ControlKindSpec;
+  readonly erasure_held: ControlKindSpec;
   readonly assert: ControlKindSpec;
+  readonly adopt: ControlKindSpec;
 } = {
   tombstone: { travels: true },
   grant: { travels: false, control: true },
   revoke: { travels: false, control: true },
   erasure_request: { travels: false, control: true },
   erasure_receipt: { travels: false, control: true },
+  // ADR-17 §9 item 4 as amended 2026-12-17 (PLAN M67-3): a desk's signed word that it holds a
+  // request. It travels by the erasure route, as a receipt does, never by a grant.
+  erasure_held: { travels: false, control: true },
   assert: { travels: false, control: true },
+  adopt: { travels: false, control: true },
 } as const satisfies Readonly<Record<string, KindSpec>>;
 
 /** The name of one of the substrate's own kinds. */
@@ -95,7 +138,101 @@ const registry = new Map<string, Registered>(
 const same = (a: KindSpec, b: KindSpec) =>
   a.travels === b.travels &&
   (a.control ?? false) === (b.control ?? false) &&
-  (a.authoredByAnother ?? false) === (b.authoredByAnother ?? false);
+  (a.authoredByAnother ?? false) === (b.authoredByAnother ?? false) &&
+  a.relay === b.relay;
+
+/**
+ * **No kind carries a number about a person** (ADR-23 §5 as amended, rule 4; AGENTS.md C6): the
+ * words a field may not be named with, as a whole word of its name (`score`, `trustScore`,
+ * `user_rating`), in any case. A measurement is named for what it measures, never for a standing.
+ */
+const SCORING_WORDS: ReadonlySet<string> = new Set([
+  'score',
+  'scores',
+  'scoring',
+  'rank',
+  'ranks',
+  'ranking',
+  'rankings',
+  'rating',
+  'ratings',
+  'trust',
+  'reputation',
+]);
+
+const wordsOf = (name: string): string[] =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter((word) => word !== '')
+    .map((word) => word.toLowerCase());
+
+/**
+ * The fields of a zod schema whose names score a person, wherever they sit: in nested objects, the
+ * elements of arrays and tuples, a union's options, a record's values, an optional's or a pipe's
+ * inside. Walked through zod's own definitions (`_zod.def`), so a schema of any shape is read whole.
+ */
+export function scoringFields(schema: unknown): readonly string[] {
+  const found: string[] = [];
+  const seen = new Set<unknown>();
+  const visit = (node: unknown, path: string): void => {
+    if (typeof node !== 'object' || node === null || seen.has(node)) return;
+    seen.add(node);
+    const def = (node as { _zod?: { def?: Record<string, unknown> } })._zod?.def;
+    if (def === undefined) return;
+    if (def['type'] === 'object' && typeof def['shape'] === 'object' && def['shape'] !== null) {
+      for (const [name, child] of Object.entries(def['shape'] as Record<string, unknown>)) {
+        const here = path === '' ? name : `${path}.${name}`;
+        if (wordsOf(name).some((word) => SCORING_WORDS.has(word))) found.push(here);
+        visit(child, here);
+      }
+    }
+    if (def['type'] === 'lazy' && typeof def['getter'] === 'function')
+      visit((def['getter'] as () => unknown)(), path);
+    for (const [key, value] of Object.entries(def)) {
+      if (key === 'shape') continue;
+      if (Array.isArray(value)) for (const item of value) visit(item, path);
+      else visit(value, path);
+    }
+  };
+  visit(schema, '');
+  return [...new Set(found)];
+}
+
+/** A modality's specs, each with its kind's payload schema beside it for `registerKinds` to read. */
+export function withSchemas<K extends string>(
+  specs: Readonly<Record<K, KindSpec>>,
+  schemas: Readonly<Record<string, unknown>>,
+): Readonly<Record<K, KindSpec>> {
+  return Object.fromEntries(
+    Object.entries(specs).map(([kind, spec]) => {
+      const schema = schemas[kind];
+      return [kind, schema === undefined ? spec : { ...(spec as KindSpec), schema }];
+    }),
+  ) as Record<K, KindSpec>;
+}
+
+/**
+ * Gives the registry a modality's payload schemas for kinds it has already registered, when the
+ * schemas live in a module that the kinds' own module cannot import (the record's, posts'). It
+ * decides nothing about what travels: a kind not registered, or registered by another modality, is
+ * an error, and a schema with a field that scores a person is refused, as `registerKinds` refuses it
+ * (ADR-23 §5 as amended, rule 4; PLAN M50-11).
+ */
+export function registerKindSchemas(
+  modality: string,
+  schemas: Readonly<Record<string, unknown>>,
+): void {
+  for (const [kind, schema] of Object.entries(schemas)) {
+    const owner = registry.get(kind);
+    if (owner === undefined || owner.modality !== modality) continue;
+    const scoring = scoringFields(schema);
+    if (scoring.length > 0)
+      throw new Error(
+        `\`${kind}\` carries a number about a person (${scoring.join(', ')}); no kind scores a person (ADR-23 §5)`,
+      );
+  }
+}
 
 /**
  * Adds a modality's kinds. Called once, at import time, by the module that defines them.
@@ -119,11 +256,22 @@ export function registerKinds(modality: string, kinds: Readonly<Record<string, K
       throw new Error(`${modality} registered \`${kind}\` twice, differently`);
   }
   for (const [kind, spec] of Object.entries(kinds)) {
+    if (spec.schema === undefined) continue;
+    const scoring = scoringFields(spec.schema);
+    if (scoring.length > 0)
+      throw new Error(
+        `\`${kind}\` carries a number about a person (${scoring.join(', ')}); no kind scores a person (ADR-23 §5)`,
+      );
+  }
+  for (const [kind, spec] of Object.entries(kinds)) {
+    if (spec.relay !== undefined && spec.travels)
+      throw new Error(`\`${kind}\` travels under a grant and cannot have a route of its own too`);
     registry.set(kind, {
       modality,
       travels: spec.travels,
       control: spec.control ?? false,
       authoredByAnother: spec.authoredByAnother ?? false,
+      ...(spec.relay === undefined ? {} : { relay: spec.relay }),
     });
   }
 }
@@ -136,6 +284,11 @@ export function isKind(kind: string): boolean {
 /** Whether an ordinary grant may carry `kind`. No for a kind nobody registered. */
 export function travelsUnderGrant(kind: string): boolean {
   return registry.get(kind)?.travels ?? false;
+}
+
+/** The route `kind` has beside the grant, or `undefined` for none (a kind nobody registered has none). */
+export function relayOf(kind: string): Relay | undefined {
+  return registry.get(kind)?.relay;
 }
 
 /** Whether `kind` is an act about sharing. No for a kind nobody registered. */
@@ -160,6 +313,7 @@ export function registeredKinds(): readonly {
   readonly travels: boolean;
   readonly control: boolean;
   readonly authoredByAnother: boolean;
+  readonly relay?: Relay;
 }[] {
   return [...registry]
     .map(([kind, spec]) => ({
@@ -168,6 +322,7 @@ export function registeredKinds(): readonly {
       travels: spec.travels,
       control: spec.control ?? false,
       authoredByAnother: spec.authoredByAnother ?? false,
+      ...(spec.relay === undefined ? {} : { relay: spec.relay }),
     }))
     .sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
 }

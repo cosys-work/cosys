@@ -66,3 +66,15 @@ export function plainTextOf(markdown: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
+
+/**
+ * A post's words as they go outside the circle (founder, 2026-10-24: text only): every
+ * photograph's markup taken out, and the blank lines it leaves folded, so a Nostr reader sees
+ * the words and no address that leads nowhere.
+ */
+export function outwardText(markdown: string): string {
+  return markdown
+    .replace(PHOTO, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}

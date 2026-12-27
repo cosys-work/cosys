@@ -466,6 +466,7 @@ version = "0.1.0"
 dependencies = [
  "datafusion",
  "datafusion-substrait",
+ "prost",
  "serde_json",
  "tokio",
 ]

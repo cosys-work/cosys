@@ -34,7 +34,18 @@ use arrow_flight::sql::{
     ProstMessageExt, SqlInfo, TicketStatementQuery,
 };
 use arrow_flight::{FlightDescriptor, FlightEndpoint, FlightInfo, HandshakeRequest, HandshakeResponse, Ticket};
+use datafusion::execution::context::SQLOptions;
 use datafusion::prelude::SessionContext;
+
+/// The executor is read-only (rule 5 of the sidecar's requirements, in vt's spec): no DDL (a table defined here
+/// could read any file the process can), no DML or COPY (they write files), no SET. Refused when
+/// the statement is planned, before anything runs.
+fn read_only() -> SQLOptions {
+    SQLOptions::new()
+        .with_allow_ddl(false)
+        .with_allow_dml(false)
+        .with_allow_statements(false)
+}
 use futures::{Stream, StreamExt};
 use hmac::{Hmac, Mac};
 use prost::Message;
@@ -221,6 +232,9 @@ enum TicketData {
     Substrait(Vec<u8>),
 }
 
+/// A Substrait plan as a frame over the snapshot tables, held to the same read-only rule as SQL
+/// (rule 5): the consumer resolves a read by table name among the registered tables and
+/// opens no file, and a plan that would define, write or set anything is refused before it runs.
 async fn substrait_frame(ctx: &SessionContext, plan_bytes: &[u8]) -> Result<datafusion::dataframe::DataFrame, Status> {
     let plan = datafusion_substrait::serializer::deserialize_bytes(plan_bytes)
         .map_err(|e| Status::invalid_argument(e.to_string()))?;
@@ -230,6 +244,9 @@ async fn substrait_frame(ctx: &SessionContext, plan_bytes: &[u8]) -> Result<data
     )
     .await
     .map_err(|e| Status::invalid_argument(e.to_string()))?;
+    read_only()
+        .verify_plan(&logical)
+        .map_err(|e| Status::invalid_argument(e.to_string()))?;
     Ok(datafusion::dataframe::DataFrame::new(ctx.state(), logical))
 }
 
@@ -316,7 +333,7 @@ impl FlightSqlService for FlightSql {
         self.verify_auth(&request)?;
         let frame = self
             .ctx
-            .sql(&command.query)
+            .sql_with_options(&command.query, read_only())
             .await
             .map_err(|e| Status::invalid_argument(e.to_string()))?;
         let schema: SchemaRef = Arc::new(frame.schema().as_arrow().clone());
@@ -348,13 +365,10 @@ impl FlightSqlService for FlightSql {
         let frame = match self.open_ticket(&ticket.statement_handle)? {
             TicketData::Sql(sql) => self
                 .ctx
-                .sql(&sql)
+                .sql_with_options(&sql, read_only())
                 .await
                 .map_err(|e| Status::invalid_argument(e.to_string()))?,
-            TicketData::Substrait(plan) => {
-                let logical = substrait_frame(&self.ctx, &plan).await?;
-                logical
-            }
+            TicketData::Substrait(plan) => substrait_frame(&self.ctx, &plan).await?,
         };
         let schema: SchemaRef = Arc::new(frame.schema().as_arrow().clone());
         let stream = frame
@@ -461,6 +475,7 @@ mod tests {
     use parquet::arrow::ArrowWriter;
     use parquet::file::properties::WriterProperties;
     use std::sync::Arc;
+    use datafusion_substrait::substrait::proto as sp;
     use tonic::metadata::MetadataValue;
     use tonic::service::Interceptor;
     use tonic::transport::Channel;
@@ -506,6 +521,111 @@ mod tests {
         client
     }
 
+    /// Asks for FlightInfo on a Substrait plan, as a Flight SQL client sends one.
+    async fn substrait_info(addr: &str, token_hex: &str, plan: Vec<u8>) -> Result<FlightInfo, Status> {
+        let descriptor = FlightDescriptor::new_cmd(
+            CommandStatementSubstraitPlan {
+                plan: Some(arrow_flight::sql::SubstraitPlan { plan: plan.into(), version: String::new() }),
+                transaction_id: None,
+            }
+            .as_any()
+            .encode_to_vec(),
+        );
+        let channel = Channel::from_shared(format!("http://{addr}"))
+            .unwrap()
+            .connect()
+            .await
+            .unwrap();
+        let mut raw = arrow_flight::flight_service_client::FlightServiceClient::with_interceptor(
+            channel,
+            Auth(format!("Bearer {token_hex}")),
+        );
+        raw.get_flight_info(Request::new(descriptor)).await.map(|r| r.into_inner())
+    }
+
+    /// Every read relation under `rel`, for the plans the tests rewrite.
+    fn each_read(rel: &mut sp::Rel, f: &mut impl FnMut(&mut sp::ReadRel)) {
+        use sp::rel::RelType;
+        match rel.rel_type.as_mut() {
+            Some(RelType::Read(read)) => f(read),
+            Some(RelType::Project(p)) => p.input.as_deref_mut().into_iter().for_each(|r| each_read(r, f)),
+            Some(RelType::Filter(p)) => p.input.as_deref_mut().into_iter().for_each(|r| each_read(r, f)),
+            Some(RelType::Fetch(p)) => p.input.as_deref_mut().into_iter().for_each(|r| each_read(r, f)),
+            _ => {}
+        }
+    }
+
+    fn root_input(plan: &mut sp::Plan) -> &mut sp::Rel {
+        match plan.relations[0].rel_type.as_mut().unwrap() {
+            sp::plan_rel::RelType::Root(root) => root.input.as_mut().unwrap(),
+            sp::plan_rel::RelType::Rel(rel) => rel,
+        }
+    }
+
+    /// A Substrait plan is held to the read-only rule as SQL is: it reads only the snapshot tables, by
+    /// name, and a plan that would write is refused. Both hostile plans are rewritten from a real
+    /// one, so each fails for the reason named and not for a malformed plan.
+    #[tokio::test]
+    async fn substrait_plans_read_only_the_snapshot_tables() {
+        let dir = std::env::temp_dir().join(format!("vt-flight-substrait-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_fixture(&dir);
+        let token_hex = "00".repeat(32);
+        let (addr, _handle) = serve_on(dir.to_string_lossy().into_owned(), 0, token_hex.clone())
+            .await
+            .unwrap();
+        let addr = addr.to_string();
+        let ctx = context_over(&dir.to_string_lossy()).await.unwrap();
+        let real = datafusion_substrait::serializer::serialize_bytes("SELECT a, b FROM cold", &ctx)
+            .await
+            .unwrap();
+        assert!(substrait_info(&addr, &token_hex, real.clone()).await.is_ok());
+
+        // A read names a table, never a file: the path of a local-files read is dropped and its
+        // last segment looked up among the snapshot tables.
+        let local = |uri: &str| {
+            let mut plan = *datafusion_substrait::serializer::deserialize_bytes(&real).unwrap();
+            each_read(root_input(&mut plan), &mut |read| {
+                read.read_type = Some(sp::read_rel::ReadType::LocalFiles(sp::read_rel::LocalFiles {
+                    items: vec![sp::read_rel::local_files::FileOrFiles {
+                        path_type: Some(sp::read_rel::local_files::file_or_files::PathType::UriFile(
+                            uri.to_string(),
+                        )),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }));
+            });
+            plan.encode_to_vec()
+        };
+        let passwd = substrait_info(&addr, &token_hex, local("file:///etc/passwd")).await.unwrap_err();
+        assert!(passwd.message().contains("passwd"), "{}", passwd.message());
+        assert!(substrait_info(&addr, &token_hex, local("file:///nowhere/cold")).await.is_ok());
+
+        // A plan that inserts into a snapshot table is refused, and the folder is unchanged.
+        let mut write = *datafusion_substrait::serializer::deserialize_bytes(&real).unwrap();
+        let input = root_input(&mut write).clone();
+        *root_input(&mut write) = sp::Rel {
+            rel_type: Some(sp::rel::RelType::Write(Box::new(sp::WriteRel {
+                op: sp::write_rel::WriteOp::Insert as i32,
+                input: Some(Box::new(input)),
+                write_type: Some(sp::write_rel::WriteType::NamedTable(sp::NamedObjectWrite {
+                    names: vec!["cold".to_string()],
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }))),
+        };
+        // DataFusion 55.2's consumer has no write relation; the read-only check after it would
+        // refuse one if a later version adds it.
+        let refused = substrait_info(&addr, &token_hex, write.encode_to_vec()).await.unwrap_err();
+        assert!(refused.message().contains("Write("), "{}", refused.message());
+        assert!(substrait_info(&addr, &token_hex, b"not a plan".to_vec()).await.is_err());
+        let files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(files, vec![std::ffi::OsString::from("cold.parquet")]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn flight_sql_round_trip_and_ticket_refusals() {
         let dir = std::env::temp_dir().join(format!("vt-flight-test-{}", std::process::id()));
@@ -540,6 +660,7 @@ mod tests {
         // Forged ticket: refused before anything executes.
         let mut good = client(&addr, &token_hex).await;
         assert!(good.do_get(Ticket::new(b"forged.ticket".to_vec())).await.is_err());
+
         // Substrait: produce a plan with the crate's producer, fetch its info, redeem the ticket.
         let ctx2 = context_over(&dir.to_string_lossy()).await.unwrap();
         let plan = datafusion_substrait::serializer::serialize_bytes(
@@ -549,28 +670,7 @@ mod tests {
         .await
         .unwrap();
         let mut good = client(&addr, &token_hex).await;
-        let descriptor = FlightDescriptor::new_cmd(
-            CommandStatementSubstraitPlan {
-                plan: Some(arrow_flight::sql::SubstraitPlan { plan: plan.into(), version: String::new() }),
-                transaction_id: None,
-            }
-                .as_any()
-                .encode_to_vec(),
-        );
-        let channel = Channel::from_shared(format!("http://{addr}"))
-            .unwrap()
-            .connect()
-            .await
-            .unwrap();
-        let mut raw = arrow_flight::flight_service_client::FlightServiceClient::with_interceptor(
-            channel,
-            Auth(format!("Bearer {token_hex}")),
-        );
-        let info = raw
-            .get_flight_info(Request::new(descriptor))
-            .await
-            .unwrap()
-            .into_inner();
+        let info = substrait_info(&addr, &token_hex, plan).await.unwrap();
         let ticket = info.endpoint.iter().next().unwrap().ticket.clone().unwrap();
         let mut stream = good.do_get(ticket).await.unwrap();
         let mut rows = Vec::new();
@@ -581,6 +681,47 @@ mod tests {
         }
         assert_eq!(rows, vec![2, 3]);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Rule 5 of the sidecar's requirements: writes are refused at the executor. A statement that
+    /// would define a table (and so read any file the process can), write into the snapshot
+    /// folder, or change the session is refused when it is planned, and afterwards the folder
+    /// and the table are as they were.
+    #[tokio::test]
+    async fn the_executor_refuses_writes() {
+        let dir = std::env::temp_dir().join(format!("vt-flight-ro-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_fixture(&dir);
+        let token_hex = "00".repeat(32);
+        let (addr, _handle) = serve_on(dir.to_string_lossy().into_owned(), 0, token_hex.clone())
+            .await
+            .unwrap();
+        let addr = addr.to_string();
+        let mut good = client(&addr, &token_hex).await;
+        let out = dir.join("out.csv");
+        for sql in [
+            "CREATE EXTERNAL TABLE leak STORED AS CSV LOCATION '/etc/passwd'".to_string(),
+            "CREATE TABLE copied AS SELECT a FROM cold".to_string(),
+            "INSERT INTO cold VALUES (9, 'z')".to_string(),
+            "SET datafusion.execution.batch_size = 1".to_string(),
+            format!("COPY (SELECT a FROM cold) TO '{}'", out.display()),
+        ] {
+            assert!(good.execute(sql.clone(), None).await.is_err(), "not refused: {sql}");
+        }
+        assert!(good.execute("SELECT * FROM leak".to_string(), None).await.is_err());
+        let files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(files, vec![std::ffi::OsString::from("cold.parquet")]);
+        let info = good.execute("SELECT a FROM cold".to_string(), None).await.unwrap();
+        let ticket = info.endpoint.iter().next().unwrap().ticket.clone().unwrap();
+        let mut stream = good.do_get(ticket).await.unwrap();
+        let mut rows = Vec::new();
+        while let Some(item) = stream.next().await {
+            let batch = item.unwrap();
+            let col = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            rows.extend((0..col.len()).map(|i| col.value(i)));
+        }
+        assert_eq!(rows, vec![1, 2, 3]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,0 +1,33 @@
+{
+  "name": "@cosys/bridge",
+  "version": "0.4.2",
+  "description": "The actor at the edge of the network (ADR-22): an inbox for a foreign protocol, a codec to signed bridge: rows that each name their origin, and an outbox that deposits them into one patient's mailbox. Runs on the estate or a clinic's node, never on a phone; no app imports it.",
+  "ring": [
+    "edge"
+  ],
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@cosys/crypto": "0.4.2",
+    "@cosys/peer": "0.4.2",
+    "@cosys/posts": "0.4.2",
+    "@cosys/record": "0.4.2"
+  },
+  "license": "Apache-2.0",
+  "files": [
+    "src",
+    "skills",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "npm/bridge"
+  }
+}

@@ -1,9 +1,10 @@
 /**
- * SHA-256 (one-shot and streaming), HMAC-SHA256 and hex encoding.
+ * SHA-256 (one-shot and streaming), BLAKE3, HMAC-SHA256 and hex encoding.
  *
  * @module
  */
 
+import { blake3 } from '@noble/hashes/blake3.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
@@ -61,6 +62,15 @@ export function sha256Bytes(data: Uint8Array): Uint8Array {
 /** One-shot SHA-256, as lowercase hex. */
 export function sha256Hex(data: Uint8Array): string {
   return bytesToHex(sha256(data));
+}
+
+/**
+ * One-shot BLAKE3, 32 bytes: the content hash a MACER record is named by, as p2panda-core's `Hash`
+ * and `nep-net`'s concept ids are (ADR-37 §8). The stewards' records in `docs/stewards/` are named
+ * by it (PLAN M62-7).
+ */
+export function blake3Bytes(data: Uint8Array): Uint8Array {
+  return blake3(data);
 }
 
 /**

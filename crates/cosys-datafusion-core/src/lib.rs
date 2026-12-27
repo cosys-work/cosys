@@ -20,6 +20,7 @@ use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::datasource::MemTable;
 use datafusion::execution::context::SQLOptions;
 use datafusion::prelude::SessionContext;
+use prost::Message;
 use serde_json::{Map, Value};
 
 fn bad(why: impl std::fmt::Display) -> String {
@@ -137,6 +138,15 @@ fn cell(array: &dyn Array, i: usize) -> Result<Value, String> {
 }
 
 
+/// Queries only, for SQL and Substrait plans alike: no DDL (an external table would read a file),
+/// no DML or COPY (they write), no SET.
+fn read_only() -> SQLOptions {
+    SQLOptions::new()
+        .with_allow_ddl(false)
+        .with_allow_dml(false)
+        .with_allow_statements(false)
+}
+
 async fn context(tables: &str) -> Result<SessionContext, String> {
     let parsed: Value = serde_json::from_str(tables).map_err(bad)?;
     let specs = parsed
@@ -166,15 +176,11 @@ fn rows_json(batches: &[RecordBatch]) -> Result<String, String> {
 }
 
 /// Runs `sql` over the tables in `tables` (JSON, as the module says) and answers the rows as JSON.
-/// Queries only: no DDL (an external table would read a file), no DML, no SET.
+/// Queries only: no DDL (an external table would read a file), no DML or COPY, no SET.
 pub async fn execute_sql(tables: &str, sql: &str) -> Result<String, String> {
     let ctx = context(tables).await?;
-    let read_only = SQLOptions::new()
-        .with_allow_ddl(false)
-        .with_allow_dml(false)
-        .with_allow_statements(false);
     let batches = ctx
-        .sql_with_options(sql, read_only)
+        .sql_with_options(sql, read_only())
         .await
         .map_err(bad)?
         .collect()
@@ -185,7 +191,9 @@ pub async fn execute_sql(tables: &str, sql: &str) -> Result<String, String> {
 
 /// Runs a Substrait plan (protobuf bytes) over the same tables, with the same row answer as the
 /// SQL it was produced from. The plan is turned into a DataFusion logical plan against these
-/// tables; a plan naming a table that is not supplied is refused by the consumer.
+/// tables: a read is resolved by table name among them (a local-files read keeps only the file's
+/// last name), so a plan opens no file, and one naming a table that is not supplied is refused.
+/// The plan is then held to the same read-only rule as SQL before it runs.
 pub async fn execute_substrait(tables: &str, plan_bytes: &[u8]) -> Result<String, String> {
     let ctx = context(tables).await?;
     let plan = datafusion_substrait::serializer::deserialize_bytes(plan_bytes).map_err(bad)?;
@@ -195,6 +203,7 @@ pub async fn execute_substrait(tables: &str, plan_bytes: &[u8]) -> Result<String
     )
     .await
     .map_err(bad)?;
+    read_only().verify_plan(&logical).map_err(bad)?;
     let batches = datafusion::dataframe::DataFrame::new(ctx.state(), logical)
         .collect()
         .await
@@ -203,17 +212,25 @@ pub async fn execute_substrait(tables: &str, plan_bytes: &[u8]) -> Result<String
 }
 
 /// Produces Substrait plan bytes for `sql` over the same tables (the producer half, for clients
-/// and tests that carry plans instead of SQL text).
+/// and tests that carry plans instead of SQL text). The SQL is planned under the same read-only
+/// rule first, so nothing it names is defined or run while the plan is made.
 pub async fn sql_to_substrait(tables: &str, sql: &str) -> Result<Vec<u8>, String> {
     let ctx = context(tables).await?;
-    datafusion_substrait::serializer::serialize_bytes(sql, &ctx)
+    let logical = ctx
+        .sql_with_options(sql, read_only())
         .await
-        .map_err(bad)
+        .map_err(bad)?
+        .into_optimized_plan()
+        .map_err(bad)?;
+    let plan = datafusion_substrait::logical_plan::producer::to_substrait_plan(&logical, &ctx.state())
+        .map_err(bad)?;
+    Ok(plan.encode_to_vec())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use datafusion_substrait::substrait::proto as sp;
 
     const TABLES: &str = r#"{
         "t": {
@@ -236,5 +253,89 @@ mod tests {
     #[tokio::test]
     async fn substrait_garbage_is_refused() {
         assert!(execute_substrait(TABLES, b"not a plan").await.is_err());
+    }
+
+    /// Queries only, for plans as for SQL: a statement that would define a table (and so could read
+    /// a file), write, or change the session gets neither rows nor a plan.
+    #[tokio::test]
+    async fn writing_statements_get_no_rows_and_no_plan() {
+        for sql in [
+            "CREATE EXTERNAL TABLE leak STORED AS CSV LOCATION '/etc/passwd'",
+            "CREATE TABLE copied AS SELECT a FROM t",
+            "INSERT INTO t VALUES (9, 'z')",
+            "SET datafusion.execution.batch_size = 1",
+            "COPY (SELECT a FROM t) TO '/tmp/cosys-datafusion-copy.csv'",
+        ] {
+            assert!(execute_sql(TABLES, sql).await.is_err(), "rows for: {sql}");
+            assert!(sql_to_substrait(TABLES, sql).await.is_err(), "a plan for: {sql}");
+        }
+    }
+
+    /// Every read relation under `rel`, for the plans the next test rewrites.
+    fn each_read(rel: &mut sp::Rel, f: &mut impl FnMut(&mut sp::ReadRel)) {
+        use sp::rel::RelType;
+        match rel.rel_type.as_mut() {
+            Some(RelType::Read(read)) => f(read),
+            Some(RelType::Project(p)) => p.input.as_deref_mut().into_iter().for_each(|r| each_read(r, f)),
+            Some(RelType::Filter(p)) => p.input.as_deref_mut().into_iter().for_each(|r| each_read(r, f)),
+            Some(RelType::Fetch(p)) => p.input.as_deref_mut().into_iter().for_each(|r| each_read(r, f)),
+            _ => {}
+        }
+    }
+
+    fn root_input(plan: &mut sp::Plan) -> &mut sp::Rel {
+        match plan.relations[0].rel_type.as_mut().unwrap() {
+            sp::plan_rel::RelType::Root(root) => root.input.as_mut().unwrap(),
+            sp::plan_rel::RelType::Rel(rel) => rel,
+        }
+    }
+
+    /// A plan reads only the tables handed in, by name, and a plan that would write is refused.
+    /// Each hostile plan is rewritten from a real one, so it fails for the reason named and not
+    /// for being malformed.
+    #[tokio::test]
+    async fn plans_read_only_the_tables_handed_in() {
+        let real = sql_to_substrait(TABLES, "SELECT a, b FROM t").await.unwrap();
+        let want = execute_sql(TABLES, "SELECT a, b FROM t").await.unwrap();
+        assert_eq!(execute_substrait(TABLES, &real).await.unwrap(), want);
+        assert!(execute_substrait("{}", &real).await.is_err());
+
+        // A local-files read keeps only the file's last name and looks it up among the tables.
+        let local = |uri: &str| {
+            let mut plan = *datafusion_substrait::serializer::deserialize_bytes(&real).unwrap();
+            each_read(root_input(&mut plan), &mut |read| {
+                read.read_type = Some(sp::read_rel::ReadType::LocalFiles(sp::read_rel::LocalFiles {
+                    items: vec![sp::read_rel::local_files::FileOrFiles {
+                        path_type: Some(sp::read_rel::local_files::file_or_files::PathType::UriFile(
+                            uri.to_string(),
+                        )),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }));
+            });
+            plan.encode_to_vec()
+        };
+        let passwd = execute_substrait(TABLES, &local("file:///etc/passwd")).await.unwrap_err();
+        assert!(passwd.contains("passwd"), "{passwd}");
+        assert_eq!(execute_substrait(TABLES, &local("file:///nowhere/t")).await.unwrap(), want);
+
+        // An insert into a supplied table is refused. DataFusion 55.2's consumer has no write
+        // relation; the read-only check after it would refuse one if a later version adds it.
+        let mut write = *datafusion_substrait::serializer::deserialize_bytes(&real).unwrap();
+        let input = root_input(&mut write).clone();
+        *root_input(&mut write) = sp::Rel {
+            rel_type: Some(sp::rel::RelType::Write(Box::new(sp::WriteRel {
+                op: sp::write_rel::WriteOp::Insert as i32,
+                input: Some(Box::new(input)),
+                write_type: Some(sp::write_rel::WriteType::NamedTable(sp::NamedObjectWrite {
+                    names: vec!["t".to_string()],
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }))),
+        };
+        let refused = execute_substrait(TABLES, &write.encode_to_vec()).await.unwrap_err();
+        assert!(refused.contains("Write("), "{refused}");
     }
 }

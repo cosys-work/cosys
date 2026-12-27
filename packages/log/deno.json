@@ -1,6 +1,6 @@
 {
   "name": "@cosys/log",
-  "version": "0.1.2",
+  "version": "0.4.2",
   "license": "Apache-2.0",
   "exports": {
     "./crash": "./src/crash.ts",
@@ -11,6 +11,7 @@
   "publish": {
     "include": [
       "src/**/*.ts",
+      "skills/**/*.md",
       "README.md",
       "LICENSE"
     ]

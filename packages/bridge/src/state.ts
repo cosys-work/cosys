@@ -34,7 +34,12 @@ export interface BridgeState {
   /** Ends the pairing that `assertionId` made, if `patient` made it. */
   unpairByAssertion(assertionId: string, patient: string): Promise<boolean>;
   /** Records a one-time pairing code's digest the foreign side offered for a subject. */
-  offerPairing(subject: string, digest: string, expiresAt: number): Promise<void>;
+  offerPairing(
+    subject: string,
+    digest: string,
+    expiresAt: number,
+    reusable?: boolean,
+  ): Promise<void>;
   /** Spends an offered code: true once, for that subject, before it expires. */
   claimOffer(subject: string, digest: string, now: number): Promise<boolean>;
   /**
@@ -43,9 +48,16 @@ export interface BridgeState {
    */
   openOffers(
     now: number,
-  ): Promise<readonly { readonly digest: string; readonly expiresAt: number }[]>;
+  ): Promise<
+    readonly { readonly digest: string; readonly expiresAt: number; readonly reusable?: boolean }[]
+  >;
   /** Every patient paired with this bridge now, by key: who may deposit to it. */
   patients(): Promise<readonly string[]>;
+  /**
+   * Every foreign subject paired now (`fhir:Patient/<id>`, `csv:<lab>/<n>`): what a bridge that
+   * asks a foreign server for results asks about (ADR-22 §8). Never logged.
+   */
+  subjects(): Promise<readonly string[]>;
   /** Every item held for the next run. */
   deferred(): Promise<readonly Received<unknown>[]>;
   /** Holds an item for the next run, with the subject it is for when the codec knew it. */
@@ -86,7 +98,10 @@ export interface StateData {
    * The pairing codes on offer, by digest, with their subject and expiry in milliseconds since the
    * epoch.
    */
-  offers: Record<string, { readonly subject: string; readonly expiresAt: number }>;
+  offers: Record<
+    string,
+    { readonly subject: string; readonly expiresAt: number; readonly reusable?: boolean }
+  >;
   /** The deferred items, by their inbox key, with their subject when the codec knew it. */
   waiting: Record<string, { readonly item: Received<unknown>; readonly subject?: string }>;
 }
@@ -156,20 +171,35 @@ export function stateOver(data: StateData, saved: (data: StateData) => Promise<v
       await changed();
       return true;
     },
-    offerPairing: async (subject, digest, expiresAt) => {
-      data.offers[digest] = { subject, expiresAt };
+    offerPairing: async (subject, digest, expiresAt, reusable = false) => {
+      data.offers[digest] = reusable ? { subject, expiresAt, reusable } : { subject, expiresAt };
       await changed();
     },
     openOffers: async (now) =>
       Object.entries(data.offers)
         .filter(([, offer]) => offer.expiresAt >= now)
-        .map(([digest, offer]) => ({ digest, expiresAt: offer.expiresAt })),
+        .map(([digest, offer]) =>
+          offer.reusable === true
+            ? { digest, expiresAt: offer.expiresAt, reusable: true }
+            : { digest, expiresAt: offer.expiresAt },
+        ),
     patients: async () => [...new Set(Object.values(data.subjects))],
+    subjects: async () => Object.keys(data.subjects),
     claimOffer: async (subject, digest, now) => {
       const offer = data.offers[digest];
-      if (offer === undefined || offer.subject !== subject || offer.expiresAt < now) return false;
-      delete data.offers[digest];
-      await changed();
+      if (offer === undefined || offer.expiresAt < now) return false;
+      // An open offer names a protocol and not a subject (`nostr:*`, 2026-10-24): the person's
+      // own key is the subject, checked by the bridge's `checkSubject` before it pairs.
+      const open = offer.subject.endsWith(':*');
+      const fits = open
+        ? subject.startsWith(offer.subject.slice(0, -1)) &&
+          subject.length > offer.subject.length - 1
+        : offer.subject === subject;
+      if (!fits) return false;
+      if (offer.reusable !== true) {
+        delete data.offers[digest];
+        await changed();
+      }
       return true;
     },
     rowsFor: async (origin) => data.written[origin]?.rowIds,

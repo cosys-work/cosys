@@ -27,6 +27,7 @@ import {
   verifyAssertion,
   type DeviceIdentity,
   type Mailbox,
+  type MailboxReceipt,
   type SyncEntry,
 } from '@cosys/peer';
 import { parseOrigin } from '@cosys/record/protocols';
@@ -45,12 +46,18 @@ export async function offerPairing(options: {
   readonly subject: string;
   readonly state: BridgeState;
   readonly expiresAt: number;
+  /**
+   * Open to everyone, once each (2026-10-24): the Nostr bridge's one published offer, whose
+   * `subject` is `nostr:*` and whose code goes in the build rather than on a printout.
+   */
+  readonly reusable?: boolean;
 }): Promise<string> {
   const code = bytesToHex(randomBytes(16));
   await options.state.offerPairing(
     options.subject,
     pairingCodeDigest(options.bridgeKey, code),
     options.expiresAt,
+    options.reusable === true,
   );
   return code;
 }
@@ -71,6 +78,12 @@ export async function acceptPairings(options: {
   readonly bridgeKey: string;
   readonly state: BridgeState;
   readonly now?: number;
+  /**
+   * Whether `subject` is `patient`'s to pair (2026-10-24). A lab's subject is vouched for by its
+   * one-time code; a Nostr key is the person's own, so the Nostr bridge checks it against the
+   * proof in their signed directory record. Absent, the code is the whole check.
+   */
+  readonly checkSubject?: (subject: string, patient: string) => Promise<boolean>;
 }): Promise<PairingReport> {
   const { rows, bridgeKey, state } = options;
   const now = options.now ?? Date.now();
@@ -102,6 +115,17 @@ export async function acceptPairings(options: {
       continue;
     }
     const subjectOrigin = origins[0]!.to;
+    // A subject already paired with somebody else stays theirs: a second claim on it is refused
+    // rather than taking it over.
+    const holder = await state.patientOf(subjectOrigin);
+    if (holder !== undefined && holder !== signer) {
+      report.refused += 1;
+      continue;
+    }
+    if (options.checkSubject !== undefined && !(await options.checkSubject(subjectOrigin, signer))) {
+      report.refused += 1;
+      continue;
+    }
     if (!(await state.claimOffer(subjectOrigin, evidence[0]!.to, now))) {
       report.refused += 1;
       continue;
@@ -114,24 +138,37 @@ export async function acceptPairings(options: {
 
 /**
  * Collects the bridge's own mailbox: the frames patients deposited for it, opened with its key,
- * each row checked by `syncEntrySchema`, and the pairing assertions among them applied. Frames are
- * purged after they are applied, as every mailbox owner does (`mailbox.ts`). Returns the rows, so
- * a caller can apply what else arrived (an erasure request, PLAN M19-5).
+ * each row checked by `syncEntrySchema`, and the pairing assertions among them applied. Returns
+ * the rows, so a caller can apply what else arrived (an erasure request, PLAN M19-5).
+ *
+ * **Nothing is purged here** (PLAN M30-8; design page §4.5). A collected frame is a value to be
+ * spent once, after its rows are applied, as every mailbox owner does (`mailbox.ts`): the caller
+ * applies the rows and then calls `settle`, naming any row it could not apply yet. A frame holding
+ * such a row stays in the mailbox and is collected again next run; every other frame is purged,
+ * including one that held nothing readable. A run that stops before `settle` purges nothing, so a
+ * crash between collecting and applying loses no frame.
  */
 export async function collectInbound(options: {
   readonly identity: DeviceIdentity;
   readonly mailbox: Mailbox;
   readonly state: BridgeState;
   readonly now?: number;
-}): Promise<{
-  readonly rows: readonly SyncEntry[];
-  readonly pairing: PairingReport;
-  readonly unreadable: number;
-}> {
+  /** As `acceptPairings` takes it. */
+  readonly checkSubject?: (subject: string, patient: string) => Promise<boolean>;
+  /**
+   * Who signed a row of a kind this core does not know (2026-10-24): the Nostr bridge reads a
+   * post's `author`. A row is still believed only from the patient who deposited its frame.
+   */
+  readonly signerOf?: (row: SyncEntry) => string | null;
+}): Promise<Collected> {
   const rows: SyncEntry[] = [];
   let unreadable = 0;
   const waiting = await options.mailbox.collect();
+  // Which rows each frame carried, so a frame is purged only when all of them are settled.
+  const carried = new Map<MailboxReceipt, string[]>();
   for (const item of waiting) {
+    const ids: string[] = [];
+    carried.set(item.receipt, ids);
     try {
       const delivery = await openFromMailbox(
         options.identity,
@@ -145,8 +182,13 @@ export async function collectInbound(options: {
         for (const raw of message.body.rows) {
           const parsed = syncEntrySchema.safeParse(raw);
           // A row is believed only from the patient who deposited the frame it came in.
-          if (parsed.success && signerOf(parsed.data) === sender) rows.push(parsed.data);
-          else unreadable += 1;
+          const signer = parsed.success
+            ? (signerOf(parsed.data) ?? options.signerOf?.(parsed.data) ?? null)
+            : null;
+          if (parsed.success && signer === sender) {
+            rows.push(parsed.data);
+            ids.push(parsed.data.id);
+          } else unreadable += 1;
         }
       }
     } catch {
@@ -159,9 +201,28 @@ export async function collectInbound(options: {
     bridgeKey,
     state: options.state,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.checkSubject === undefined ? {} : { checkSubject: options.checkSubject }),
   });
-  if (waiting.length > 0) await options.mailbox.purgeCollected(waiting.map((item) => item.receipt));
-  return { rows, pairing, unreadable };
+  const settle = async (unsettled: Iterable<string> = []): Promise<void> => {
+    const keep = new Set(unsettled);
+    const spent = [...carried]
+      .filter(([, ids]) => !ids.some((id) => keep.has(id)))
+      .map(([receipt]) => receipt);
+    if (spent.length > 0) await options.mailbox.purgeCollected(spent);
+  };
+  return { rows, pairing, unreadable, settle };
+}
+
+/** What `collectInbound` read from one mailbox, and the step that spends its frames. */
+export interface Collected {
+  readonly rows: readonly SyncEntry[];
+  readonly pairing: PairingReport;
+  readonly unreadable: number;
+  /**
+   * Purges every collected frame except one carrying a row named in `unsettled`; call it once the
+   * rows are applied. Pairings are applied by the time `collectInbound` returns.
+   */
+  settle(unsettled?: Iterable<string>): Promise<void>;
 }
 
 /** The key a patient's row says signed it: an assertion's signer, or an erasure request's requester. */

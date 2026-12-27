@@ -46,6 +46,12 @@ export interface OutboxOptions {
 export interface Outbox {
   /** Signs the drafts for `patient`, deposits them in one frame, and returns the rows as sent. */
   deliver(patient: string, drafts: readonly BridgeRowDraft[]): Promise<readonly SyncEntry[]>;
+  /**
+   * Deposits rows another class already signed, in one frame: the request-to-pay bridge's
+   * `pay:status` rows (ADR-28 §11), which carry the bridge key's signature of their own and take
+   * the place of `bridge:ack` for payments.
+   */
+  deliverRows(patient: string, rows: readonly SyncEntry[]): Promise<readonly SyncEntry[]>;
 }
 
 /** The most rows one batch carries (`batchBodySchema`). */
@@ -53,7 +59,7 @@ const BATCH_MAX = 512;
 
 /**
  * Creates an outbox. Each delivery signs every draft under the bridge key, splits the rows into
- * batches of at most 512, seals them to the patient's mailbox address and deposits one frame.
+ * batches of at most 512 rows and `MAX_BATCH_BYTES`, seals them to the patient's mailbox address and deposits one frame.
  * No drafts means no deposit; a failed address lookup or deposit rejects.
  */
 export function createOutbox(options: OutboxOptions): Outbox {
@@ -77,46 +83,49 @@ export function createOutbox(options: OutboxOptions): Outbox {
           signer,
         ),
       );
-      const messages: Message[] = [];
-      let held: SyncEntry[] = [];
-      let heldBytes = 0;
-      const flush = () => {
-        if (held.length === 0) return;
-        messages.push({
-          type: MESSAGE_TYPE.batch,
-          body: {
-            deviceId: options.identity.deviceId,
-            after: null,
-            rows: held,
-          },
-        });
-        held = [];
-        heldBytes = 0;
-      };
-      for (const row of rows) {
-        const size = wireRowBytes(row);
-        if (held.length > 0 && (held.length >= BATCH_MAX || heldBytes + size > MAX_BATCH_BYTES)) {
-          flush();
-        }
-        held.push(row);
-        heldBytes += size;
-      }
-      flush();
-      messages.push({ type: MESSAGE_TYPE.done });
-      const address = await options.addressOf(patient);
-      const parts: Uint8Array[] = [];
-      for await (const part of sealForMailbox(
-        options.identity,
-        address,
-        iterate(messages),
-        `bridge-${at.getTime()}`,
-      )) {
-        parts.push(part);
-      }
-      await options.depositTo(patient).deposit(concat(parts));
+      await deposit(patient, rows, at);
+      return rows;
+    },
+    async deliverRows(patient, rows) {
+      if (rows.length === 0) return [];
+      await deposit(patient, rows, now());
       return rows;
     },
   };
+
+  async function deposit(patient: string, rows: readonly SyncEntry[], at: Date): Promise<void> {
+    const messages: Message[] = [];
+    let held: SyncEntry[] = [];
+    let heldBytes = 0;
+    const flush = () => {
+      if (held.length === 0) return;
+      messages.push({
+        type: MESSAGE_TYPE.batch,
+        body: { deviceId: options.identity.deviceId, after: null, rows: held },
+      });
+      held = [];
+      heldBytes = 0;
+    };
+    for (const row of rows) {
+      const size = wireRowBytes(row);
+      if (held.length >= BATCH_MAX || heldBytes + size > MAX_BATCH_BYTES) flush();
+      held.push(row);
+      heldBytes += size;
+    }
+    flush();
+    messages.push({ type: MESSAGE_TYPE.done });
+    const address = await options.addressOf(patient);
+    const parts: Uint8Array[] = [];
+    for await (const part of sealForMailbox(
+      options.identity,
+      address,
+      iterate(messages),
+      `bridge-${at.getTime()}`,
+    )) {
+      parts.push(part);
+    }
+    await options.depositTo(patient).deposit(concat(parts));
+  }
 }
 
 async function* iterate<T>(items: readonly T[]): AsyncIterable<T> {

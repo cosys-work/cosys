@@ -15,6 +15,7 @@ import {
   type BridgeKind,
   type Protocol,
 } from './deps.ts';
+import { environment } from './environment.ts';
 
 /**
  * A bridge, as the operator lists it (ADR-22 §4, §6; PLAN M19-3). A bridge is paired like a clinic:
@@ -42,7 +43,7 @@ export interface BridgeDirectoryEntry {
   /** The protocols it reads (`@cosys/record`'s list). */
   readonly protocols: readonly Protocol[];
   /** The kinds it may write; a row of any other kind is refused on the phone. */
-  readonly kinds: readonly BridgeKind[];
+  readonly kinds: readonly EntryKind[];
   /** The bridge's tier, by name (1 to 40 characters). */
   readonly tier: { readonly name: string };
   /** How long the bridge's backups keep what it imported, in days (ADR-17 §5). */
@@ -54,7 +55,19 @@ export interface BridgeDirectoryEntry {
    * `BRIDGE_ENTRY_MAX_DAYS` from it.
    */
   readonly expiresAt: string;
+  /**
+   * The Nostr relays this bridge may reach, as `wss://` addresses (founder, 2026-10-24; ADR-22 §5
+   * as amended): the operator's own and any public ones, signed here so the bridge's egress is a
+   * list the operator signed. Absent on a bridge that speaks to no relay.
+   */
+  readonly relays?: readonly string[];
 }
+
+/** A relay address a bridge entry may name: `wss://`, a lowercase host, an optional port and path. */
+export const RELAY_URL =
+  /^wss:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?(\/[A-Za-z0-9._~\/-]*)?$/;
+/** The most relays one entry names. */
+export const RELAYS_MAX = 8;
 
 /** A bridge's directory entry with the operator's signature over it. */
 export interface SignedBridgeEntry {
@@ -90,6 +103,8 @@ export function bridgeEntryBytes(entry: BridgeDirectoryEntry): Uint8Array {
       entry.backupWindowDays,
       entry.issuedAt,
       entry.expiresAt,
+      // Only when there are any (2026-10-24), so an entry without them is the bytes it was.
+      ...(entry.relays === undefined ? [] : [entry.relays]),
     ])}`,
   );
 }
@@ -99,6 +114,17 @@ export function bridgeEntryBytes(entry: BridgeDirectoryEntry): Uint8Array {
  * signature that does not verify, an entry not yet issued or already expired (with a day's grace
  * either side), or a validity longer than `BRIDGE_ENTRY_MAX_DAYS`.
  */
+/**
+ * The kinds a bridge's entry may list: a bridge's own, and `pay:status` for a request-to-pay
+ * bridge, which a phone takes only from a bridge whose operator-signed entry lists it (ADR-28
+ * call 18, 2026-11-05).
+ */
+export const ENTRY_KINDS: readonly (BridgeKind | 'pay:status')[] = [...BRIDGE_KINDS, 'pay:status'];
+/** One of `ENTRY_KINDS`. */
+export type EntryKind = BridgeKind | 'pay:status';
+const isEntryKind = (kind: string): kind is EntryKind =>
+  isBridgeKind(kind) || kind === 'pay:status';
+
 export type BridgeEntryProblem =
   'shape' | 'signer' | 'signature' | 'not_yet' | 'expired' | 'too_long';
 
@@ -119,13 +145,19 @@ function entryShapeOk(entry: BridgeDirectoryEntry): boolean {
     text(entry.operator, 120) &&
     (entry.clinicKey === null || HEX64.test(entry.clinicKey)) &&
     list(entry.protocols, isProtocol, PROTOCOLS) &&
-    list(entry.kinds, isBridgeKind, BRIDGE_KINDS) &&
+    list(entry.kinds, isEntryKind, ENTRY_KINDS) &&
     text(entry.tier?.name, 40) &&
     Number.isInteger(entry.backupWindowDays) &&
     entry.backupWindowDays >= 0 &&
     entry.backupWindowDays <= 365 &&
     !Number.isNaN(Date.parse(entry.issuedAt)) &&
-    !Number.isNaN(Date.parse(entry.expiresAt))
+    !Number.isNaN(Date.parse(entry.expiresAt)) &&
+    (entry.relays === undefined ||
+      (Array.isArray(entry.relays) &&
+        entry.relays.length > 0 &&
+        entry.relays.length <= RELAYS_MAX &&
+        new Set(entry.relays).size === entry.relays.length &&
+        entry.relays.every((url) => typeof url === 'string' && RELAY_URL.test(url))))
   );
 }
 
@@ -133,7 +165,7 @@ function entryShapeOk(entry: BridgeDirectoryEntry): boolean {
 export function bridgeEntryProblem(
   signed: SignedBridgeEntry,
   trustedSigners: readonly string[],
-  now: number = Date.now(),
+  now: number = environment().now(),
 ): BridgeEntryProblem | null {
   const { entry } = signed;
   if (typeof entry !== 'object' || entry === null || !entryShapeOk(entry)) return 'shape';
@@ -165,7 +197,7 @@ export function bridgeEntryProblem(
 export function pairedBridges(
   entries: readonly SignedBridgeEntry[],
   trustedSigners: readonly string[],
-  now: number = Date.now(),
+  now: number = environment().now(),
 ): ReadonlyMap<string, ReadonlySet<string>> {
   const paired = new Map<string, ReadonlySet<string>>();
   for (const signed of entries) {

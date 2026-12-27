@@ -1,9 +1,10 @@
-import { bytesToHex, ed25519, toBase64, utf8 } from '../deps.ts';
+import { bytesToHex, ed25519, toBase64, utf8, type KeyFor } from '../deps.ts';
 import { capabilityCommitment, erasureCapability } from '../holder.ts';
 import type { DeviceIdentity } from '../identity.ts';
 import type { MailboxReceipt } from '../mailbox.ts';
 import type { TokenSource } from './client.ts';
 import { mailboxDatabaseName, type MailboxScope } from './mailbox.ts';
+import { environment } from '../environment.ts';
 
 /**
  * The client half of the provisioning service (ADR-15 §2).
@@ -78,6 +79,19 @@ export interface ProvisioningOptions {
   readonly timeoutMs?: number;
   /** The clock, in ms, that judges when a held token is nearly spent. Default `Date.now`. */
   readonly now?: () => number;
+  /**
+   * The relay pass this phone holds, and the endpoint it was minted for, or null when it holds
+   * none (founder, 2026-10-24; ADR-15 §3). Sent with each request that may make a mailbox, so
+   * that a service requiring one (`TAPP_RELAY_ACCEPT=play-integrity`) makes it. A service that
+   * does not require one ignores it. Absent, nothing is sent.
+   */
+  readonly relayPass?: () => Promise<RelayPassProof | null>;
+}
+
+/** A relay pass and the endpoint id it is bound to (`relay-pass.ts`). */
+export interface RelayPassProof {
+  readonly pass: string;
+  readonly endpointId: string;
 }
 
 /** Which mailbox a token is for, and in which role. */
@@ -128,13 +142,27 @@ const TOKEN_LIFE_MS = 300_000;
 const TOKEN_HEADROOM_MS = 30_000;
 
 /**
- * What signing a challenge needs, and nothing more.
- *
- * A `DeviceIdentity` satisfies it, and so does the pilot's telemetry key (ADR-12 §M1), which is
- * deliberately *not* a device identity: it has no `deviceId`, is not the patient's peer key, and
- * is used for the pilot mailbox and nothing else.
+ * What signing a challenge needs, and nothing more: a key pair of any role. The service's own
+ * requests say whose they take, `IdentityKey` or `PilotKey`.
  */
-export type SigningKey = Pick<DeviceIdentity, 'publicKey' | 'secretKey'>;
+export interface SigningKey {
+  readonly publicKey: Uint8Array;
+  readonly secretKey: Uint8Array;
+}
+
+/** The device identity's signing half, for the requests a device makes as itself. */
+export type IdentityKey = Pick<DeviceIdentity, 'publicKey' | 'secretKey'>;
+
+/**
+ * The pilot's telemetry key (ADR-12 §M1), which is deliberately *not* a device identity: it has
+ * no `deviceId`, is not the patient's peer key, and is used for the pilot mailbox and nothing
+ * else. As a type (PLAN M30-4 (b)), a device identity does not fit where it is asked for, and it
+ * does not fit where an identity is.
+ */
+export interface PilotKey {
+  readonly publicKey: KeyFor<'telemetry'>;
+  readonly secretKey: KeyFor<'telemetry'>;
+}
 
 /** ADR-12 §M2: one database per enrolled device, named for its telemetry key. */
 export const PILOT_MAILBOX_PREFIX = 'mbx-pilot-';
@@ -150,7 +178,7 @@ export function pilotMailboxName(telemetryKey: Uint8Array): string {
 /** What `createProvisioningClient` returns. Each method is described where it is implemented. */
 export interface ProvisioningClient {
   /** Puts this key on the pilot's deposit allowlist and creates its mailbox. */
-  pilotConsent(key: SigningKey): Promise<void>;
+  pilotConsent(key: PilotKey): Promise<void>;
   /**
    * Asks for erasure of what the pilot archive holds under `subject`; answers the status and the
    * receipt, unverified.
@@ -159,17 +187,17 @@ export interface ProvisioningClient {
   /**
    * Takes this key off the pilot allowlist, and the service purges what it still held undelivered.
    */
-  pilotRevoke(key: SigningKey): Promise<void>;
+  pilotRevoke(key: PilotKey): Promise<void>;
   /** A deposit-only token source for this key's own pilot mailbox. */
-  pilotTokenSource(key: SigningKey): TokenSource;
+  pilotTokenSource(key: PilotKey): TokenSource;
   /** One token for `target`, minted now. */
   token(identity: DeviceIdentity, target: MailboxTarget): Promise<string>;
   /** A token source for `target` that mints once and reuses the token until it is nearly spent. */
   tokenSource(identity: DeviceIdentity, target: MailboxTarget): TokenSource;
   /** Tells the service where this phone's poke goes, or that it goes nowhere (`null`). */
-  registerPushToken(identity: SigningKey, token: string | null): Promise<void>;
+  registerPushToken(identity: IdentityKey, token: string | null): Promise<void>;
   /** Asks the service to wake one recipient's phone; resolves to whether a poke was sent. */
-  poke(identity: SigningKey, recipient: Uint8Array): Promise<boolean>;
+  poke(identity: IdentityKey, recipient: Uint8Array): Promise<boolean>;
   /** Removes collected frames from this identity's mailbox in `scope`, through the service. */
   purge(
     identity: DeviceIdentity,
@@ -186,7 +214,13 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
   const server = options.server.replace(/\/+$/, '');
   const doFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
-  const now = options.now ?? (() => Date.now());
+  const now = options.now ?? (() => environment().now());
+
+  /** The pass fields for a request that may make a mailbox, or none. Never a reason to fail. */
+  async function passFields(): Promise<Record<string, string>> {
+    const proof = await options.relayPass?.().catch(() => null);
+    return proof ? { relayPass: proof.pass, endpointId: proof.endpointId } : {};
+  }
 
   async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
     return request('POST', path, body);
@@ -255,7 +289,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
    * this request.
    */
   async function pilotRequest(
-    key: SigningKey,
+    key: PilotKey,
     path: '/pilot-consent' | '/pilot-revoke' | '/token',
     extra: Record<string, string> = {},
   ): Promise<Record<string, unknown>> {
@@ -268,6 +302,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
       role: 'deposit',
       recipient: identityHex,
       pilot: identityHex,
+      ...(path === '/pilot-revoke' ? {} : await passFields()),
       ...extra,
     });
   }
@@ -278,7 +313,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
      * creates its mailbox. A toggle that did not make this call would be a toggle that wrote
      * nothing, and the server would go on refusing every deposit.
      */
-    async pilotConsent(key: SigningKey): Promise<void> {
+    async pilotConsent(key: PilotKey): Promise<void> {
       // The hash of the erasure capability goes with consent (ADR-17 §3, 2026-09-27), so that
       // the phone can still ask for erasure after revoke has made it forget this key.
       await pilotRequest(key, '/pilot-consent', {
@@ -308,7 +343,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
      * Revoke: takes the key off the allowlist, and the service purges whatever it was still
      * holding undelivered. After this the service issues this key no token at all.
      */
-    async pilotRevoke(key: SigningKey): Promise<void> {
+    async pilotRevoke(key: PilotKey): Promise<void> {
       await pilotRequest(key, '/pilot-revoke');
     },
 
@@ -316,7 +351,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
      * A token source for this key's own pilot mailbox, deposit-only. There is no collect form:
      * nobody collects a pilot mailbox but the operator's collector, which does not come through here.
      */
-    pilotTokenSource(key: SigningKey): TokenSource {
+    pilotTokenSource(key: PilotKey): TokenSource {
       let held: { token: string; until: number } | null = null;
       return async () => {
         if (held !== null && held.until > now()) return held.token;
@@ -341,6 +376,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
         recipient: bytesToHex(target.recipient),
         scope: scopeParam(target.scope),
         ...(target.code === undefined ? {} : { code: target.code }),
+        ...(await passFields()),
       });
       if (typeof minted.token !== 'string') {
         throw new ProvisioningError(502, 'the service minted no token');
@@ -371,7 +407,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
      * recipient speaking about its own mail. The token is held by the service and never written
      * into the signed directory record, which depositors can read.
      */
-    async registerPushToken(identity: SigningKey, token: string | null): Promise<void> {
+    async registerPushToken(identity: IdentityKey, token: string | null): Promise<void> {
       const identityHex = bytesToHex(identity.publicKey);
       const { nonce, signature } = await sign(identity, `push-${identityHex}`, 'collect');
       await request('PUT', '/push-token', { identity: identityHex, nonce, signature, token });
@@ -383,7 +419,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
      * registered, which is not an error, because the mailbox still delivers on the floor's
      * schedule. A refusal (not on their allowlist, too many this hour) throws.
      */
-    async poke(identity: SigningKey, recipient: Uint8Array): Promise<boolean> {
+    async poke(identity: IdentityKey, recipient: Uint8Array): Promise<boolean> {
       const recipientHex = bytesToHex(recipient);
       const { nonce, signature, identityHex } = await sign(
         identity,

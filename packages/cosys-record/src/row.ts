@@ -21,8 +21,32 @@ export const ENTRY_SOURCES = ['manual', 'photo_assisted', 'imported', 'system'] 
 /** One of `ENTRY_SOURCES`: how a row came to be written. */
 export type EntrySource = (typeof ENTRY_SOURCES)[number];
 
-/** A ULID, or `settings`' name key. Same bound the backup's row schemas use. */
-const id = z.string().min(1).max(64);
+/**
+ * A row's id: a ULID, fixed-width upper-case Crockford base32 with its time in 48 bits.
+ *
+ * Strict, because the id is where a row's time is read from (ADR-35 §2): its first ten characters
+ * are the stamp the timeline orders by, the fork rule scores by (`current_entries`, `0035_`), and
+ * each device's sync cursor compares as text. An id in lower case, of another length or outside
+ * the alphabet has no time to read, and as text it sorts after every real one, so it would stall a
+ * cursor and could not be placed on the timeline. Every row this platform writes has such an id
+ * (`ulid()`, and the bridges' status rows, ULID-shaped by construction), so a row that arrives, or
+ * is restored, with any other is refused, as is one naming such an id.
+ */
+export const rowIdSchema: z.ZodString = z
+  .string()
+  .regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/, { message: 'a row id is an upper-case ULID' });
+
+/**
+ * `rowIdSchema` as two SQLite GLOB patterns, for a query that must count only real ids (a
+ * device's cursor): an id matches when it is 26 characters long, matches `first` and does not
+ * match `foreign`.
+ */
+export const ROW_ID_GLOBS: { readonly first: string; readonly foreign: string } = {
+  first: '[0-7]*',
+  foreign: '*[^0-9A-HJKMNP-TV-Z]*',
+};
+
+const id = rowIdSchema;
 const timestamp = z.string().min(1).max(40);
 const jsonText = z.string().max(64 * 1024);
 

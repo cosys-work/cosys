@@ -44,6 +44,7 @@ export {
 } from './stream.ts';
 
 export {
+  blake3Bytes,
   bytesToHex,
   createSha256Stream,
   hexToBytes,
@@ -73,9 +74,36 @@ export type {
 
 export { generateSigningKey, sign, signingPublicKey, verifySignature } from './signing.ts';
 
-export { hkdfSha256, x25519KeyPair, x25519PublicKey, x25519SharedSecret } from './curves.ts';
+export {
+  hkdfSha256,
+  x25519FromEd25519Public,
+  x25519FromEd25519Secret,
+  x25519KeyPair,
+  x25519PublicKey,
+  x25519SharedSecret,
+} from './curves.ts';
+
+export { isSchnorrSecretKey, schnorrPublicKey, schnorrSign, schnorrVerify } from './schnorr.ts';
 export type { X25519KeyPair } from './curves.ts';
 
 export { constantTimeEqual } from './compare.ts';
 
+export { asKey } from './roles.ts';
+export type { Key, KeyFor, KeyRole } from './roles.ts';
+
 export { installGlobalRandom, randomBytes, randomKey, randomNonce, randomSalt } from './random.ts';
+
+export {
+  combineShares,
+  dealtShareValid,
+  dkgIdentifier,
+  dkgRound1,
+  dkgRound2,
+  dkgRound3,
+  openWith,
+  sealTo,
+  shareMatches,
+  transportKeyPair,
+  transportPublicKey,
+} from './threshold.ts';
+export type { DkgCommitment, DkgResult, DkgState, KeyShare, SealedBox, SharedX } from './threshold.ts';
