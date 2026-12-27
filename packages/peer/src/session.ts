@@ -238,8 +238,12 @@ export interface SessionOptions {
    * `erasure_request` names device ids the *sender* chose, so on an account that authors they
    * would name the patient's own rows. `src/data/peer/sync.ts` refuses them there for the
    * mailbox, and hands the same rule in here so a live session cannot be the way round it.
-   * Absent means every parsed row is admitted, which is what this package's own tests and the
-   * loopback want. `entries` are the statements the batch carried beside its rows
+   *
+   * **Rows are not signed one by one**: the session proves who is at the other end, and only this
+   * says whose rows they may bring. Absent, every parsed row is admitted except one under this
+   * side's own `deviceId`, which would be the peer writing in this device's name (2026-12-27). An
+   * app that takes its own lost rows back from another of the person's devices passes an `admit`
+   * that allows them. `entries` are the statements the batch carried beside its rows
    * (`batchBodySchema`), which a row such as a forwarded lab result is checked against.
    */
   readonly admit?: (row: SyncEntry, entries: readonly unknown[]) => boolean;
@@ -844,6 +848,8 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
     }
   }
 
+  const admit = options.admit ?? ((row: SyncEntry) => row.deviceId !== options.identity.deviceId);
+
   async function receiveMessages(): Promise<void> {
     for await (const message of openMessages(
       keys.receive,
@@ -879,8 +885,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
             const parsed = syncEntrySchema.safeParse(row);
             if (!parsed.success) received.rejected += 1;
             // Parsed is not the same as admitted: see `SessionOptions.admit`.
-            else if (options.admit !== undefined && !options.admit(parsed.data, entries))
-              received.rejected += 1;
+            else if (!admit(parsed.data, entries)) received.rejected += 1;
             else rows.push(parsed.data);
           }
           const result = await options.store.applyRows(rows);
