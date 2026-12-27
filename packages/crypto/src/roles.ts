@@ -13,6 +13,8 @@
  * The brand is only ever given by {@link asKey}, called where a key is derived, generated or read
  * back from storage. Widening a key to a plain `Uint8Array` (a primitive's parameter) drops the
  * brand, as it should: `sign` does not care whose key it is; the code that chose the key does.
+ *
+ * @module
  */
 
 /** The roles a key may have. */

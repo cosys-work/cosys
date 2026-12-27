@@ -1,3 +1,8 @@
+/**
+ * The row that hands a cohort's key to one member: its payload schema and how it is read (ADR-24 §2).
+ *
+ * @module
+ */
 import type { SyncEntry } from '@cosys/record/row';
 import { z } from 'zod';
 
