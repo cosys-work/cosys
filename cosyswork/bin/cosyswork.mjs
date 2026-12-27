@@ -5,7 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { GROUPS, find, isCrate } from '../src/catalogue.mjs';
-import { installCommands, managerOf, runsTypeScript } from '../src/project.mjs';
+import { installCommands, managerOf } from '../src/project.mjs';
 import { copyStarter } from '../src/starter.mjs';
 import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.mjs';
 
@@ -125,11 +125,6 @@ async function add() {
     if (library.addon)
       console.log(`${library.name} needs its native addon, the ${library.addon} crate, built once: see its skill`);
   }
-  if (packages.length > 0 && !['deno', 'bun'].includes(manager) && !runsTypeScript(root))
-    console.log(
-      'The npm copies are TypeScript, which plain Node will not run from node_modules. ' +
-        'Run your app with tsx, Bun or a bundler.',
-    );
 }
 
 if (values.version) {
