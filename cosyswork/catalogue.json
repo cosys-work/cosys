@@ -14,6 +14,7 @@
       "libraries": [
         { "name": "@cosys/crypto", "skill": "cosys-crypto", "helps": "Hashing, signing, encryption, passphrase keys, PIN checks and sortable ids." },
         { "name": "@cosys/peer", "skill": "cosys-peer", "with": ["@cosys/crypto", "@cosys/record"], "helps": "Pairing, encrypted sync, mail for a device that is offline, sharing, and taking a share back." },
+        { "name": "@cosys/mailbox", "skill": "cosys-mailbox", "helps": "The mailbox server for `@cosys/peer`, which you host beside CouchDB. It cannot read the mail it holds." },
         { "name": "@cosys/qr", "skill": "cosys-qr", "helps": "QR codes as a grid you draw yourself, for showing a pairing invite." },
         { "name": "@cosys/posts", "skill": "cosys-posts", "with": ["@cosys/record"], "helps": "Posts, replies, reactions and votes addressed to a circle of people." },
         { "name": "piroh", "registry": "crates.io", "skill": "piroh", "helps": "The direct connection between two devices, over iroh, through the one relay you name." },

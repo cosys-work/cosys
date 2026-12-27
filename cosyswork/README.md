@@ -57,6 +57,7 @@ from JSR. If you edit a skill, `cosyswork skills` keeps your version unless you 
 | --- | --- |
 | [`@cosys/crypto`](https://jsr.io/@cosys/crypto) | Hashing, signing, encryption, passphrase keys, PIN checks and sortable ids. |
 | [`@cosys/peer`](https://jsr.io/@cosys/peer) | Pairing, encrypted sync, mail for a device that is offline, sharing, and taking a share back. |
+| [`@cosys/mailbox`](https://jsr.io/@cosys/mailbox) | The mailbox server for `@cosys/peer`, which you host beside CouchDB. It cannot read the mail it holds. |
 | [`@cosys/qr`](https://jsr.io/@cosys/qr) | QR codes as a grid you draw yourself, for showing a pairing invite. |
 | [`@cosys/posts`](https://jsr.io/@cosys/posts) | Posts, replies, reactions and votes addressed to a circle of people. |
 | [`piroh`](https://crates.io/crates/piroh) | The direct connection between two devices, over iroh, through the one relay you name. |
