@@ -56,6 +56,8 @@ export function isBridgeKind(kind: string): kind is BridgeKind {
 
 /** The registry answers of a `bridge:` kind that is a record. */
 type BridgeRecordSpec = { readonly travels: false; readonly authoredByAnother: true };
+/** The same, for the one kind with a route to a paired clinic (ADR-22 §3 as amended 2026-11-02). */
+type BridgeForwardedSpec = BridgeRecordSpec & { readonly relay: 'paired_clinic' };
 /** The registry answers of a `bridge:` kind that is an act about sharing. */
 type BridgeControlSpec = {
   readonly travels: false;
@@ -65,18 +67,21 @@ type BridgeControlSpec = {
 
 /**
  * What each kind is, for the registry (ADR-22 §3). **None travels**: a bridged row reaches its
- * one patient by the bridge's own route and is never sent on from the phone under any grant. Each
+ * one patient by the bridge's own route and is never sent on from the phone under any grant.
+ * *Amended 2026-11-02 (the demo build's call 3): `bridge:import` alone has a route of its own,
+ * `paired_clinic`*: a lab's result goes on, whole, to a clinic the patient shares lab results
+ * with, and to nothing else; `message`, `ack` and `receipt` have none. Each
  * is **authored by another unit**, so no revocation or erasure scope of the patient's reaches it:
  * the bridge keeps its own record and answers an erasure with `bridge:receipt`. The receipt and
  * the acknowledgement are acts about sharing (control kinds), as `erasure_receipt` is.
  */
 export const BRIDGE_KIND_SPECS: {
-  readonly 'bridge:import': BridgeRecordSpec;
+  readonly 'bridge:import': BridgeForwardedSpec;
   readonly 'bridge:message': BridgeRecordSpec;
   readonly 'bridge:ack': BridgeControlSpec;
   readonly 'bridge:receipt': BridgeControlSpec;
 } = {
-  'bridge:import': { travels: false, authoredByAnother: true },
+  'bridge:import': { travels: false, authoredByAnother: true, relay: 'paired_clinic' },
   'bridge:message': { travels: false, authoredByAnother: true },
   'bridge:ack': { travels: false, control: true, authoredByAnother: true },
   'bridge:receipt': { travels: false, control: true, authoredByAnother: true },
@@ -90,18 +95,32 @@ export const BRIDGE_KIND_SPECS: {
  * is, so it asks, as it asks the view registry what a view is. Re-registering a name under the same
  * modality replaces it (a module evaluated twice); another modality's name is an error.
  */
-const importShapes = new Map<string, { readonly modality: string; readonly schema: z.ZodType }>();
+const importShapes = new Map<
+  string,
+  { readonly modality: string; readonly schema: z.ZodType; readonly standsFor?: string }
+>();
 
 /**
  * Adds a modality's `bridge:import` body shapes, by name. A name is a lowercase letter followed by
  * up to 39 lowercase letters or underscores. Throws on a malformed name or on a name another
  * modality registered, before registering any of `shapes`; the same modality registering a name
  * again replaces its schema.
+ *
+ * `standsFor` names, for a shape a patient's phone may forward, the modality's own kind the import
+ * stands for (the health modality's `lab_analyte` stands for `lab_result`). A patient's revocation
+ * or erasure scoped by that kind then reaches a forwarded copy too (ADR-20 §9 as amended
+ * 2026-11-03), since the copy's own kind, `bridge:import`, is not a word a patient scopes by.
+ * Every name in it must be one of `shapes`.
  */
 export function registerImportShapes(
   modality: string,
   shapes: Readonly<Record<string, z.ZodType>>,
+  standsFor: Readonly<Record<string, string>> = {},
 ): void {
+  for (const name of Object.keys(standsFor)) {
+    if (!Object.hasOwn(shapes, name))
+      throw new Error(`\`${name}\` stands for a kind but is not a shape registered with it`);
+  }
   for (const name of Object.keys(shapes)) {
     if (!/^[a-z][a-z_]{0,39}$/.test(name))
       throw new Error(`\`${name}\` is not an import shape name`);
@@ -112,7 +131,14 @@ export function registerImportShapes(
       );
     }
   }
-  for (const [name, schema] of Object.entries(shapes)) importShapes.set(name, { modality, schema });
+  for (const [name, schema] of Object.entries(shapes)) {
+    const kind = standsFor[name];
+    importShapes.set(name, {
+      modality,
+      schema,
+      ...(kind === undefined ? {} : { standsFor: kind }),
+    });
+  }
 }
 
 /**
@@ -121,6 +147,14 @@ export function registerImportShapes(
  */
 export function importShape(name: string): z.ZodType | undefined {
   return importShapes.get(name)?.schema;
+}
+
+/**
+ * The kind an import of shape `name` stands for (`registerImportShapes`' `standsFor`), or
+ * `undefined` when it stands for none or no loaded modality registered the shape.
+ */
+export function importStandsFor(name: string): string | undefined {
+  return importShapes.get(name)?.standsFor;
 }
 
 // ── The bodies ─────────────────────────────────────────────────────────────────────────────────

@@ -5,21 +5,25 @@
  * signature, over the bytes `assertRowMessage` builds. **There is no numeric field anywhere in the
  * shape**: the claim is a name, what it is about is `refs`, and its validity is two timestamps, so
  * a score, a rank or a weight cannot be written into one (AGENTS.md C6; ADR-20 §10). Who may make
- * which claim is the signer's, and is checked by whoever receives it (`@cosys/peer`
- * `assertionProblem`).
+ * which claim is the signer's, by the table beside the claims (`CLAIM_SIGNERS`), and is checked by
+ * whoever receives it (`@cosys/peer`'s `verifyAssertion`).
  *
  * @module
  */
 
 import { z } from 'zod';
 
-import { ASSERT_CLAIMS, type AssertClaim } from '../claims.ts';
+import { ASSERT_CLAIMS, ASSERT_LICENCES, type AssertClaim, type AssertLicence } from '../claims.ts';
+import { SINK_PURPOSES, type SinkPurpose } from '../derived.ts';
 import { incidenceSchema } from '../refs.ts';
 import { signedRowMessage, type SignedRowHeader } from '../signed.ts';
 import { isoTimestamp } from './common.ts';
 
 const hex64 = z.string().regex(/^[0-9a-f]{64}$/);
 const hex128 = z.string().regex(/^[0-9a-f]{128}$/);
+
+/** The longest name a family member signs for themselves, in code points (as a display name). */
+export const NAMED_AS_MAX = 64;
 
 /** The context line that opens the bytes an assertion's signature covers (`assertRowMessage`). */
 export const ASSERT_CONTEXT = 'tapp-assert/row/v1';
@@ -35,6 +39,9 @@ export const assertionSchema: z.ZodObject<
     validFrom: z.ZodISODateTime;
     validUntil: z.ZodOptional<z.ZodISODateTime>;
     evidence: z.ZodOptional<z.ZodArray<typeof incidenceSchema>>;
+    licences: z.ZodOptional<z.ZodArray<z.ZodEnum<z.core.util.ToEnum<AssertLicence>>>>;
+    purpose: z.ZodOptional<z.ZodEnum<z.core.util.ToEnum<SinkPurpose>>>;
+    name: z.ZodOptional<z.ZodString>;
   },
   z.core.$strict
 > = z
@@ -46,11 +53,60 @@ export const assertionSchema: z.ZodObject<
     validUntil: isoTimestamp.optional(),
     /** Rows or blobs the claim rests on, such as a witnessed log entry (ADR-17 §4a). */
     evidence: z.array(incidenceSchema).max(8).optional(),
+    /**
+     * What a `vetted_by` grants beside the vetting (2026-10-30, ADR-25 §3), each once; on no other
+     * claim. Absent, an assertion's bytes are what they were before the field existed.
+     */
+    licences: z.array(z.enum(ASSERT_LICENCES)).min(1).max(ASSERT_LICENCES.length).optional(),
+    /**
+     * A `sink_for`'s purpose (2026-11-11, ADR-27 §4, rule 2), on it and on no other claim. Absent,
+     * an assertion's bytes are what they were before the field existed.
+     */
+    purpose: z.enum(SINK_PURPOSES).optional(),
+    /**
+     * A `named_as`'s name (2026-12-17, ADR-24 §2 call 7; PLAN S4b), on it and on no other claim: the
+     * name a family member signs for themselves, one line of at most `NAMED_AS_MAX` code points, or
+     * empty to clear it. Absent, an assertion's bytes are what they were before the field existed.
+     */
+    name: z
+      .string()
+      .refine((name) => [...name].length <= NAMED_AS_MAX, { message: 'a name is short' })
+      .refine((name) => !/[\u0000-\u001f\u007f\u2028\u2029]/.test(name) && name.trim() === name, {
+        message: 'a name is one line of text',
+      })
+      .optional(),
   })
   .refine((assertion) => assertion.refs.some((ref) => ref.role === 'subject'), {
     message: 'an assertion is about at least one subject',
     path: ['refs'],
   })
+  .refine(
+    (assertion) =>
+      assertion.licences === undefined ||
+      (assertion.claim === 'vetted_by' &&
+        new Set(assertion.licences).size === assertion.licences.length),
+    { message: 'only a vetting grants a licence, and each once', path: ['licences'] },
+  )
+  .refine((assertion) => (assertion.claim === 'sink_for') === (assertion.purpose !== undefined), {
+    message: 'a sink is appointed for one purpose, and only a sink',
+    path: ['purpose'],
+  })
+  .refine((assertion) => (assertion.claim === 'named_as') === (assertion.name !== undefined), {
+    message: 'only a member names themselves, and a naming carries a name',
+    path: ['name'],
+  })
+  .refine(
+    (assertion) =>
+      assertion.claim !== 'named_as' ||
+      (assertion.refs.length === 2 &&
+        assertion.refs.filter((ref) => ref.role === 'subject' && ref.kind === 'key').length === 1 &&
+        assertion.refs.filter((ref) => ref.role === 'peer' && ref.kind === 'key').length === 1),
+    {
+      // The family it is for is its `peer`, a core role, so the substrate reads it with no modality loaded.
+      message: 'a naming is about its signer, for one family',
+      path: ['refs'],
+    },
+  )
   .refine(
     (assertion) =>
       assertion.validUntil === undefined ||

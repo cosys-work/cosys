@@ -1,0 +1,776 @@
+{
+  "note": "Fixed seed 0x07 repeated; 0x08 for the unpinned signer. Every implementation must build each entry's bytes, and give each case its problem at `now` (the file's, unless the case has its own) with `trusted` pinned and the case's `revocations` held: packages/peer/src/operator-directory.ts, packages/peer/server/operator-directory.mjs and packages/peer-relay/src/operator.rs. Written by packages/peer/server/operator-directory-vectors.mjs.",
+  "seed": "0707070707070707070707070707070707070707070707070707070707070707",
+  "trusted": ["ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"],
+  "now": "2026-12-01T00:00:00Z",
+  "bytes": [
+    {
+      "entry": {
+        "version": 1,
+        "id": "np-health-example",
+        "name": "Example National Health Body",
+        "kind": "national",
+        "area": {
+          "country": "NP",
+          "subdivision": null
+        },
+        "contact": "operations@example.org",
+        "relay": {
+          "url": "https://relay.np-health.localhost",
+          "certPin": null,
+          "deskEndpoint": null
+        },
+        "mailbox": {
+          "url": "https://mailbox.np-health.localhost",
+          "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "models": {
+          "url": "https://models.np-health.localhost/tier1",
+          "pins": [
+            "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+            "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+          ],
+          "pinsExpire": "2027-06-30"
+        },
+        "issuedAt": "2026-11-27T00:00:00Z",
+        "expiresAt": "2027-11-27T00:00:00Z"
+      },
+      "bytes": "746170702d6f70657261746f722d6469726563746f72792f76310a5b312c226e702d6865616c74682d6578616d706c65222c224578616d706c65204e6174696f6e616c204865616c746820426f6479222c226e6174696f6e616c222c224e50222c6e756c6c2c226f7065726174696f6e73406578616d706c652e6f7267222c5b2268747470733a2f2f72656c61792e6e702d6865616c74682e6c6f63616c686f7374222c6e756c6c2c6e756c6c5d2c5b2268747470733a2f2f6d61696c626f782e6e702d6865616c74682e6c6f63616c686f7374222c2241414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141225d2c5b2268747470733a2f2f6d6f64656c732e6e702d6865616c74682e6c6f63616c686f73742f7469657231222c5b22424242424242424242424242424242424242424242424242424242424242424242424242424242424242423d222c22434343434343434343434343434343434343434343434343434343434343434343434343434343434343433d225d2c22323032372d30362d3330225d2c22323032362d31312d32375430303a30303a30305a222c22323032372d31312d32375430303a30303a30305a225d"
+    },
+    {
+      "entry": {
+        "version": 1,
+        "id": "np-p3-cooperative-example",
+        "name": "Example Health Cooperative",
+        "kind": "local",
+        "area": {
+          "country": "NP",
+          "subdivision": "NP-P3"
+        },
+        "contact": "contact@cooperative.example",
+        "relay": null,
+        "mailbox": {
+          "url": "https://mailbox.cooperative.localhost:8443",
+          "tokenKey": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+        },
+        "models": null,
+        "issuedAt": "2026-11-27T00:00:00Z",
+        "expiresAt": "2027-03-01T00:00:00Z"
+      },
+      "bytes": "746170702d6f70657261746f722d6469726563746f72792f76310a5b312c226e702d70332d636f6f70657261746976652d6578616d706c65222c224578616d706c65204865616c746820436f6f7065726174697665222c226c6f63616c222c224e50222c224e502d5033222c22636f6e7461637440636f6f70657261746976652e6578616d706c65222c6e756c6c2c5b2268747470733a2f2f6d61696c626f782e636f6f70657261746976652e6c6f63616c686f73743a38343433222c2244444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444225d2c6e756c6c2c22323032362d31312d32375430303a30303a30305a222c22323032372d30332d30315430303a30303a30305a225d"
+    }
+  ],
+  "revoked": {
+    "signed": {
+      "statement": {
+        "version": 1,
+        "claim": "revoked",
+        "id": "np-p3-cooperative-example",
+        "revokedAt": "2026-11-30T00:00:00Z"
+      },
+      "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "signature": "d641442e699b350c99a008ab39befe6630d1a5e129fecee7403bdf83850b69c88a9ba00546d0b605509fd8c60df88429d95bb81038e8a66e7e07f20226b47207"
+    },
+    "bytes": "746170702d6f70657261746f722d6469726563746f72792f7265766f6b65642f76310a5b312c227265766f6b6564222c226e702d70332d636f6f70657261746976652d6578616d706c65222c22323032362d31312d33305430303a30303a30305a225d"
+  },
+  "site": {
+    "version": 1,
+    "id": "clinic-example-site-1",
+    "name": "Example Clinic, main site",
+    "kind": "site",
+    "area": {
+      "country": "NP",
+      "subdivision": "NP-P3"
+    },
+    "contact": "desk@clinic.example",
+    "relay": {
+      "url": "https://127.0.0.1:7843",
+      "certPin": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE=",
+      "deskEndpoint": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
+    },
+    "mailbox": null,
+    "models": null,
+    "issuedAt": "2026-11-27T00:00:00Z",
+    "expiresAt": "2027-11-27T00:00:00Z"
+  },
+  "cases": [
+    {
+      "note": "a national body, every role",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "91d451d52d25c2a77fd8165079152e2ef3daff4fef3176d14680dab957c2385118100798e3b438a002fbbf1dbe95fda3128c7034ff27708feb2b03732af3960e"
+      },
+      "problem": null
+    },
+    {
+      "note": "a local cooperative, a mailbox only",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-p3-cooperative-example",
+          "name": "Example Health Cooperative",
+          "kind": "local",
+          "area": {
+            "country": "NP",
+            "subdivision": "NP-P3"
+          },
+          "contact": "contact@cooperative.example",
+          "relay": null,
+          "mailbox": {
+            "url": "https://mailbox.cooperative.localhost:8443",
+            "tokenKey": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+          },
+          "models": null,
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-03-01T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "bb5b14ab10aa854e8e9f660ef66dc2197d47423fdd6f714f70cfc744d221bdcb96c9594636bfc290c6667ff51fbe3b54b2228a70b72b96baed39b30bf72b8009"
+      },
+      "problem": null
+    },
+    {
+      "note": "after its expiry, past a day of grace",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "91d451d52d25c2a77fd8165079152e2ef3daff4fef3176d14680dab957c2385118100798e3b438a002fbbf1dbe95fda3128c7034ff27708feb2b03732af3960e"
+      },
+      "now": "2027-11-29T00:00:00Z",
+      "problem": "expired"
+    },
+    {
+      "note": "before it is issued, past a day of grace",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "91d451d52d25c2a77fd8165079152e2ef3daff4fef3176d14680dab957c2385118100798e3b438a002fbbf1dbe95fda3128c7034ff27708feb2b03732af3960e"
+      },
+      "now": "2026-11-25T00:00:00Z",
+      "problem": "not_yet"
+    },
+    {
+      "note": "revoked by the directory key",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-p3-cooperative-example",
+          "name": "Example Health Cooperative",
+          "kind": "local",
+          "area": {
+            "country": "NP",
+            "subdivision": "NP-P3"
+          },
+          "contact": "contact@cooperative.example",
+          "relay": null,
+          "mailbox": {
+            "url": "https://mailbox.cooperative.localhost:8443",
+            "tokenKey": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+          },
+          "models": null,
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-03-01T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "bb5b14ab10aa854e8e9f660ef66dc2197d47423fdd6f714f70cfc744d221bdcb96c9594636bfc290c6667ff51fbe3b54b2228a70b72b96baed39b30bf72b8009"
+      },
+      "revocations": [
+        {
+          "statement": {
+            "version": 1,
+            "claim": "revoked",
+            "id": "np-p3-cooperative-example",
+            "revokedAt": "2026-11-30T00:00:00Z"
+          },
+          "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "signature": "d641442e699b350c99a008ab39befe6630d1a5e129fecee7403bdf83850b69c88a9ba00546d0b605509fd8c60df88429d95bb81038e8a66e7e07f20226b47207"
+        }
+      ],
+      "problem": "revoked"
+    },
+    {
+      "note": "revoked from a later date: not yet in force",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-p3-cooperative-example",
+          "name": "Example Health Cooperative",
+          "kind": "local",
+          "area": {
+            "country": "NP",
+            "subdivision": "NP-P3"
+          },
+          "contact": "contact@cooperative.example",
+          "relay": null,
+          "mailbox": {
+            "url": "https://mailbox.cooperative.localhost:8443",
+            "tokenKey": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+          },
+          "models": null,
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-03-01T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "bb5b14ab10aa854e8e9f660ef66dc2197d47423fdd6f714f70cfc744d221bdcb96c9594636bfc290c6667ff51fbe3b54b2228a70b72b96baed39b30bf72b8009"
+      },
+      "revocations": [
+        {
+          "statement": {
+            "version": 1,
+            "claim": "revoked",
+            "id": "np-p3-cooperative-example",
+            "revokedAt": "2026-11-30T00:00:00Z"
+          },
+          "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "signature": "d641442e699b350c99a008ab39befe6630d1a5e129fecee7403bdf83850b69c88a9ba00546d0b605509fd8c60df88429d95bb81038e8a66e7e07f20226b47207"
+        }
+      ],
+      "now": "2026-11-29T00:00:00Z",
+      "problem": null
+    },
+    {
+      "note": "a kind call O6 does not allow",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "hosting-firm-example",
+          "name": "Example National Health Body",
+          "kind": "commercial",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "5f88ec115c64db5a68cffd45539da793833a271d01edb058e130f065b66dd6e578b5968bf39e2085e9aae3f5d71393832294ffe58249d658f9a476da21bf570c"
+      },
+      "problem": "kind"
+    },
+    {
+      "note": "a site on its own: sites ride in their listing",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "clinic-example-site-1",
+          "name": "Example Clinic, main site",
+          "kind": "site",
+          "area": {
+            "country": "NP",
+            "subdivision": "NP-P3"
+          },
+          "contact": "desk@clinic.example",
+          "relay": {
+            "url": "https://127.0.0.1:7843",
+            "certPin": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE=",
+            "deskEndpoint": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
+          },
+          "mailbox": null,
+          "models": null,
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "6e4ce1260ba19413a51df1b04648424e0a72e4c5828623e7833f81831221b7adec61a4256d4194f0c7992d74f58ac24c91230645b7a32e052baca6145897cc0b"
+      },
+      "problem": "site_alone"
+    },
+    {
+      "note": "signed by a key the app does not pin",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+        "signature": "660dd0e203020fe561f5eccd80796b0c5bcb8099d0afd1566a381230df39d9d1f24ea5cb5ce5ae5760a43eba4882818bd43829539248f4e5b6ec3f0cf0a50a01"
+      },
+      "problem": "signer"
+    },
+    {
+      "note": "a field changed after signing",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Someone Else",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "91d451d52d25c2a77fd8165079152e2ef3daff4fef3176d14680dab957c2385118100798e3b438a002fbbf1dbe95fda3128c7034ff27708feb2b03732af3960e"
+      },
+      "problem": "signature"
+    },
+    {
+      "note": "valid for more than 400 days",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2028-01-05T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "b9b8049674f076e1e1a6e69cd4ab9d99a4032c7ade98aa0b69ce5c26b480f97397664de8a524ffde0f8ff1acc334baa83b7ae6a966334a5114d22a16068f9d00"
+      },
+      "problem": "too_long"
+    },
+    {
+      "note": "a relay that is not https",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "http://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "f44cffbdfa276fb71b9308b91ed3a293d2b63d5a684a2868665280051a61ac11d8555a6ae7cfeff1083ec04b601d29fd652fa1893f5dfe4707d53bad1ddf2e05"
+      },
+      "problem": "shape"
+    },
+    {
+      "note": "one pin only",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": ["BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "91a306e1d258ca7569b7228042ae64fde26374fc1952751a21ff5a6b4e663a6eee40492a0e2a09abb1d44ef197fb732dd0cf79291c4660cc38e61e6d67116f0c"
+      },
+      "problem": "shape"
+    },
+    {
+      "note": "a listed operator relay with a certificate pin",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE=",
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "f77a4acbbb2b85085365a6d15f5095f6139ca70ddbe3b43e6d010b7291aef28a66241dc8cf33fcc6f66aed9caf3b204dbe458f6fe98e265cd81fe8db3fb28700"
+      },
+      "problem": "shape"
+    },
+    {
+      "note": "no role at all",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-p3-cooperative-example",
+          "name": "Example Health Cooperative",
+          "kind": "local",
+          "area": {
+            "country": "NP",
+            "subdivision": "NP-P3"
+          },
+          "contact": "contact@cooperative.example",
+          "relay": null,
+          "mailbox": null,
+          "models": null,
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-03-01T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "bcffb57a11b4edd99085c07aa81422a4da8c460d61f088aae8e85a72bb83c2f5dad07db715c4e35e63e360f65c818c0b2611808a8bcadb3386b2809489d6240e"
+      },
+      "problem": "shape"
+    },
+    {
+      "note": "a subdivision of another country",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-p3-cooperative-example",
+          "name": "Example Health Cooperative",
+          "kind": "local",
+          "area": {
+            "country": "NP",
+            "subdivision": "IN-MH"
+          },
+          "contact": "contact@cooperative.example",
+          "relay": null,
+          "mailbox": {
+            "url": "https://mailbox.cooperative.localhost:8443",
+            "tokenKey": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+          },
+          "models": null,
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-03-01T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "5e232ca4835fa1b90d1123cf552cc022a189c7b664bd07f4dd70973615fae7b4aa4335e8670a33e7f533bce092c2651279f36e2d9f35ba5909ea1161c6b91b04"
+      },
+      "problem": "shape"
+    },
+    {
+      "note": "a date that is not RFC 3339 in UTC",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2026-11-27",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "d41e999787f46a21325ea2fa9770b62ee84d03ac9420c9966a23a5bc1acdc3a99958d8139213d0bd918c8cebb89a96dc631bb9fdf46ffd2aaa8e5eddc2648502"
+      },
+      "problem": "shape"
+    },
+    {
+      "note": "a moment that does not exist: 31 February",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-06-30"
+          },
+          "issuedAt": "2027-02-31T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "9bc592bb59c160185a823f0f8d4feb6d7689e8ca7c74f60077bac3e7692e2dc8cca8d44b26d59c54032276fd3d1aa26295732956f23689107d299b37b40d5608"
+      },
+      "problem": "shape"
+    },
+    {
+      "note": "pins that expire on a day that does not exist",
+      "signed": {
+        "entry": {
+          "version": 1,
+          "id": "np-health-example",
+          "name": "Example National Health Body",
+          "kind": "national",
+          "area": {
+            "country": "NP",
+            "subdivision": null
+          },
+          "contact": "operations@example.org",
+          "relay": {
+            "url": "https://relay.np-health.localhost",
+            "certPin": null,
+            "deskEndpoint": null
+          },
+          "mailbox": {
+            "url": "https://mailbox.np-health.localhost",
+            "tokenKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "models": {
+            "url": "https://models.np-health.localhost/tier1",
+            "pins": [
+              "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+              "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+            ],
+            "pinsExpire": "2027-02-30"
+          },
+          "issuedAt": "2026-11-27T00:00:00Z",
+          "expiresAt": "2027-11-27T00:00:00Z"
+        },
+        "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "signature": "bcdf99167a243f7b7c8110f168653233a1abd47b0b70bad6b8c3ad0b6ed3bedef2088549b6ac0be79b213da842daa279aaeb1b501863ef777f32cf35be9e1f0d"
+      },
+      "problem": "shape"
+    }
+  ]
+}

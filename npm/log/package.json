@@ -1,0 +1,31 @@
+{
+  "name": "@cosys/log",
+  "version": "0.4.2",
+  "description": "The typed logger (ADR-12): a closed code catalogue each app declares, primitive fields only, a buffered queue and an injected sink. PLAN M12-B2.",
+  "ring": [
+    "surface"
+  ],
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@cosys/crypto": "0.4.2",
+    "@cosys/record": "0.4.2"
+  },
+  "license": "Apache-2.0",
+  "files": [
+    "src",
+    "skills",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "npm/log"
+  }
+}

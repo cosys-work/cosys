@@ -1,0 +1,116 @@
+{
+  "note": "Written by packages/peer/src/pay-bridge-route.test.ts (WRITE_PAY_ROUTE_VECTORS=1) from this package’s own code; SOMA’s kernel (pay_bridge.rs) must reproduce every byte. Fixed seeds: poster 0x31, bridge 0x32, operator 0x35; ephemeral X25519 secret 0x33, nonce base 0x34.",
+  "posterSeed": "3131313131313131313131313131313131313131313131313131313131313131",
+  "bridgeSeed": "3232323232323232323232323232323232323232323232323232323232323232",
+  "operatorSeed": "3535353535353535353535353535353535353535353535353535353535353535",
+  "poster": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+  "bridge": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+  "operator": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+  "address": {
+    "mailboxKey": "6e78c59045bc3266b925c864132b4b4e34e95b9c7248946a05035b4c0865f53d",
+    "certificate": "9e55f4a07b23165d84007e5c9056bfdf5c1810bb6bd3fa350daa1e849e00e3819208b438485782a4235559f181eee0e8bde646a2a7931af3d3229d0a6e3f860c"
+  },
+  "seal": {
+    "session": "payreq-48075a59-1793966400000",
+    "deviceId": "soma-p1",
+    "ephemeral": "3333333333333333333333333333333333333333333333333333333333333333",
+    "nonceBase": "34343434343434343434343434343434",
+    "rows": [
+      "{\"id\":\"01KR0000000000000000000001\",\"kind\":\"assert\",\"deviceId\":\"soma-p1\",\"occurredAt\":\"2026-11-06T12:00:00.000Z\",\"recordedAt\":\"2026-11-06T12:00:00.000Z\",\"source\":\"system\",\"supersedesId\":null,\"targetId\":null,\"payload\":\"{\\\"assertion\\\":{\\\"claim\\\":\\\"paired_with\\\",\\\"refs\\\":[{\\\"role\\\":\\\"subject\\\",\\\"to\\\":\\\"5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9\\\",\\\"kind\\\":\\\"key\\\"},{\\\"role\\\":\\\"origin\\\",\\\"to\\\":\\\"r2p:soma\\\",\\\"kind\\\":\\\"origin\\\"}],\\\"validFrom\\\":\\\"2026-11-06T12:00:00.000Z\\\",\\\"evidence\\\":[{\\\"role\\\":\\\"subject\\\",\\\"to\\\":\\\"20323bf4c67f50070fa5539b3ceb97987380d3f6d0075ea41ae87cb5971b09fe\\\",\\\"kind\\\":\\\"blob\\\"}]},\\\"signer\\\":\\\"48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd\\\",\\\"signature\\\":\\\"590da9102430e8f28250e4a07549f901a5c5995021d08d6873bdb6335fd0c3f5220a4da84e918976b0a9ba428fdc13636129bbc918950ffa649e247fe4fcce00\\\"}\",\"glucoseMgdl\":null,\"aiModelId\":null,\"aiSuggestion\":null}",
+      "{\"id\":\"01KR0000000000000000000002\",\"deviceId\":\"soma-p2\",\"occurredAt\":\"2026-11-06T12:00:00.000Z\",\"kind\":\"pay:open\",\"recordedAt\":\"2026-11-06T12:00:01.000Z\",\"source\":\"system\",\"supersedesId\":null,\"targetId\":null,\"glucoseMgdl\":null,\"aiModelId\":null,\"aiSuggestion\":null,\"payload\":\"{\\\"at\\\":\\\"2026-11-06T12:00:00.000Z\\\",\\\"deviceId\\\":\\\"soma-p2\\\",\\\"id\\\":\\\"01KR0000000000000000000002\\\",\\\"rail\\\":\\\"rail-wallet\\\",\\\"requestId\\\":\\\"01KR0000000000000000000003\\\",\\\"signature\\\":\\\"c2lnbmF0dXJl\\\"}\"}"
+    ],
+    "blob": "5441505053594e0a0000016c7b22666f726d6174223a312c22617070223a22746170702d73796e63222c2273657373696f6e223a227061797265712d34383037356135392d313739333936363430303030307e6b34613334643463303935376230366661222c22726f6c65223a22696e69746961746f72222c226964656e74697479223a225341646157583579476856754c67655a336c7a4178544a4e7875667138633355596c43476a7355794664303d222c22657068656d6572616c223a22657731483254516e2b4445525948676366484d2f324a2b496c7772765351324b6f4f345a704d754b4778513d222c226e6f6e6365223a224e4451304e4451304e4451304e4451304e4451304e413d3d222c227369676e6174757265223a224f4857776b5255515a4350754a5069496b45556466324147584f72754b53667a66564f724f6b467a6c3059397931346772456e5762386e412f734969584a6c414d4a6174486b6d3376417474556c4a5930682b7942773d3d227d000005ae3211ee1d4c01ef447bea7f72675101671f70fa1e8b580fba06f01fa35b6d8412774e125b6d9bdd98f74600ec5355f902a001b0e4421ddd8eeaa813c1958a721438e3226eca6c5216ebd12c51f54353724dbae28e80d0adc9b0317da60fa1e4de334fe626b65392138ab0228152a2fad521ee214293903816b95fd6356f2f6315a20759d27b70dbec8988d59fde90d552691c7e5fb9c7d4db664889641719404a3bcd90a0e319ee0d3f77629303da29f13a1d442cf0d5be61de486750a6f5aa202f46a664a359192c23d6d79ab4a1162d285a83e36a1fa1b1bf0aff001700242924a0bf86bb40c58bc8c2d28fcd9d5e9ef68c3fa068d5d605365ed8844f591d01a700fd0bc365c12eb5ef98c42e967215a1b04bfe71c015ddb057d4ce1eb521a8d97c8d1ccfbe76da62ab76d3878e1d98c6f5ecd2689a2cedc46a91f1a8a5c4acb42046e449c220dbd60a8420b6a8175f9e590e9c7090e0f28d0d096db46ef2bbbe6e078a2286357797099d291527f742fb057eb55ef66024615be3dd8ff784e7d949cfbc34f938ef49f38fb6e5064549dee651fdd588f5066b0f41a286412c5af51c6a6db338cb85c494dea3b336ee176872dbafc2ba4ee6163a5adfd79eccc4171b4b1dfbed46ad2b4db64941e4592b2844ce8c528671914d95076d396239aa6b58ef7bed6f7d417736c6022a1e5994da27e7bc4d8cf26ac732cef6b756cf6df2a2c3786e938eda4705af0a96047237e642d1d67e88ad0bcfe6172b45e4b3feedcbaadb7ac575a794c3edd0abd143ad00478dc6af2d2b5616ba26fa67e35520aec8dd8b98288ec4a6546b9c18fa0b9dff82757e0e6631729bee59ff2a56a0be6bd225bf49afb70cc7890bd63e1377b238ae4294e2d2c541c0e199c6677982444f81901e55e43ececf5f3b47505bb290d940f435f12a5cc06ff4dcb2f443e72bf33566eb023f2e7aee5fedc354c74bee9a824ade9df915b458c25921e900d1080088e2ef4b79f8eee3df01af7f2f5339e7c75ce91209a1f4eb741b9e2e34ff2e0b54cf3b71010821d18ca7e8740e65049df6c015b5db989afd1044b3119c0cc8f208e68fe223daec960d99c6437525153431dd739831f8f7a20592fee48327a3b29731101d4c678cc858fa8badc0eabf0b4b359452ef5a24f5b62b8b966a05ac9292e04b00145879af619909a91fe43fcdcd8d809749b8974e603418da2d84bd35ac43c08f6c3e4415901d55933654fcad862674ab08b2717c467288ee5c11be5aabc71925b411221bdf559c5d30b7e59a0ed97e7c7e92615a7b312f922517528fd48bc2e59ec2064fd3db5ae42aaa833d3df435dce525bb6d1e79f3fba5dbf456a0c567b2e75de20bfaf017e2f0dc656e25755867318f95795a012c71e486caf45e200f62a369a64f9b7732810568494e69fe1d88c545d0df4f8d6d90fd837f38bb780cf65f4ecede08d0e7c51555e61f877d90debe641eb13b0fcd653f3615212b3e5fba22c5be42eb9c529f82a2fa3c0767f43a6294730540514feb66bdefdb91073a1fc75db7d78e220c28e6aae25f1af459ec65a70562311b2a0a470056370b4733d5f001b365dae3c6b8a961d30e8ca22c393ae7b74c3207f074405720804f525c01371949d1a7aa42bb32b344e13cdc7566ffcbb7a8d68e9cd15b1e56e5ab65bbe3a12bc9ce4d4b897268c434833ea055dccfac2be548aa536eda06c63985023352acc076cfc1fcc11a5dd77b1e550d935443b55920e207fcf83649f8588e3b1c347e97557fe18f41c989e146814c40905946fb78275049ff846fe0e2bbc07b0c5d3b191702f66997e5bec99994dd5d1332278eed4da8631ce75fe6f026b0dbf1c5f6f03f535ca071952a78327270bcf6a69d01a0176e1b0c6adb2f9cce68d88cb36a5d5b558b32ea8e89665b3ce640a40d0da7199617cd40a9e451ab27b4b67dc1eb9136ce65e2f5370e4b90d74d8fdd8d93235595b676d930a279a478986ff1e5cd1bcea239cc9266344d9a074376b98fdb0082626d3cb30f4335625461e4c5f03b6a833c2ea5814a19000000158b25828782be4d1acef155652f70d590bf166744b900000010abf23956daa2d971f9a333f97c8b07f1"
+  },
+  "open": {
+    "at": "2026-11-06T12:00:00.000Z",
+    "deviceId": "soma-p2",
+    "id": "01KR0000000000000000000002",
+    "rail": "rail-wallet",
+    "requestId": "01KR0000000000000000000003",
+    "signature": "c2lnbmF0dXJl"
+  },
+  "openRecordedAt": "2026-11-06T12:00:01.000Z",
+  "challenge": {
+    "nonce": "nonce-0123456789",
+    "database": "mbx-5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9-48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+    "groupDatabase": "mbx-5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9-g1",
+    "role": "deposit",
+    "signature": "9Nd02O7EDxYE4n9eop0aDQzP5+87q4z5hwFb5c5QW8iFLWRFf9dxkNm97GUTisnUdVYqO137PoRlXDKI5k50CQ==",
+    "token": {
+      "identity": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+      "nonce": "nonce-0123456789",
+      "signature": "9Nd02O7EDxYE4n9eop0aDQzP5+87q4z5hwFb5c5QW8iFLWRFf9dxkNm97GUTisnUdVYqO137PoRlXDKI5k50CQ==",
+      "role": "deposit",
+      "recipient": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+      "scope": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd"
+    }
+  },
+  "pairing": {
+    "code": "0123456789abcdef0123456789abcdef",
+    "subject": "r2p:soma",
+    "digest": "20323bf4c67f50070fa5539b3ceb97987380d3f6d0075ea41ae87cb5971b09fe",
+    "id": "01KR0000000000000000000001",
+    "deviceId": "soma-p1",
+    "at": "2026-11-06T12:00:00.000Z",
+    "row": "{\"id\":\"01KR0000000000000000000001\",\"kind\":\"assert\",\"deviceId\":\"soma-p1\",\"occurredAt\":\"2026-11-06T12:00:00.000Z\",\"recordedAt\":\"2026-11-06T12:00:00.000Z\",\"source\":\"system\",\"supersedesId\":null,\"targetId\":null,\"payload\":\"{\\\"assertion\\\":{\\\"claim\\\":\\\"paired_with\\\",\\\"refs\\\":[{\\\"role\\\":\\\"subject\\\",\\\"to\\\":\\\"5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9\\\",\\\"kind\\\":\\\"key\\\"},{\\\"role\\\":\\\"origin\\\",\\\"to\\\":\\\"r2p:soma\\\",\\\"kind\\\":\\\"origin\\\"}],\\\"validFrom\\\":\\\"2026-11-06T12:00:00.000Z\\\",\\\"evidence\\\":[{\\\"role\\\":\\\"subject\\\",\\\"to\\\":\\\"20323bf4c67f50070fa5539b3ceb97987380d3f6d0075ea41ae87cb5971b09fe\\\",\\\"kind\\\":\\\"blob\\\"}]},\\\"signer\\\":\\\"48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd\\\",\\\"signature\\\":\\\"590da9102430e8f28250e4a07549f901a5c5995021d08d6873bdb6335fd0c3f5220a4da84e918976b0a9ba428fdc13636129bbc918950ffa649e247fe4fcce00\\\"}\",\"glucoseMgdl\":null,\"aiModelId\":null,\"aiSuggestion\":null}"
+  },
+  "entry": {
+    "signed": {
+      "entry": {
+        "version": 1,
+        "bridgeKey": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+        "name": "Payment bridge",
+        "operator": "Example Operator",
+        "clinicKey": null,
+        "protocols": [
+          "r2p"
+        ],
+        "kinds": [
+          "pay:status"
+        ],
+        "tier": {
+          "name": "standard"
+        },
+        "backupWindowDays": 30,
+        "issuedAt": "2026-11-01T00:00:00.000Z",
+        "expiresAt": "2027-10-01T00:00:00.000Z"
+      },
+      "signer": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+      "signature": "02644ba8b2dec1f62363d94c9b20b38b78fc068b6c7bf08520dabda988b64852f3de5a6ef68fe953489d7fe416f3230dd582f02e7e360e50e80264060e24ca0c"
+    },
+    "bytes": "746170702d6272696467652d6469726563746f72792f76310a5b312c2235653231326330393830653462333966633039373231313334616130323130393337346564666432363063306433643033636235303163386436353435376139222c225061796d656e7420627269646765222c224578616d706c65204f70657261746f72222c6e756c6c2c5b22723270225d2c5b227061793a737461747573225d2c227374616e64617264222c33302c22323032362d31312d30315430303a30303a30302e3030305a222c22323032372d31302d30315430303a30303a30302e3030305a225d",
+    "invite": "tapp://bridge/1/eyJzIjp7ImVudHJ5Ijp7InZlcnNpb24iOjEsImJyaWRnZUtleSI6IjVlMjEyYzA5ODBlNGIzOWZjMDk3MjExMzRhYTAyMTA5Mzc0ZWRmZDI2MGMwZDNkMDNjYjUwMWM4ZDY1NDU3YTkiLCJuYW1lIjoiUGF5bWVudCBicmlkZ2UiLCJvcGVyYXRvciI6IkV4YW1wbGUgT3BlcmF0b3IiLCJjbGluaWNLZXkiOm51bGwsInByb3RvY29scyI6WyJyMnAiXSwia2luZHMiOlsicGF5OnN0YXR1cyJdLCJ0aWVyIjp7Im5hbWUiOiJzdGFuZGFyZCJ9LCJiYWNrdXBXaW5kb3dEYXlzIjozMCwiaXNzdWVkQXQiOiIyMDI2LTExLTAxVDAwOjAwOjAwLjAwMFoiLCJleHBpcmVzQXQiOiIyMDI3LTEwLTAxVDAwOjAwOjAwLjAwMFoifSwic2lnbmVyIjoiYTZkMjQ1NWVhM2E1NzcxYWJhOWZjYjAzNzkyNDExNGM5MmY5ZjMyNTA0OWY2YjQyNjllNzM5ZDkwNDhiYjg2OSIsInNpZ25hdHVyZSI6IjAyNjQ0YmE4YjJkZWMxZjYyMzYzZDk0YzliMjBiMzhiNzhmYzA2OGI2YzdiZjA4NTIwZGFiZGE5ODhiNjQ4NTJmM2RlNWE2ZWY2OGZlOTUzNDg5ZDdmZTQxNmYzMjMwZGQ1ODJmMDJlN2UzNjBlNTBlODAyNjQwNjBlMjRjYTBjIn0sInUiOiJyMnA6c29tYSIsImMiOiIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9"
+  },
+  "record": {
+    "record": {
+      "mailboxKey": "bnjFkEW8Mma5JchkEytLTjTpW5xySJRqBQNbTAhl9T0=",
+      "mailboxCertificate": "nlX0oHsjFl2EAH5ckFa/31wYELtr0/o1DaoehJ4A44GSCLQ4SFeCpCNVWfGB7uDoveZGoqeTGvPTIp0Kbj+GDA==",
+      "endpoint": null,
+      "deposits": [
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd"
+      ],
+      "groups": {
+        "1": []
+      },
+      "intake": {
+        "group": "1",
+        "offers": [
+          {
+            "digest": "20323bf4c67f50070fa5539b3ceb97987380d3f6d0075ea41ae87cb5971b09fe",
+            "until": "2026-12-01T00:00:00.000Z"
+          },
+          {
+            "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "until": "2026-12-02T00:00:00.000Z",
+            "reusable": true
+          }
+        ]
+      },
+      "updatedAt": "2026-11-06T11:00:00.000Z",
+      "identity": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+      "mailbox": "mbx-5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9"
+    },
+    "signature": "Zcmgl1Ph71fvZP3goxCvFrQ6vbSxjLHjflgmFZkwDFRvL836aY0tdV8ymQkJKXyDBNVkX/9fpWo2wsZqeolHDg=="
+  }
+}

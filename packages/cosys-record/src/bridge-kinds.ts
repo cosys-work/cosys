@@ -11,7 +11,7 @@
  * @module
  */
 
-import { BRIDGE_KIND_SPECS, BRIDGE_MODALITY } from './bridge.ts';
-import { registerKinds } from './kinds.ts';
+import { BRIDGE_KIND_SPECS, BRIDGE_MODALITY, bridgePayloadSchemas } from './bridge.ts';
+import { registerKinds, withSchemas } from './kinds.ts';
 
-registerKinds(BRIDGE_MODALITY, BRIDGE_KIND_SPECS);
+registerKinds(BRIDGE_MODALITY, withSchemas(BRIDGE_KIND_SPECS, bridgePayloadSchemas));

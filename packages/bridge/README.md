@@ -2,6 +2,8 @@
 
 `@cosys/bridge` is the core of a protocol bridge for the cosys peer network. A bridge is a peer with two faces. Toward a foreign system (a lab's FHIR feed, a folder of CSV exports, anything else) it is an inbox that takes what arrives as untrusted input. Toward the network it is an outbox that signs `bridge:` rows under the bridge's own key, each naming where it came from, and deposits them into one patient's mailbox. This package holds the parts every bridge shares: the codec and inbox interfaces, the outbox, the loop that joins them, pairing by one-time code, erasure with a signed receipt, and the state a bridge keeps between runs. It is for developers who want to carry records from a foreign system into a patient's record. You write the inbox and the codec for your protocol; the package does the rest. A bridge runs on a server or on a clinic's own machine, never on a phone. It carries results as the foreign side sent them and does not interpret them.
 
+For a coding agent: [`skills/cosys-bridge/SKILL.md`](skills/cosys-bridge/SKILL.md) has short examples and the rules to keep.
+
 ## Status
 
 Version 0.1.0. This is an early release and the API may change before 1.0.
@@ -266,19 +268,42 @@ const invite = encodeBridgeInvite({ signed, subject, code });
 - An erasure drops everything the bridge holds for the requester, whatever scope the request names, and each request is answered once. Every receipt states the backup window and what the foreign side keeps, which the bridge cannot reach. The bridge keeps the ids of rows it sent and no copy of the rows.
 - Nothing in the sources names a host. The service and mailbox addresses are configuration passed to `createBridgeNetwork`.
 
+## The Rust loop
+
+`rust/` holds `cosys-bridge`, the same loop in Rust for SOMA's bridges (the ActivityPub and AT
+Protocol faces, which run on an operator's estate). It keeps this package's contract: the codec,
+inbox and outbox, the deferral rule, deduplication by origin, a codec that throws refusing its item.
+It adds the codec law for a face that carries posts both ways: importing what was exported gives
+back what was exported. The two loops are held in step by the scenarios in `vectors/loop.json`,
+which `src/loop-vectors.test.ts` runs against `runOnce` and `rust/src/tests.rs` against
+`run_once`; a change to either loop that changes an outcome fails one of them. The crate is not
+published until a health bridge moves to Rust.
+
 ## The cosys packages
 
-| package                                                        | what it is                                                                                                                         | depends on                                      |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| [`@cosys/crypto`](https://www.npmjs.com/package/@cosys/crypto) | Primitives over @noble: hashing, signing, ciphers, key agreement, PIN, base64, ULID.                                               | no workspace packages                           |
-| [`@cosys/record`](https://www.npmjs.com/package/@cosys/record) | The record substrate: time, timestamps and references, tombstones, signed rows, the kinds, roles and claims registries, and views. | zod                                             |
-| [`@cosys/log`](https://www.npmjs.com/package/@cosys/log)       | A typed logger: a closed code catalogue each app declares, primitive fields only, a buffered queue and an injected sink.           | `@cosys/crypto`, `@cosys/record`                |
-| [`@cosys/qr`](https://www.npmjs.com/package/@cosys/qr)         | A QR encoder with no dependencies: byte mode, level M, versions 1 to 20. Returns the module matrix.                                | No workspace packages.                          |
-| [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer)     | The networking half: identity, pairing, the wire, the mailbox, grants, revocation and erasure.                                     | `@cosys/crypto`, `@cosys/record`                |
-| [`@cosys/posts`](https://www.npmjs.com/package/@cosys/posts)   | The social modality: posts, reactions and reshares to a circle, with audience routing and landing rules.                           | `@cosys/crypto`, `@cosys/record`                |
-| [`@cosys/bridge`](https://www.npmjs.com/package/@cosys/bridge) | This package: the bridge core, inbox, codec, outbox, loop, pairing, erasure and state.                                             | `@cosys/crypto`, `@cosys/peer`, `@cosys/record` |
-| [`piroh`](https://crates.io/crates/piroh) (Rust)               | The iroh endpoint `@cosys/peer` drives as its direct transport.                                                                    | `iroh`                                          |
-| [`prelay`](https://crates.io/crates/prelay) (Rust)             | The relay server: `iroh-relay` with an access check, so only the application's own builds can use it.                              | `iroh-relay`                                    |
+<!-- cosys-packages:start (written by scripts/check-package-list.mjs in cosys-work/tda) -->
+
+| Package               | What it is                                                                                                                                                                       | JSR                                       | npm                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
+| `@cosys/crypto`       | Primitives over `@noble`, pinned to exact versions: hashing, signing, ciphers, key agreement, a PIN verifier, base64 and ULIDs.                                                  | [jsr](https://jsr.io/@cosys/crypto)       | [npm](https://www.npmjs.com/package/@cosys/crypto)       |
+| `@cosys/record`       | The substrate of an append-only record: timestamps, references and tombstones, signed rows, the registries of kinds, roles and claims, and views.                                | [jsr](https://jsr.io/@cosys/record)       | [npm](https://www.npmjs.com/package/@cosys/record)       |
+| `@cosys/log`          | A typed logger: a closed code catalogue, primitive fields only, a buffered queue that never blocks, a sink the app supplies, and crash capture.                                  | [jsr](https://jsr.io/@cosys/log)          | [npm](https://www.npmjs.com/package/@cosys/log)          |
+| `@cosys/qr`           | A QR code encoder with no dependencies: byte mode at level M, versions 1 to 20. It returns the matrix; drawing is yours.                                                         | [jsr](https://jsr.io/@cosys/qr)           | [npm](https://www.npmjs.com/package/@cosys/qr)           |
+| `@cosys/peer`         | Sync between devices: identity, pairing, an encrypted wire, a mailbox for delivery while offline, grants, revocation, and erasure with signed receipts.                          | [jsr](https://jsr.io/@cosys/peer)         | [npm](https://www.npmjs.com/package/@cosys/peer)         |
+| `@cosys/posts`        | Posts, reactions, reshares, votes and views as signed rows addressed to an audience.                                                                                             | [jsr](https://jsr.io/@cosys/posts)        | [npm](https://www.npmjs.com/package/@cosys/posts)        |
+| `@cosys/bridge`       | Connects a foreign protocol to the peer network: an inbox, a codec to signed rows that each name their origin, and an outbox. Runs on a server.                                  | [jsr](https://jsr.io/@cosys/bridge)       | [npm](https://www.npmjs.com/package/@cosys/bridge)       |
+| `@cosys/plugins`      | A host for WebAssembly plugins: a module runs only if its SHA-256 is the one its manifest pins and it imports only the host functions its manifest grants, one event at a time.  | [jsr](https://jsr.io/@cosys/plugins)      | [npm](https://www.npmjs.com/package/@cosys/plugins)      |
+| `@cosys/patro`        | Bikram Sambat dates with no dependencies: AD to BS and back for BS 1970 to 2090, month and year lengths, the fiscal year, and month names in English and Nepali.                 | [jsr](https://jsr.io/@cosys/patro)        | [npm](https://www.npmjs.com/package/@cosys/patro)        |
+| `@cosys/meta`         | An SDK for MACER records: records by level, a log that is only ever appended to, merges, models, views, seals and time, with its laws as seeded property tests. No dependencies. | [jsr](https://jsr.io/@cosys/meta)         | [npm](https://www.npmjs.com/package/@cosys/meta)         |
+| `@cosys/cbor`         | Deterministic CBOR, from CBOR.js carried inside the package under its MIT licence, with types for the part the codecs use.                                                       | [jsr](https://jsr.io/@cosys/cbor)         | [npm](https://www.npmjs.com/package/@cosys/cbor)         |
+| `@cosys/macer`        | The MACER records in TypeScript: types, CBOR codecs over `@cosys/cbor`, validity checks and JSON.                                                                                | [jsr](https://jsr.io/@cosys/macer)        | [npm](https://www.npmjs.com/package/@cosys/macer)        |
+| `@cosys/func`         | A small functional standard library: `pipe`, `Maybe`, `Result`, `List`, `Task`, monoids and groups, and their laws as code that checks them, with a tutorial. No dependencies.   | [jsr](https://jsr.io/@cosys/func)         | [npm](https://www.npmjs.com/package/@cosys/func)         |
+| `@cosys/graphoidal`   | Graphs, hypergraphs and the categories they generate, on `@cosys/func`: search, shortest paths, topological order, paths and walks, with a tutorial.                             | [jsr](https://jsr.io/@cosys/graphoidal)   | [npm](https://www.npmjs.com/package/@cosys/graphoidal)   |
+| `@cosys/parquet`      | Local Parquet files as read-only SQL tables in Quereus, with columns and filters pushed down to a Rust addon you build.                                                          | [jsr](https://jsr.io/@cosys/parquet)      | [npm](https://www.npmjs.com/package/@cosys/parquet)      |
+| `@cosys/arrow-flight` | Starts an Arrow Flight SQL server on this machine over a folder of Parquet files, behind a token, through a Rust addon you build.                                                | [jsr](https://jsr.io/@cosys/arrow-flight) | [npm](https://www.npmjs.com/package/@cosys/arrow-flight) |
+| `@cosys/datafusion`   | SQL and Substrait queries over tables you pass in, run by DataFusion through a Rust addon you build. Queries only.                                                               | [jsr](https://jsr.io/@cosys/datafusion)   | [npm](https://www.npmjs.com/package/@cosys/datafusion)   |
+
+<!-- cosys-packages:end -->
 
 ## Licence
 

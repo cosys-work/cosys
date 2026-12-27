@@ -3,6 +3,7 @@ import {
   bytesToHex,
   concatBytes,
   ed25519,
+  erasureHeldPayloadSchema,
   erasureReceiptPayloadSchema,
   erasureRequestPayloadSchema,
   hexToBytes,
@@ -10,6 +11,8 @@ import {
   sha256,
   ulid,
   utf8,
+  type DerivedAnswer,
+  type ErasureHeldPayload,
   type ErasureHolder,
   type ErasureReceiptPayload,
   type ErasureRequestPayload,
@@ -21,6 +24,7 @@ import type { DeviceIdentity } from './identity.ts';
 import type { SyncEntry } from './messages.ts';
 import { withinScope } from './revocation.ts';
 import type { PeerStore } from './store.ts';
+import { environment } from './environment.ts';
 
 /**
  * Asking a holder to destroy what it holds, and the holder's signed answer (ADR-17 §3, §4).
@@ -57,6 +61,7 @@ import type { PeerStore } from './store.ts';
 
 const REQUEST_CONTEXT = utf8('tapp-peer/erasure-request/v1');
 const RECEIPT_CONTEXT = utf8('tapp-peer/erasure-receipt/v1');
+const HELD_CONTEXT = utf8('tapp-peer/erasure-held/v1');
 
 /** §6: a holder honours a request within seven days, or on its next start if it was offline. */
 export const ERASURE_ANSWER_DAYS = 7;
@@ -93,6 +98,24 @@ function requestMessage(
         payload.requester,
         payload.requestedAt,
         canonicalScope(payload.scope),
+      ]),
+    ),
+  ]);
+}
+
+function heldMessage(
+  row: Pick<SyncEntry, 'id' | 'kind' | 'deviceId' | 'occurredAt'>,
+  payload: Unsigned<ErasureHeldPayload>,
+): Uint8Array {
+  return concatBytes([
+    HELD_CONTEXT,
+    utf8(
+      JSON.stringify([
+        ...rowHeader(row),
+        payload.peer,
+        payload.requester,
+        payload.requestId,
+        payload.requestHash,
       ]),
     ),
   ]);
@@ -158,7 +181,7 @@ const parseJson = (text: string): unknown => {
 
 const blankRow = (
   identity: DeviceIdentity,
-  kind: 'erasure_request' | 'erasure_receipt',
+  kind: 'erasure_request' | 'erasure_receipt' | 'erasure_held',
   now: number,
 ): Omit<SyncEntry, 'payload'> => {
   const at = new Date(now).toISOString();
@@ -189,7 +212,7 @@ const blankRow = (
 export function createErasureRequest(
   identity: DeviceIdentity,
   request: { readonly peer: string; readonly scope: RevocationScope },
-  now: number = Date.now(),
+  now: number = environment().now(),
 ): SyncEntry {
   const row = blankRow(identity, 'erasure_request', now);
   const unsigned: Unsigned<ErasureRequestPayload> = {
@@ -240,7 +263,12 @@ export function erasureRequestDigest(row: SyncEntry): string {
 
 /** What a holder says about itself in every receipt it signs (§4, §5). */
 export type HolderDetails =
-  | { readonly holder: 'install'; readonly software: string }
+  | {
+      readonly holder: 'install';
+      readonly software: string;
+      /** What was done about derived artifacts the removed rows fed (`derivedAnswers`). */
+      readonly derived?: readonly DerivedAnswer[];
+    }
   | {
       readonly holder: 'archive';
       readonly software: string;
@@ -255,6 +283,8 @@ export type HolderDetails =
        * the operator's holders, which keep nothing of a patient's.
        */
       readonly kept?: KeptRecord;
+      /** What was done about derived artifacts the removed rows fed (`derivedAnswers`). */
+      readonly derived?: readonly DerivedAnswer[];
     };
 
 /**
@@ -275,7 +305,7 @@ export async function honourErasure(
   request: SyncEntry,
   identity: DeviceIdentity,
   details: HolderDetails,
-  now: number = Date.now(),
+  now: number = environment().now(),
 ): Promise<SyncEntry> {
   const asked = readErasureRequest(request);
   if (asked === null) throw new Error('that erasure request does not verify');
@@ -331,6 +361,9 @@ export async function honourErasure(
         }
       : {}),
     ...(details.holder === 'archive' && details.kept !== undefined ? { kept: details.kept } : {}),
+    ...(details.derived !== undefined && details.derived.length > 0
+      ? { derived: [...details.derived] }
+      : {}),
     beyondReach: BEYOND_REACH,
   };
   const signature = bytesToHex(ed25519.sign(receiptMessage(row, unsigned), identity.secretKey));
@@ -362,6 +395,67 @@ export function readErasureReceipt(
   if (unsigned.requestId !== request.id) return null;
   if (unsigned.requestHash !== erasureRequestDigest(request)) return null;
   return verifies(signature, receiptMessage(receipt, unsigned), unsigned.peer) ? parsed.data : null;
+}
+
+// ── Holding one ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A holder's signed word that it holds a request, before it answers (ADR-17 §6 and §9 item 4 as
+ * amended 2026-12-17, the founder's call "Delivered only on a desk's signed receipt"; PLAN M67-3).
+ *
+ * A mailbox deposit is acknowledged by the server and a session's cursor by nobody who signs, so
+ * neither lets the phone say *delivered*. This row does: the desk that took the request in signs
+ * it with the same key it signs its receipt with, and the phone shows *delivered* on it and on
+ * nothing else. It answers nothing: the request is still owed its receipt, and `pendingErasures`
+ * does not read this row.
+ */
+export function holdErasure(
+  request: SyncEntry,
+  identity: DeviceIdentity,
+  now: number = environment().now(),
+): SyncEntry {
+  const asked = readErasureRequest(request);
+  if (asked === null) throw new Error('that erasure request does not verify');
+  const holderKey = bytesToHex(identity.publicKey);
+  if (asked.peer !== holderKey)
+    throw new Error('that erasure request is addressed to another holder');
+  const row = blankRow(identity, 'erasure_held', now);
+  const unsigned: Unsigned<ErasureHeldPayload> = {
+    peer: holderKey,
+    requester: asked.requester,
+    requestId: request.id,
+    requestHash: erasureRequestDigest(request),
+  };
+  const signature = bytesToHex(ed25519.sign(heldMessage(row, unsigned), identity.secretKey));
+  return {
+    ...row,
+    payload: JSON.stringify(erasureHeldPayloadSchema.parse({ ...unsigned, signature })),
+  };
+}
+
+/**
+ * A held statement, read and checked against the request it names, or null: the holder the
+ * request was addressed to signed it, for this requester, naming this request by id and digest.
+ */
+export function readErasureHeld(row: SyncEntry, request: SyncEntry): ErasureHeldPayload | null {
+  if (row.kind !== 'erasure_held') return null;
+  const asked = readErasureRequest(request);
+  if (asked === null) return null;
+  const parsed = erasureHeldPayloadSchema.safeParse(parseJson(row.payload));
+  if (!parsed.success) return null;
+  const { signature, ...unsigned } = parsed.data;
+  if (unsigned.peer !== asked.peer) return null;
+  if (unsigned.requester !== asked.requester) return null;
+  if (unsigned.requestId !== request.id) return null;
+  if (unsigned.requestHash !== erasureRequestDigest(request)) return null;
+  return verifies(signature, heldMessage(row, unsigned), unsigned.peer) ? parsed.data : null;
+}
+
+/** The request a held statement names, by id, without trusting anything else in it yet. */
+export function heldRequestId(row: SyncEntry): string | null {
+  if (row.kind !== 'erasure_held') return null;
+  const parsed = erasureHeldPayloadSchema.safeParse(parseJson(row.payload));
+  return parsed.success ? parsed.data.requestId : null;
 }
 
 /** The request a receipt says it answers, by id, without trusting anything else in it yet. */
@@ -407,14 +501,15 @@ export function pendingErasures(
 // ── Where a request stands, for the patient ─────────────────────────────────────────────────
 
 /**
- * §6's states, less the one a mailbox cannot observe.
+ * §6's states.
  *
- * `waiting` covers both *sent* and *delivered*: a mailbox deposit is acknowledged by the
- * server, never by the holder, so "delivered" is a state this transport has no way to learn and
- * a screen that showed it would be guessing. *Not yet sent* is the app's to add, from its own
- * record of what it deposited, since only it knows.
+ * `delivered` is a holder's signed word that it holds the request (`erasure_held`, PLAN M67-3),
+ * and nothing else: a mailbox deposit is acknowledged by the server, never by the holder, so
+ * before that row arrives the request is `waiting`, sent or not. *Not yet sent* is the app's to
+ * add, from its own record of what it deposited, since only it knows. An answer outranks the
+ * rest, and seven days without one is `overdue` whether a desk held it or not.
  */
-export type ErasureStatus = 'waiting' | 'answered' | 'overdue';
+export type ErasureStatus = 'waiting' | 'delivered' | 'answered' | 'overdue';
 
 /** One erasure request on the patient's log and where it stands, as `resolveErasures` reads it. */
 export interface ErasureState {
@@ -426,6 +521,8 @@ export interface ErasureState {
   readonly status: ErasureStatus;
   /** The verified answer, when there is one. */
   readonly receipt: { readonly row: SyncEntry; readonly payload: ErasureReceiptPayload } | null;
+  /** The earliest verified word that the holder holds it, when there is one. */
+  readonly held: { readonly row: SyncEntry; readonly payload: ErasureHeldPayload } | null;
 }
 
 /**
@@ -440,8 +537,9 @@ export function resolveErasures(
   options: { readonly requester?: string; readonly now?: number } = {},
 ): readonly ErasureState[] {
   const all = [...rows];
-  const now = options.now ?? Date.now();
+  const now = options.now ?? environment().now();
   const receipts = all.filter((row) => row.kind === 'erasure_receipt');
+  const helds = all.filter((row) => row.kind === 'erasure_held');
   const states: ErasureState[] = [];
 
   for (const request of all) {
@@ -460,10 +558,26 @@ export function resolveErasures(
       }
     }
 
+    let held: ErasureState['held'] = null;
+    for (const candidate of helds) {
+      if (heldRequestId(candidate) !== request.id) continue;
+      const payload = readErasureHeld(candidate, request);
+      // The first desk to hold it is when it was delivered; any later one says the same.
+      if (payload !== null && (held === null || candidate.id < held.row.id)) {
+        held = { row: candidate, payload };
+      }
+    }
+
     const age = now - Date.parse(asked.requestedAt);
     const status: ErasureStatus =
-      receipt !== null ? 'answered' : age > ERASURE_ANSWER_DAYS * DAY_MS ? 'overdue' : 'waiting';
-    states.push({ request, asked, status, receipt });
+      receipt !== null
+        ? 'answered'
+        : age > ERASURE_ANSWER_DAYS * DAY_MS
+          ? 'overdue'
+          : held !== null
+            ? 'delivered'
+            : 'waiting';
+    states.push({ request, asked, status, receipt, held });
   }
   return states.sort((a, b) => (a.request.id < b.request.id ? -1 : 1));
 }
@@ -515,6 +629,12 @@ export function erasureRoute(
   return {
     name: inner?.name ?? 'erasure',
     attachments: inner?.attachments ?? false,
+    ...(inner?.rowAttachments === undefined
+      ? {}
+      : { rowAttachments: (row: SyncEntry) => inner.rowAttachments?.(row) }),
+    ...(inner?.companion === undefined
+      ? {}
+      : { companion: (row: SyncEntry) => inner.companion?.(row) }),
     project: (row) => {
       if (row.kind === 'erasure_request') return addressedTo(row, peer) ? row : null;
       if (inner === null) return null;
@@ -543,4 +663,39 @@ export function receiptRoute(requester: string, holderDeviceId: string): RowView
   };
 }
 
-export type { ErasureHolder, ErasureReceiptPayload, ErasureRequestPayload };
+/** A retired model is retrained without the erased rows within this many days (ADR-27 call 5). */
+export const RETRAIN_WITHIN_DAYS = 90;
+
+/** A derived artifact as its holder keeps it: its row, its kind, and its input manifest's id list. */
+export interface HeldArtifact {
+  readonly row: string;
+  readonly kind: string;
+  readonly inputs: readonly string[];
+}
+
+/**
+ * What the receipt says about derived artifacts (ADR-17 §4 as amended; PLAN M28-2): for each one an
+ * erased row was an input to, a model is retired and retrained by `RETRAIN_WITHIN_DAYS` after
+ * `now`, and anything else is rebuilt without the rows.
+ */
+export function derivedAnswers(
+  artifacts: readonly HeldArtifact[],
+  erased: readonly string[],
+  now: number = Date.now(),
+): DerivedAnswer[] {
+  const gone = new Set(erased);
+  return artifacts
+    .filter((artifact) => artifact.inputs.some((id) => gone.has(id)))
+    .map((artifact) =>
+      artifact.kind === 'derived:model'
+        ? {
+            artifact: artifact.row,
+            kind: artifact.kind,
+            action: 'retired' as const,
+            retrainBy: new Date(now + RETRAIN_WITHIN_DAYS * DAY_MS).toISOString(),
+          }
+        : { artifact: artifact.row, kind: artifact.kind, action: 'rebuilt' as const },
+    );
+}
+
+export type { ErasureHeldPayload, ErasureHolder, ErasureReceiptPayload, ErasureRequestPayload };

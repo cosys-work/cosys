@@ -1,6 +1,7 @@
 import { CouchClient, type CouchClientOptions } from './client.ts';
 import { bytesToHex, fromBase64, toBase64 } from '../deps.ts';
 import type { Mailbox, MailboxItem, MailboxReceipt } from '../mailbox.ts';
+import { environment } from '../environment.ts';
 
 /**
  * The mailbox, over CouchDB (ADR-15 §1, §2).
@@ -194,7 +195,7 @@ export function createCouchMailbox(options: CouchMailboxOptions): Mailbox {
           `a deposit is bounded at ${MAX_DEPOSIT_BYTES} bytes; this one is ${blob.length}`,
         );
       }
-      const [result] = await client.bulkDocs([{ from, frame, at: new Date().toISOString() }]);
+      const [result] = await client.bulkDocs([{ from, frame, at: new Date(environment().now()).toISOString() }]);
       if (result?.error !== undefined) {
         // The server is the authority on the allowlist (ADR-15 §2). A refusal here is the
         // design working, not a bug to retry around.

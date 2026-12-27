@@ -29,6 +29,9 @@ export const PROTOCOLS = [
   'atproto',
   'matrix',
   'zot',
+  // A request-to-pay bridge (ADR-28 call 18, 2026-11-05): its directory entry names it, and a
+  // phone takes a `pay:status` only from a bridge whose entry does.
+  'r2p',
 ] as const;
 
 /** One of `PROTOCOLS`. */

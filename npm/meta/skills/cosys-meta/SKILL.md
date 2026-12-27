@@ -1,0 +1,112 @@
+---
+name: cosys-meta
+description: Work with pen-only logs, merges, seals, grants and law tests using @cosys/meta. Use when several devices write the same records without a server, when asking whether a value needs coordination, when checking who may see something, or when testing a merge.
+---
+
+# @cosys/meta
+
+Records are written in pen: a log only grows, and two logs join by set union. What a program
+computes from a log decides whether its parties must coordinate.
+
+## A log on two devices
+
+```ts
+import { PenLog, type Rec } from '@cosys/meta';
+
+const steps = (id: string, stamp: number, body: number): Rec<number> => ({
+  id,
+  concept: 'steps@1',
+  author: 'asha',
+  stamp,
+  entity: 'asha',
+  refs: [],
+  body,
+});
+
+const phone = PenLog.of([steps('a', 1, 4000), steps('b', 2, 2500)]);
+const watch = PenLog.of([steps('b', 2, 2500), steps('c', 3, 1000)]);
+const both = phone.merge(watch);
+
+both.size; // => 3
+both.asOf(2).size; // => 2
+both.append(steps('a', 1, 9999)); // throws PenError
+```
+
+## Ask whether an answer needs coordination
+
+```ts
+import { cond, coordination, maxMerge, sumMerge } from '@cosys/meta';
+
+const best = cond<number, number>('best', maxMerge, (r) => r.body);
+const total = cond<number, number>('total', sumMerge, (r) => r.body);
+
+best.of(both.records()); // => 4000
+total.of(both.records()); // => 7500
+
+coordination(best); // => 'free'
+coordination(total); // => 'once'
+```
+
+`free` means any order and any repeats give the same answer. `once` means each record must count one
+time, which a log already ensures. `sealed` means the answer waits for a seal.
+
+## Close something with a seal
+
+```ts
+import { sealCounts } from '@cosys/meta';
+
+const rule = { kind: 'quorum', parties: ['asha', 'bina', 'chandra'], need: 2 } as const;
+sealCounts(rule, [{ by: 'asha' }]); // => { counts: false, reason: 'quorum: 1 of 2' }
+sealCounts(rule, [{ by: 'asha' }, { by: 'bina' }]); // => { counts: true }
+```
+
+## Check who may do what
+
+```ts
+import { check, grantRecord, type Namespace } from '@cosys/meta';
+
+const rules: Namespace = {
+  doc: { viewer: { union: [{ this: true }, { computed: 'editor' }] } },
+};
+const grants = PenLog.of([
+  grantRecord(
+    { object: 'doc:1', relation: 'editor', subject: { key: 'bina' } },
+    'asha',
+    5,
+    (r) => `grant-${r.stamp}`,
+  ),
+]);
+
+check(grants, rules, 'bina', 'viewer', 'doc:1'); // => true
+check(grants, rules, 'bina', 'viewer', 'doc:1', { asOf: 4 }); // => false
+check(grants, rules, 'chandra', 'viewer', 'doc:1'); // => false
+```
+
+A grant is taken back by a new record of concept `GRANT` whose `retracts` ref names it.
+
+## Test a merge
+
+```ts
+import { gen, mergeLaws } from '@cosys/meta';
+
+mergeLaws('best', maxMerge, gen.int(0, 9)); // a law that fails is reported with a small counterexample
+```
+
+## Keep SQL in pen
+
+```ts
+import { penGuard } from '@cosys/meta';
+
+penGuard('INSERT INTO notes VALUES (1)'); // => null
+penGuard('DELETE FROM notes WHERE id = 1') === null; // => false
+```
+
+## Rules
+
+- A record's id must come from its content, so one id never names two records.
+- Correct a record with a new one that names it in `refs` (`supersedes` or `retracts`).
+- Never read a clock inside a merge or a view. Pass the time in, or use `asOf`.
+- A bound that must hold (stock at zero or above) needs a seal. A growing set or a maximum does not.
+- Run `mergeLaws` on every new merge.
+
+More: [README](../../README.md).

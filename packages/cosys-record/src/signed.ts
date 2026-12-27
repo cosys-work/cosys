@@ -10,6 +10,25 @@
  * @module
  */
 
+import { isAuthoredByAnother } from './kinds.ts';
+
+/**
+ * The kinds whose payload their own author signs with these bytes, beside the ones another unit
+ * writes and signs (`isAuthoredByAnother`: a clinic's `clinic:` rows, a bridge's, a payee's
+ * `pay:open` and `pay:status`): an assertion (ADR-23 §5) and a payment request, which its payee
+ * co-signs (ADR-28).
+ */
+export const SIGNED_BY_ITS_AUTHOR = ['assert', 'pay:request'] as const;
+
+/**
+ * Whether a row's payload is covered by a signature over bytes rebuilt from it, so that any change
+ * to the payload breaks the signature: the rows this module builds bytes for. Such a row is never
+ * rewritten, in storage or in flight (ADR-37 §12 as amended 2026-11-28, rule L1, call S8).
+ */
+export function payloadIsSigned(kind: string): boolean {
+  return isAuthoredByAnother(kind) || (SIGNED_BY_ITS_AUTHOR as readonly string[]).includes(kind);
+}
+
 /**
  * A value as canonical JSON: object keys sorted, `undefined` members dropped, nothing else
  * changed. A row is parsed and re-written on its way to a phone, so sorted keys are what make the

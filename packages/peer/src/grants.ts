@@ -13,6 +13,7 @@ import {
 import type { DeviceIdentity } from './identity.ts';
 import type { SyncEntry } from './messages.ts';
 import { atOrBefore, revocationPayloadSchema } from './revocation.ts';
+import { environment } from './environment.ts';
 
 /**
  * The share act (ADR-16 §3).
@@ -50,7 +51,7 @@ export type { GrantPayload };
 export function createGrant(
   identity: DeviceIdentity,
   payload: GrantPayload,
-  now: number = Date.now(),
+  now: number = environment().now(),
 ): SyncEntry {
   const at = new Date(now).toISOString();
   return {

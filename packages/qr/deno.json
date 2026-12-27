@@ -1,6 +1,6 @@
 {
   "name": "@cosys/qr",
-  "version": "0.1.2",
+  "version": "0.4.2",
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts"
@@ -9,6 +9,7 @@
   "publish": {
     "include": [
       "src/**/*.ts",
+      "skills/**/*.md",
       "README.md",
       "LICENSE"
     ]

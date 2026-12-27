@@ -1,0 +1,19 @@
+{
+  "name": "@cosys/cbor",
+  "version": "0.4.2",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {},
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "skills/**/*.md",
+      "README.md",
+      "LICENSE",
+      "vendor/**/*.mjs",
+      "vendor/**/LICENSE"
+    ]
+  }
+}

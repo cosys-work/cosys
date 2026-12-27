@@ -1,4 +1,5 @@
-import { bytesToHex, fromBase64, randomBytes, sha256, toBase64, utf8 } from './deps.ts';
+import { bytesToHex, fromBase64, sha256, toBase64, utf8 } from './deps.ts';
+import { environment } from './environment.ts';
 
 /**
  * Pairing: the string two people exchange, and the code they read to each other (ADR-18 §4).
@@ -61,11 +62,32 @@ import { bytesToHex, fromBase64, randomBytes, sha256, toBase64, utf8 } from './d
 /** The scheme a chat app will linkify, and a QR can carry. One line, no spaces. */
 export const PAIRING_URI_PREFIX = 'tapp://pair/1/';
 
+/**
+ * **The first byte under `tapp://pair/1/`, across both codecs** (fourth review of PR #643): this file
+ * and `pay-pairing.ts` share the prefix and the checksum, so a byte is never reused across them
+ * without a length that tells them apart. 1 a key and a name; 2 an invite; 3 an older app's reply;
+ * 4 a reveal; 5 an invite with a session; 6 the pay reply; 7 the pay reveal; 8 the reply, bound to
+ * its invite; 9 the pay invite. No byte is shared (ADR-28 §10 as amended 2026-12-17): the pay
+ * invite shared 5 with the session invite, told apart by layout, until it moved to 9, and a test
+ * holds that no message of either codec reads under the other. A new message takes 10.
+ */
 const PAIRING_VERSION = 1;
 /** The three messages of a pairing between two people, by their first byte (see above). */
 const INVITE_VERSION = 2;
-const REPLY_VERSION = 3;
+/**
+ * The reply as builds before 2026-11-27 wrote it: key, nonce and a name, bound to no invite. Read
+ * only to be refused as an older app's code (the founder's call of 2026-11-27, ADR-18 §4.6).
+ */
+const OLD_REPLY_VERSION = 3;
+/**
+ * The reply since 2026-11-27: the joiner's key and nonce and **the commitment of the invite it
+ * answers**, and no name (calls P2 and R2). Bound so that a reply to an invite the inviter no
+ * longer holds is refused at once, and said to be stale (the founder's call of 2026-11-27).
+ */
+const REPLY_VERSION = 8;
 const REVEAL_VERSION = 4;
+/** The invite with a session (ADR-18 §4.6, PLAN M59-2): §4.5's invite and where to dial it. */
+const SESSION_INVITE_VERSION = 5;
 const CHECKSUM_BYTES = 4;
 /** A pairing nonce. Sixteen bytes, so a commitment to one cannot be opened two ways. */
 export const PAIRING_NONCE_BYTES = 16;
@@ -73,6 +95,13 @@ export const PAIRING_NONCE_BYTES = 16;
 const COMMITMENT_BYTES = 16;
 /** The longest name a pairing message may carry, in UTF-8 bytes after trimming. */
 export const MAX_PAIRING_NAME_BYTES = 48;
+/** The one-time secret an invite with a session carries, spent on first use (ADR-18 §4.6). */
+export const PAIRING_SECRET_BYTES = 16;
+/** How many network addresses, and how many relays, an invite with a session may name. */
+export const MAX_SESSION_ADDRESSES = 4;
+export const MAX_SESSION_RELAYS = 3;
+/** The longest address (`ip:port`) or relay URL it may carry, in bytes. */
+const MAX_SESSION_LOCATOR_BYTES = 128;
 
 const CONFIRMATION_CONTEXT = utf8('tapp-peer/pair-confirm/v1');
 const COMMITMENT_CONTEXT = utf8('tapp-peer/pair-commit/v2');
@@ -258,15 +287,20 @@ export function encodePairingInvite(invite: PairingInvite): string {
 export function decodePairingInvite(input: string): PairingInvite | null {
   const message = decodePairingMessage(input);
   if (message === null || message.kind === 'reveal') return null;
+  // A reply is never an invite: a caregiver's reply pasted at a clinic desk must not start a
+  // pairing with the caregiver's key (fourth review of PR #643).
+  if (message.kind === 'reply' || message.kind === 'old_reply') return null;
   return { peer: message.peer, name: message.name };
 }
 
 /**
  * One of the messages two people exchange, or the single code a phone shows the clinic's desk.
  *
- * - `identity` is the first format: a key and a name. The clinic route still shows it, and the
- *   desk reads any of the first three kinds for the key and the name (`decodePairingInvite`).
- * - `invite`, `reply` and `reveal` are the three steps of a pairing between two people, above.
+ * - `identity` is the first format: a key and a name. A desk from before M59-4 shows the clinic
+ *   route's key-only code in it; `decodePairingInvite` reads it and an invite for the key and the
+ *   name, and never a reply (fourth review of PR #643).
+ * - `invite`, `reply` and `reveal` are the three steps of a pairing between two people, above; the
+ *   reply is bound to its invite's commitment, and `old_reply` is an older app's, read to refuse.
  *
  * The nonce and the commitment are lowercase hex, like the key.
  */
@@ -278,14 +312,49 @@ export type PairingMessage =
       readonly name: string;
       readonly commitment: string;
     }
-  | { readonly kind: 'reply'; readonly peer: string; readonly name: string; readonly nonce: string }
-  | { readonly kind: 'reveal'; readonly nonce: string };
+  | {
+      readonly kind: 'reply';
+      readonly peer: string;
+      readonly nonce: string;
+      /** The commitment of the invite this reply answers (kind 7). */
+      readonly commitment: string;
+    }
+  | { readonly kind: 'reveal'; readonly nonce: string }
+  /** An older app's reply (kind 3), bound to no invite: decoded only to be refused. */
+  | { readonly kind: 'old_reply'; readonly peer: string }
+  | SessionInvite;
+
+/**
+ * The invite with a session (ADR-18 §4.6; PLAN M59-2): what §4.5's invite carries (the inviter's
+ * key, its name, the commitment), and beside it where the joiner dials: the inviter's endpoint id,
+ * the one-time secret, and the addresses and relays it can be reached at.
+ *
+ * **Addresses only in a QR shown in the room** (call R4, 2026-11-27): a pasted invite can be
+ * forwarded, and a phone's addresses say where she is, so a pasted one names relays only. The
+ * format carries either; `@tapp/core-sharing` builds each carrier's. A relay here is a hint: the
+ * joiner dials only the relays its own build allows (AGENTS.md rule 2), never one an invite names.
+ */
+export interface SessionInvite {
+  readonly kind: 'session_invite';
+  readonly peer: string;
+  readonly name: string;
+  readonly commitment: string;
+  /** The inviter's iroh endpoint id, lowercase hex; iroh authenticates it when the joiner dials. */
+  readonly endpoint: string;
+  /** The one-time secret, lowercase hex; the inviter admits one session with it. */
+  readonly secret: string;
+  /** `ip:port` on the inviter's network, in a QR only. */
+  readonly addresses: readonly string[];
+  /** Relay URLs, in ADR-38 §5's order. */
+  readonly relays: readonly string[];
+}
 
 const VERSION_OF = {
   identity: PAIRING_VERSION,
   invite: INVITE_VERSION,
   reply: REPLY_VERSION,
   reveal: REVEAL_VERSION,
+  session_invite: SESSION_INVITE_VERSION,
 } as const;
 
 /**
@@ -293,21 +362,31 @@ const VERSION_OF = {
  * `TypeError` for a key, nonce or commitment that is not lowercase hex of its length, and
  * `RangeError` for a name longer than `MAX_PAIRING_NAME_BYTES`.
  */
-export function encodePairingMessage(message: PairingMessage): string {
+export function encodePairingMessage(
+  message: Exclude<PairingMessage, { kind: 'old_reply' }>,
+): string {
   const parts: Uint8Array[] = [Uint8Array.of(VERSION_OF[message.kind])];
   if (message.kind === 'reveal') {
     parts.push(fixedHex(message.nonce, PAIRING_NONCE_BYTES, 'a pairing nonce'));
+  } else if (message.kind === 'reply') {
+    // No name, on any carrier (calls P2 and R2): a name the joiner chose proved nothing, and a
+    // forced fallback would otherwise put one an attacker chose beside the code.
+    parts.push(fixedHex(message.peer, 32, 'an identity key'));
+    parts.push(fixedHex(message.nonce, PAIRING_NONCE_BYTES, 'a pairing nonce'));
+    parts.push(fixedHex(message.commitment, COMMITMENT_BYTES, 'a commitment'));
+  } else if (message.kind === 'session_invite') {
+    parts.push(fixedHex(message.peer, 32, 'an identity key'));
+    parts.push(fixedHex(message.commitment, COMMITMENT_BYTES, 'a commitment'));
+    parts.push(fixedHex(message.endpoint, 32, 'an endpoint id'));
+    parts.push(fixedHex(message.secret, PAIRING_SECRET_BYTES, 'a pairing secret'));
+    parts.push(...nameField(message.name));
+    parts.push(...locators(message.addresses, MAX_SESSION_ADDRESSES, 'addresses'));
+    parts.push(...locators(message.relays, MAX_SESSION_RELAYS, 'relays'));
   } else {
     parts.push(fixedHex(message.peer, 32, 'an identity key'));
     if (message.kind === 'invite')
       parts.push(fixedHex(message.commitment, COMMITMENT_BYTES, 'a commitment'));
-    if (message.kind === 'reply')
-      parts.push(fixedHex(message.nonce, PAIRING_NONCE_BYTES, 'a pairing nonce'));
-    const name = utf8(message.name.trim());
-    if (name.length > MAX_PAIRING_NAME_BYTES) {
-      throw new RangeError(`a pairing name is at most ${MAX_PAIRING_NAME_BYTES} bytes`);
-    }
-    parts.push(Uint8Array.of(name.length), name);
+    parts.push(...nameField(message.name));
   }
   const body = concat(parts);
   return PAIRING_URI_PREFIX + base64Url(concat([body, sha256(body).subarray(0, CHECKSUM_BYTES)]));
@@ -352,14 +431,26 @@ export function decodePairingMessage(input: string): PairingMessage | null {
     if (body.length !== 1 + PAIRING_NONCE_BYTES) return null;
     return { kind: 'reveal', nonce: bytesToHex(body.subarray(1)) };
   }
+  if (version === REPLY_VERSION) {
+    if (body.length !== 1 + 32 + PAIRING_NONCE_BYTES + COMMITMENT_BYTES) return null;
+    return {
+      kind: 'reply',
+      peer: bytesToHex(body.subarray(1, 33)),
+      nonce: bytesToHex(body.subarray(33, 33 + PAIRING_NONCE_BYTES)),
+      commitment: bytesToHex(body.subarray(33 + PAIRING_NONCE_BYTES)),
+    };
+  }
+  if (version === OLD_REPLY_VERSION) {
+    // An older app's reply, well formed: named as one, so the screen can say to update it.
+    const head = 1 + 32 + PAIRING_NONCE_BYTES;
+    if (body.length < head + 1) return null;
+    const nameLength = body[head]!;
+    if (body.length !== head + 1 + nameLength || nameLength > MAX_PAIRING_NAME_BYTES) return null;
+    return { kind: 'old_reply', peer: bytesToHex(body.subarray(1, 33)) };
+  }
+  if (version === SESSION_INVITE_VERSION) return decodeSessionInvite(body);
   const extra =
-    version === PAIRING_VERSION
-      ? 0
-      : version === INVITE_VERSION
-        ? COMMITMENT_BYTES
-        : version === REPLY_VERSION
-          ? PAIRING_NONCE_BYTES
-          : -1;
+    version === PAIRING_VERSION ? 0 : version === INVITE_VERSION ? COMMITMENT_BYTES : -1;
   if (extra < 0) return null;
   const head = 1 + 32 + extra;
   if (body.length < head + 1) return null;
@@ -371,13 +462,81 @@ export function decodePairingMessage(input: string): PairingMessage | null {
   const name = new TextDecoder().decode(nameBytes);
 
   if (version === INVITE_VERSION) return { kind: 'invite', peer, name, commitment: field };
-  if (version === REPLY_VERSION) return { kind: 'reply', peer, name, nonce: field };
   return { kind: 'identity', peer, name };
+}
+
+/** Kind 5's body after its version byte, or null for anything malformed or too long. */
+function decodeSessionInvite(body: Uint8Array): SessionInvite | null {
+  let at = 1;
+  const fixed = (length: number): string | null => {
+    if (at + length > body.length) return null;
+    const out = bytesToHex(body.subarray(at, at + length));
+    at += length;
+    return out;
+  };
+  const counted = (max: number, maxBytes: number): string[] | null => {
+    if (at >= body.length) return null;
+    const count = body[at++]!;
+    if (count > max) return null;
+    const out: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      if (at >= body.length) return null;
+      const length = body[at++]!;
+      if (length === 0 || length > maxBytes || at + length > body.length) return null;
+      out.push(new TextDecoder().decode(body.subarray(at, at + length)));
+      at += length;
+    }
+    return out;
+  };
+  const peer = fixed(32);
+  const commitment = fixed(COMMITMENT_BYTES);
+  const endpoint = fixed(32);
+  const secret = fixed(PAIRING_SECRET_BYTES);
+  if (peer === null || commitment === null || endpoint === null || secret === null) return null;
+  if (at >= body.length) return null;
+  const nameLength = body[at++]!;
+  if (nameLength > MAX_PAIRING_NAME_BYTES || at + nameLength > body.length) return null;
+  const name = new TextDecoder().decode(body.subarray(at, at + nameLength));
+  at += nameLength;
+  const addresses = counted(MAX_SESSION_ADDRESSES, MAX_SESSION_LOCATOR_BYTES);
+  const relays = counted(MAX_SESSION_RELAYS, MAX_SESSION_LOCATOR_BYTES);
+  if (addresses === null || relays === null || at !== body.length) return null;
+  return { kind: 'session_invite', peer, name, commitment, endpoint, secret, addresses, relays };
+}
+
+/** A name as one length byte and its UTF-8, trimmed; throws `RangeError` past the limit. */
+function nameField(text: string): Uint8Array[] {
+  const name = utf8(text.trim());
+  if (name.length > MAX_PAIRING_NAME_BYTES) {
+    throw new RangeError(`a pairing name is at most ${MAX_PAIRING_NAME_BYTES} bytes`);
+  }
+  return [Uint8Array.of(name.length), name];
+}
+
+/** A count byte, then each address or relay as a length byte and its UTF-8. */
+function locators(list: readonly string[], max: number, what: string): Uint8Array[] {
+  if (list.length > max) throw new RangeError(`an invite names at most ${max} ${what}`);
+  const out: Uint8Array[] = [Uint8Array.of(list.length)];
+  for (const item of list) {
+    const bytes = utf8(item);
+    if (bytes.length === 0 || bytes.length > MAX_SESSION_LOCATOR_BYTES) {
+      throw new RangeError(
+        `each of an invite's ${what} is 1 to ${MAX_SESSION_LOCATOR_BYTES} bytes`,
+      );
+    }
+    out.push(Uint8Array.of(bytes.length), bytes);
+  }
+  return out;
+}
+
+/** A fresh one-time secret for an invite with a session, from the app's CSPRNG, as hex. */
+export function createPairingSecret(): string {
+  return bytesToHex(environment().random(PAIRING_SECRET_BYTES));
 }
 
 /** A fresh pairing nonce, from the app's CSPRNG (`deps.ts`), as hex. One per pairing, never reused. */
 export function createPairingNonce(): string {
-  return bytesToHex(randomBytes(PAIRING_NONCE_BYTES));
+  return bytesToHex(environment().random(PAIRING_NONCE_BYTES));
 }
 
 /** What the invite carries: a commitment to the inviter's nonce, bound to the inviter's key. */
@@ -475,7 +634,8 @@ export function confirmationCode(a: Uint8Array | string, b: Uint8Array | string)
   return codeFrom(sha256(material));
 }
 
-function codeFrom(digest: Uint8Array): ConfirmationCode {
+/** Four pictures and six digits from a digest: the shared step of every confirmation code. */
+export function codeFrom(digest: Uint8Array): ConfirmationCode {
   // 64 divides 256, so a byte modulo the list length is unbiased — no rejection sampling and
   // no arithmetic anybody has to check.
   const emoji = Array.from({ length: CONFIRMATION_EMOJI_COUNT }, (_unused, index) => {

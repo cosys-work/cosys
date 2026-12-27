@@ -1,6 +1,8 @@
 import { resolveErasures } from './erasure.ts';
 import { resolveGrantState } from './grants.ts';
 import type { SyncEntry } from './messages.ts';
+import { FRAME_LIFE_DAYS } from './frame-life.ts';
+import { environment } from './environment.ts';
 
 /**
  * Who may deposit into this account's mailboxes: the `deposits` list its directory record
@@ -22,7 +24,9 @@ import type { SyncEntry } from './messages.ts';
  *   an erasure request (ADR-17 §3): stays until that peer's receipt has arrived, because the
  *   receipt comes back through this mailbox and removing the depositor first would refuse the
  *   one answer the patient asked for. Off at the first sync after it lands.
- * - **No answer within {@link DEPOSIT_ANSWER_WINDOW_DAYS} days**: off anyway. The request stays
+ * - **No answer within {@link DEPOSIT_ANSWER_WINDOW_DAYS} days**: off anyway. The window is the
+ *   mailbox's frame life, 30.4375 days, and is derived from it (founder, 2026-10-24; ADR-15 §3):
+ *   it was a hand-written 30 that said it matched a TTL which had since moved. The request stays
  *   `overdue` on the relationship screen, which is ADR-17 §6's visible miss; this only stops the
  *   door staying open for an answer that can no longer come.
  *
@@ -41,7 +45,7 @@ import type { SyncEntry } from './messages.ts';
  * last day of the window and collected the day after is still the patient's evidence. What
  * removal stops is the next token.
  */
-export const DEPOSIT_ANSWER_WINDOW_DAYS = 30;
+export const DEPOSIT_ANSWER_WINDOW_DAYS = FRAME_LIFE_DAYS;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -57,13 +61,13 @@ export function depositAllowlist(
   options: {
     /** `canAuthor(account)`: whether these rows are this account's own acts. */
     readonly authorsOwn: boolean;
-    /** The clock, in epoch milliseconds. Defaults to `Date.now()`. */
+    /** The clock, in epoch milliseconds. Defaults to the environment's clock (`environment.ts`). */
     readonly now?: number;
   },
 ): readonly string[] {
   if (!options.authorsOwn) return [...paired];
   const all = [...rows];
-  const now = options.now ?? Date.now();
+  const now = options.now ?? environment().now();
   const erasures = resolveErasures(all, { now });
 
   return paired.filter((peer) => {

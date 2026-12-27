@@ -15,19 +15,28 @@ import {
   sign,
   signingPublicKey,
   verifySignature,
+  x25519FromEd25519Public,
+  x25519FromEd25519Secret,
   x25519KeyPair,
   x25519PublicKey,
   x25519SharedSecret,
 } from '@cosys/crypto';
 
+// Widened 2026-10-24 (founder; ADR-22 §5 as amended): BIP-340 Schnorr over secp256k1, for the
+// Nostr events a patient's phone signs. `nostr.ts` is the only reader.
+export { isSchnorrSecretKey, schnorrPublicKey, schnorrSign, schnorrVerify } from '@cosys/crypto';
+export { asKey } from '@cosys/crypto';
+export type { Key, KeyFor, KeyRole } from '@cosys/crypto';
 export {
   bytesToHex,
   chunkNonce,
+  createSha256Stream,
   DecryptionError,
   hexToBytes,
   installGlobalRandom,
   openStream,
   seal,
+  tryOpen,
   randomBytes,
   sealStream,
   STREAM_CHUNK_BYTES,
@@ -69,6 +78,10 @@ export const x25519 = {
   getPublicKey: x25519PublicKey,
   getSharedSecret: x25519SharedSecret,
   keygen: x25519KeyPair,
+  // An identity key as an X25519 key, to seal to it with nothing else exchanged (ADR-24 §2,
+  // 2026-11-11: the family key's hand-over).
+  fromEd25519Public: x25519FromEd25519Public,
+  fromEd25519Secret: x25519FromEd25519Secret,
 } as const;
 
 export { hkdfSha256, hmacSha256, sha256Bytes as sha256 } from '@cosys/crypto';
@@ -94,19 +107,29 @@ export {
   isAuthoredByAnother,
   isControlKind,
   isKind,
+  relayOf,
   travelsUnderGrant,
 } from '@cosys/record/kinds';
 /** Nothing in this package registers a kind or a view; its tests do, as a modality would. */
 export { registerKinds } from '@cosys/record/kinds';
+// Payload versions and their migration pairs (ADR-02 §4 as amended; PLAN M30-5).
+export { downgradeTo, readVersions, registerMigration, versionOf } from '@cosys/record/versions';
+export { payloadIsSigned } from '@cosys/record/signed';
 export { registerViews } from '@cosys/record/views';
 export {
   LOCAL_ONLY_FIELDS,
+  ROW_ID_GLOBS,
+  rowIdSchema,
   syncEntrySchema,
   toWireRow,
   type LocalCorrectionFacts,
   type SyncEntry,
 } from '@cosys/record/row';
+// The preview rendition's limits (ADR-15 §5 as amended 2026-10-30): the wire refuses a bigger one.
+export { RENDITION_MAX_BYTES } from '@cosys/record/rendition';
 export {
+  attachmentsTravel,
+  companionsOf,
   FULL_VIEW,
   isView,
   projectsItself,
@@ -123,18 +146,57 @@ export {
  * `@cosys/record`'s, because no modality owns a signed claim; this package keeps the acts of
  * signing and checking one, as it does for a clinic's rows.
  */
-export { assertPayloadSchema, assertionSchema, assertRowMessage } from '@cosys/record/schema/assert';
-// The shapes of a bridge's rows (ADR-22 §3; PLAN M19-2). The shapes only: importing them registers
-// no kind, so a process that loads the peer package does not start holding bridged rows.
 export {
+  assertPayloadSchema,
+  assertionSchema,
+  assertRowMessage,
+} from '@cosys/record/schema/assert';
+// Who may sign each claim, which `verifyAssertion` checks (ADR-23 §5 as amended; PLAN M50-5).
+export { CLAIM_SIGNERS, type ClaimSigner } from '@cosys/record/claims';
+// The shapes of a bridge's rows (ADR-22 §3; PLAN M19-2). The shapes only: importing them registers
+// no kind, so a process that loads the peer package does not start holding bridged rows. The specs
+// are here so a test can register them as a holding process does (`bridge-kinds.ts`).
+export {
+  BRIDGE_KIND_SPECS,
   BRIDGE_KINDS,
+  BRIDGE_MODALITY,
   bridgeBodySchemas,
   bridgePayloadSchemas,
   bridgeRowMessage,
   isBridgeKind,
+  importStandsFor,
   originOfRow,
   registerImportShapes,
 } from '@cosys/record/bridge';
+// The `pay:` class (ADR-28 §11; PLAN M31-4): the shapes and the bytes each signature covers. The
+// shapes only, as for the bridge's: importing them registers nothing (`pay-kinds.ts` does).
+export {
+  PAY_KIND_SPECS,
+  PAY_KINDS,
+  PAY_MODALITY,
+  cosignMessage,
+  isCoSigned,
+  isPayKind,
+  openMessage,
+  payRequestDraftSchema,
+  payOpenSchema,
+  payQuoteSchema,
+  payRequestSchema,
+  payStatusSchema,
+  requestMessage,
+  statusMessage,
+} from '@cosys/record/pay';
+export type {
+  PayCosigner,
+  PayKind,
+  PayOpen,
+  PayQuote,
+  Purpose,
+  PayRequest,
+  PayRequestDraft,
+  PayStatus,
+  PayStatusBody,
+} from '@cosys/record/pay';
 export { isProtocol, PROTOCOLS, type Protocol } from '@cosys/record/protocols';
 export type {
   BridgeActor,
@@ -144,6 +206,8 @@ export type {
   BridgePayload,
 } from '@cosys/record/bridge';
 export type { Assertion, AssertionInput, AssertPayload } from '@cosys/record/schema/assert';
+// Her adoption of a release (ADR-21 §7; PLAN M62-3): the substrate's shape, the package's act.
+export { adoptPayloadSchema, type AdoptPayload } from '@cosys/record/schema/adopt';
 
 /**
  * The shapes of the acts about sharing (ADR-16, ADR-17), and the change of 2026-09-21: they are
@@ -156,6 +220,7 @@ export {
   BEYOND_REACH,
   ERASURE_HOLDERS,
   ERASURE_OUTCOMES,
+  erasureHeldPayloadSchema,
   erasureReceiptPayloadSchema,
   erasureRequestPayloadSchema,
   grantPayloadSchema,
@@ -164,7 +229,9 @@ export {
   revocationScopeSchema,
 } from '@cosys/record/schema/sharing';
 export type {
+  DerivedAnswer,
   ErasureHolder,
+  ErasureHeldPayload,
   ErasureOutcome,
   ErasureReceiptPayload,
   ErasureRequestPayload,

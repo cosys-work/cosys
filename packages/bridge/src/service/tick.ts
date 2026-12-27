@@ -11,7 +11,7 @@ import { answerErasures, type ErasureReport } from '../erasure.ts';
 import type { Inbox } from '../inbox.ts';
 import { runOnce, type RunReport } from '../loop.ts';
 import { createOutbox } from '../outbox.ts';
-import { collectInbound, offerPairing, type PairingReport } from '../pairing.ts';
+import { collectInbound, offerPairing, type Collected, type PairingReport } from '../pairing.ts';
 import type { BridgeState } from '../state.ts';
 import { bridgeKeyOf, type BridgeNetwork } from './network.ts';
 
@@ -21,7 +21,8 @@ import { bridgeKeyOf, type BridgeNetwork } from './network.ts';
  *
  * 1. **Collect** the intake group and every paired patient's mailbox: pairings are applied as they
  *    are read (`collectInbound`), and whatever else came is kept for step 2.
- * 2. **Answer erasures** among what came, before anything is written for the patient asking.
+ * 2. **Answer erasures** among what came, before anything is written for the patient asking, and
+ *    only then purge the collected frames (PLAN M30-8), so a run that stops first loses none.
  * 3. **Run the loop** over the foreign inbox: write what is paired, wait for what is not.
  * 4. **Publish** the bridge's record: who may deposit to it now, and the codes still open.
  */
@@ -78,8 +79,10 @@ export async function tick<Foreign>(options: TickOptions<Foreign>): Promise<Tick
   const rows: SyncEntry[] = [];
   const pairing = { paired: 0, unpaired: 0, refused: 0 };
   let unreadable = 0;
+  const settles: Collected['settle'][] = [];
   for (const mailbox of network.inbound(await state.patients())) {
     const collected = await collectInbound({ identity, mailbox, state, now: now() });
+    settles.push(collected.settle);
     rows.push(...collected.rows);
     unreadable += collected.unreadable;
     pairing.paired += collected.pairing.paired;
@@ -96,6 +99,7 @@ export async function tick<Foreign>(options: TickOptions<Foreign>): Promise<Tick
     backupWindowDays: options.backupWindowDays,
     now: () => new Date(now()),
   });
+  for (const settle of settles) await settle();
 
   const loop = await runOnce({
     inbox: options.inbox,

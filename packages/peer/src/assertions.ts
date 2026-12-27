@@ -1,5 +1,6 @@
 import {
   assertPayloadSchema,
+  CLAIM_SIGNERS,
   assertRowMessage,
   bytesToHex,
   ed25519,
@@ -10,6 +11,7 @@ import {
 } from './deps.ts';
 import type { SignedClinicEntry } from './clinic.ts';
 import type { SyncEntry } from './messages.ts';
+import { environment } from './environment.ts';
 
 /**
  * Signing an assertion and checking one on arrival (ADR-23 §5; PLAN M20-4).
@@ -75,7 +77,13 @@ export type AssertionRefusal =
   /** A clinic claimed something other than `paired_with` (ADR-23 call 3, 2026-10-21). */
   | 'clinic_claim'
   /** A clinic's `paired_with` about someone other than the patient receiving it (register item 21). */
-  | 'other_patient';
+  | 'other_patient'
+  /** A claim about its own signer, which counts for nothing but `same_as` (PLAN M50-5). */
+  | 'self_signed'
+  /** A claim only a directory or an operator key may sign, signed by another key (PLAN M50-5). */
+  | 'signer'
+  /** A `named_as` about anyone but its signer: a member names only themselves (PLAN S4b). */
+  | 'named_other';
 
 /** What `verifyAssertion` checks an arriving row against: who is receiving it, and when. */
 export interface AssertionContext {
@@ -83,8 +91,15 @@ export interface AssertionContext {
   readonly receiver: string;
   /** The clinics this account paired with: an assertion signed by one of them is held to call 3. */
   readonly clinics: readonly string[];
-  /** The clock, in epoch milliseconds, the claim's window is checked against. Defaults to `Date.now()`. */
+  /** The clock, in epoch milliseconds, the claim's window is checked against. Defaults to the environment's clock (`environment.ts`). */
   readonly now?: number;
+  /**
+   * The directory keys this receiver believes: a claim the signer table gives the directory
+   * (`licensed_clinic`, `bridge_of`, `vetted_by`) counts only from one of them. Absent, none.
+   */
+  readonly directory?: readonly string[];
+  /** The operator keys directory entries name: an `operated_by` counts only from one. Absent, none. */
+  readonly operators?: readonly string[];
 }
 
 /**
@@ -117,7 +132,7 @@ export function verifyAssertion(
   if (!ed25519.verify(hexToBytes(payload.signature), message, hexToBytes(payload.signer))) {
     return { refused: 'signature' };
   }
-  const now = context.now ?? Date.now();
+  const now = context.now ?? environment().now();
   const { assertion } = payload;
   if (Date.parse(assertion.validFrom) > now + 86_400_000) return { refused: 'not_yet' };
   if (assertion.validUntil !== undefined && Date.parse(assertion.validUntil) < now)
@@ -128,6 +143,29 @@ export function verifyAssertion(
     if (!subjects.every((ref) => ref.kind === 'key' && ref.to === context.receiver))
       return { refused: 'other_patient' };
   }
+  // **The signer table** (`CLAIM_SIGNERS`, ADR-23 §5 as amended; PLAN M50-5): no claim counts about its
+  // own signer but `same_as`, and a claim the directory or an operator signs counts only from one.
+  const rule = CLAIM_SIGNERS[assertion.claim];
+  if (
+    !rule.aboutItself &&
+    assertion.refs.some(
+      (ref) => ref.role === 'subject' && ref.kind === 'key' && ref.to === payload.signer,
+    )
+  )
+    return { refused: 'self_signed' };
+  if (rule.signer === 'directory' && !(context.directory ?? []).includes(payload.signer))
+    return { refused: 'signer' };
+  if (rule.signer === 'operator' && !(context.operators ?? []).includes(payload.signer))
+    return { refused: 'signer' };
+  // A family member's own name is theirs alone (ADR-24 §2 call 7; PLAN S4b): never one member for
+  // another, and never the cohort's key for a member.
+  if (
+    assertion.claim === 'named_as' &&
+    !assertion.refs.some(
+      (ref) => ref.role === 'subject' && ref.kind === 'key' && ref.to === payload.signer,
+    )
+  )
+    return { refused: 'named_other' };
   return { payload };
 }
 
@@ -150,4 +188,49 @@ export function licensedClinicAssertion(signed: SignedClinicEntry): {
       validUntil: signed.entry.expiresAt,
     },
   };
+}
+
+/**
+ * An operator's vetting of a key it invited to the public posts app (ADR-25 §3, Accepted
+ * 2026-10-30): `vetted_by`, about the new unit's key, signed by the operator's directory signer
+ * with `signAssertion`. It says the operator knows who holds the key, after its published vetting
+ * standard, and nothing about who that is. `redistribution` grants a paired clinic leave to carry
+ * the profile's public posts to its patients (ADR-20 §16); absent, it does not.
+ */
+export function vettedAssertion(input: {
+  /** The vetted unit's key, lowercase hex. */
+  readonly subject: string;
+  readonly validFrom: string;
+  readonly validUntil?: string;
+  readonly redistribution?: boolean;
+}): AssertionInput {
+  return {
+    claim: 'vetted_by',
+    refs: [{ role: 'subject', to: input.subject, kind: 'key' }],
+    validFrom: input.validFrom,
+    ...(input.validUntil === undefined ? {} : { validUntil: input.validUntil }),
+    ...(input.redistribution === true ? { licences: ['redistribution'] } : {}),
+  };
+}
+
+/**
+ * Whether a verified assertion vets `subject` with the redistribution licence, signed by one of
+ * `operators` (the directory keys this reader believes). What a clinician's composer asks before
+ * it carries an outside post (ADR-20 §16); a post whose author it does not answer yes for may be
+ * referenced and not carried.
+ */
+export function grantsRedistribution(
+  payload: AssertPayload,
+  subject: string,
+  operators: readonly string[],
+): boolean {
+  const { assertion, signer } = payload;
+  return (
+    assertion.claim === 'vetted_by' &&
+    operators.includes(signer) &&
+    assertion.refs.some(
+      (ref) => ref.role === 'subject' && ref.kind === 'key' && ref.to === subject,
+    ) &&
+    (assertion.licences ?? []).includes('redistribution')
+  );
 }

@@ -1,4 +1,4 @@
-import { bytesToHex, sha256 } from './deps.ts';
+import { bytesToHex, concatBytes, rowIdSchema, sha256 } from './deps.ts';
 import type { AttachmentBody, Cursor, SyncEntry } from './messages.ts';
 
 /**
@@ -59,8 +59,14 @@ export interface PeerStore {
    * and a sender re-sends what it cannot see listed. The app's store used to rewrite the file
    * under the existing name, fail the insert on the duplicate id, and then delete that file in its
    * cleanup, which destroyed the copy it already held.
+   *
+   * **The bytes arrive as a stream** (2026-10-30, ADR-03 rule 7, PLAN M26-3): the session hands
+   * chunks over as they come off the wire and waits for each to be taken. A store hashes as it
+   * writes and keeps nothing when the digest does not match or the stream fails part way; it may
+   * answer without reading the stream at all (an id it already holds). `chunksOf` turns bytes
+   * already in memory into one.
    */
-  putAttachment(meta: AttachmentBody, bytes: Uint8Array): Promise<boolean>;
+  putAttachment(meta: AttachmentBody, chunks: AsyncIterable<Uint8Array>): Promise<boolean>;
 
   /**
    * Destroys rows this device did not author, at their author's request (ADR-16 §1).
@@ -110,6 +116,8 @@ export function createMemoryStore(rows: readonly SyncEntry[] = []): PeerStore & 
     async cursors() {
       const highest = new Map<string, string>();
       for (const row of store.values()) {
+        // Only a real id moves a cursor: anything else sorts past every real one as text.
+        if (!rowIdSchema.safeParse(row.id).success) continue;
         const current = highest.get(row.deviceId);
         if (current === undefined || row.id > current) highest.set(row.deviceId, row.id);
       }
@@ -165,7 +173,11 @@ export function createMemoryStore(rows: readonly SyncEntry[] = []): PeerStore & 
       }
       return { rows: doomed.length, attachments };
     },
-    async putAttachment(item, bytes) {
+    async putAttachment(item, chunks) {
+      // Held whole, because this store is a Map; the contract it is tested against is a stream.
+      const parts: Uint8Array[] = [];
+      for await (const chunk of chunks) parts.push(chunk.slice());
+      const bytes = concatBytes(parts);
       // The name is the digest, so a truncated or tampered file cannot be committed under it.
       if (bytes.length !== item.byteSize) return false;
       if (bytesToHex(sha256(bytes)) !== item.sha256) return false;
@@ -175,4 +187,9 @@ export function createMemoryStore(rows: readonly SyncEntry[] = []): PeerStore & 
       return true;
     },
   };
+}
+
+/** Bytes already in memory as the stream `PeerStore.putAttachment` takes, in 32 KiB chunks. */
+export async function* chunksOf(bytes: Uint8Array, size = 32 * 1024): AsyncIterable<Uint8Array> {
+  for (let offset = 0; offset < bytes.length; offset += size) yield bytes.subarray(offset, offset + size);
 }

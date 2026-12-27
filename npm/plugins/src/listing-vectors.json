@@ -1,0 +1,89 @@
+{
+  "note": "A fixed seed, never a real key. Built by hand from server/listing.mjs; both sides test against it. `signed` is a listing from before 2026-11-27, with no age rating: it verifies, and is not turned on. `rated` carries its band and a contact (ADR-21 calls 8 and 9).",
+  "seed": "0707070707070707070707070707070707070707070707070707070707070707",
+  "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "signed": {
+    "listing": {
+      "version": 1,
+      "manifest": {
+        "id": "example-threads",
+        "version": "1.2.0",
+        "abi": 1,
+        "provider": "abababababababababababababababababababababababababababababababab",
+        "module": {
+          "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "bytes": 1024
+        },
+        "grants": ["read", "describe"],
+        "reads": ["posts"],
+        "views": ["conversations"],
+        "formats": []
+      },
+      "provider": {
+        "name": "Example Provider (TEST)",
+        "approval": "TEST-0000 (not an approval)"
+      },
+      "name": {
+        "en": "Example threads",
+        "ne": "उदाहरण थ्रेड"
+      },
+      "summary": {
+        "en": "Shows your posts as threads.",
+        "ne": "तपाईंका पोस्टहरू थ्रेडमा देखाउँछ।"
+      },
+      "issuedAt": "2026-10-25T00:00:00.000Z",
+      "expiresAt": "2027-10-25T00:00:00.000Z"
+    },
+    "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+    "signature": "d2f2d35f7ea51560d81246c943fd1f6ca54429cd13ad725b6cc2f38c0870e0650c8cf2308d7d4eac1110f7e0e71ba6c6b6c3ddd0397a1459462cd59729973305"
+  },
+  "bytesSha256": "c83afa0009094d3b5f75b741c4a91978cb76ef14453bc445eae12d0967a76106",
+  "revoked": {
+    "statement": {
+      "version": 1,
+      "claim": "revoked",
+      "plugin": "example-threads",
+      "revokedAt": "2026-11-01T00:00:00.000Z"
+    },
+    "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+    "signature": "e177d3cc834777317d96c1bc67aa5c7d9b336f65fd92538565464e6cae419a99b68f6f295049cfdb2ed8d22da8572f4b8dbbfa821185fa09cd5a731cf0459800"
+  },
+  "link": "tapp://plugin/1/eyJsaXN0aW5nIjp7InZlcnNpb24iOjEsIm1hbmlmZXN0Ijp7ImlkIjoiZXhhbXBsZS10aHJlYWRzIiwidmVyc2lvbiI6IjEuMi4wIiwiYWJpIjoxLCJwcm92aWRlciI6ImFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJtb2R1bGUiOnsic2hhMjU2IjoiY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZGNkY2RjZCIsImJ5dGVzIjoxMDI0fSwiZ3JhbnRzIjpbInJlYWQiLCJkZXNjcmliZSJdLCJyZWFkcyI6WyJwb3N0cyJdLCJ2aWV3cyI6WyJjb252ZXJzYXRpb25zIl0sImZvcm1hdHMiOltdfSwicHJvdmlkZXIiOnsibmFtZSI6IkV4YW1wbGUgUHJvdmlkZXIgKFRFU1QpIiwiYXBwcm92YWwiOiJURVNULTAwMDAgKG5vdCBhbiBhcHByb3ZhbCkifSwibmFtZSI6eyJlbiI6IkV4YW1wbGUgdGhyZWFkcyIsIm5lIjoi4KSJ4KSm4KS-4KS54KSw4KSjIOCkpeCljeCksOClh-CkoSJ9LCJzdW1tYXJ5Ijp7ImVuIjoiU2hvd3MgeW91ciBwb3N0cyBhcyB0aHJlYWRzLiIsIm5lIjoi4KSk4KSq4KS-4KSI4KSC4KSV4KS-IOCkquCli-CkuOCljeCkn-CkueCksOClgiDgpKXgpY3gpLDgpYfgpKHgpK7gpL4g4KSm4KWH4KSW4KS-4KSJ4KSB4KSb4KWkIn0sImlzc3VlZEF0IjoiMjAyNi0xMC0yNVQwMDowMDowMC4wMDBaIiwiZXhwaXJlc0F0IjoiMjAyNy0xMC0yNVQwMDowMDowMC4wMDBaIn0sInNpZ25lciI6ImVhNGE2YzYzZTI5YzUyMGFiZWY1NTA3YjEzMmVjNWY5OTU0Nzc2YWViZWJlN2I5MjQyMWVlYTY5MTQ0NmQyMmMiLCJzaWduYXR1cmUiOiJkMmYyZDM1ZjdlYTUxNTYwZDgxMjQ2Yzk0M2ZkMWY2Y2E1NDQyOWNkMTNhZDcyNWI2Y2MyZjM4YzA4NzBlMDY1MGM4Y2YyMzA4ZDdkNGVhYzExMTBmN2UwZTcxYmE2YzZiNmMzZGRkMDM5N2ExNDU5NDYyY2Q1OTcyOTk3MzMwNSJ9",
+  "rated": {
+    "listing": {
+      "version": 1,
+      "manifest": {
+        "id": "example-threads",
+        "version": "1.2.0",
+        "abi": 1,
+        "provider": "abababababababababababababababababababababababababababababababab",
+        "module": {
+          "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "bytes": 1024
+        },
+        "grants": ["read", "describe"],
+        "reads": ["posts"],
+        "views": ["conversations"],
+        "formats": []
+      },
+      "provider": {
+        "name": "Example Provider (TEST)",
+        "approval": "TEST-0000 (not an approval)"
+      },
+      "name": {
+        "en": "Example threads",
+        "ne": "उदाहरण थ्रेड"
+      },
+      "summary": {
+        "en": "Shows your posts as threads.",
+        "ne": "तपाईंका पोस्टहरू थ्रेडमा देखाउँछ।"
+      },
+      "issuedAt": "2026-10-25T00:00:00.000Z",
+      "expiresAt": "2027-10-25T00:00:00.000Z",
+      "ageRating": "12+",
+      "contact": "reports@provider.example"
+    },
+    "signer": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+    "signature": "f00c9a380eddd2bef1da9391b4bf70924c9257e1bb261f8c7de2d0251fea1b7a2464c9b50f546aed3b65375a61546b5de9912731bc39f24ab455110199a93402"
+  }
+}
