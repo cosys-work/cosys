@@ -82,7 +82,6 @@ function append(
       id: ulid(nextRowTime({ now: clock, own, others })),
       kind, occurredAt: now, recordedAt: now, deviceId: device.key, source: 'manual',
       supersedesId: replaces ?? null, targetId: takesBack ?? null, payload: '',
-      glucoseMgdl: null, aiModelId: null, aiSuggestion: null, // columns the first app needed
     };
     const signature = toBase64(sign(signedBytes(known.app, row, prev, body), device.seed));
     return { ...row, payload: JSON.stringify({ body, prev, signature }) };
