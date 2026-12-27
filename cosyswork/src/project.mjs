@@ -26,8 +26,7 @@ export function runsTypeScript(root) {
 
 /**
  * The commands that add `names`: from JSR for Deno, from npm for everything else. JSR's npm mirror is
- * not offered: there `@cosys/peer` gets a copy of `@cosys/record` of its own, so the kinds an app
- * registers are unknown to it and its rows never travel.
+ * not offered: npm 12 refuses its packages unless it is told to allow remote ones.
  */
 export function installCommands(manager, names) {
   if (names.length === 0) return [];
