@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { Buffer } from 'node:buffer';
 import { createHash, createPublicKey, createPrivateKey, randomBytes, sign, verify, } from 'node:crypto';
 const base64url = (input) => Buffer.from(input).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 /** Raw 32-byte Ed25519 public keys wrapped as SPKI, which is what node's verifier wants. */

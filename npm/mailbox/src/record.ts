@@ -8,6 +8,7 @@
  * @module
  */
 
+import { Buffer } from 'node:buffer';
 import { verify } from 'node:crypto';
 
 import { ed25519PublicKeyFromHex } from './tokens.ts';

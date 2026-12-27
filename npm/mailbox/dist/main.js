@@ -78,7 +78,7 @@ export function start(config) {
         const sweep = () => {
             service.sweep().then(({ swept }) => console.log(`swept ${swept} uncollected frames`), () => console.error('the sweep could not reach CouchDB'));
         };
-        setInterval(sweep, config.sweepMs).unref();
+        setInterval(sweep, config.sweepMs);
     }
 }
 /** Whether this file was started, and not imported. Node before 24.2 does not say it itself. */

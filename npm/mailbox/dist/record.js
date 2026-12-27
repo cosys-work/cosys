@@ -7,6 +7,7 @@
  *
  * @module
  */
+import { Buffer } from 'node:buffer';
 import { verify } from 'node:crypto';
 import { ed25519PublicKeyFromHex } from "./tokens.js";
 const OPERATOR_ID = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
