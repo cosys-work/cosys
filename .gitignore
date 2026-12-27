@@ -1,2 +1,6 @@
 target/
 *.node
+node_modules/
+.stage/
+/addons/
+/out/

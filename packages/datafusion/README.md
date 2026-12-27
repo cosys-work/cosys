@@ -6,12 +6,14 @@ Values reach SQL only as table rows, never spliced into its text. Queries only: 
 plan that would define a table, write or change the session is refused, and a plan reads only the
 tables handed in, by name.
 
+npm installs the addon for Linux (glibc, x64 and arm64), macOS (x64 and arm64) and Windows (x64). Elsewhere, build it from `crates/`. The npm package is compiled JavaScript, so plain Node.js runs it.
+
 For a coding agent: [`skills/cosys-datafusion/SKILL.md`](skills/cosys-datafusion/SKILL.md) says how to build the addon and has short examples and the rules to keep.
 
 ```ts
 import { loadDataFusion } from "@cosys/datafusion";
 
-const engine = loadDataFusion(process.env); // null where the addon is not built
+const engine = loadDataFusion(process.env); // null where there is no addon
 const rows = engine
   ? await engine.query(
       { t: { columns: [["a", "int"]], rows: [[1], [2]] } },

@@ -5,7 +5,9 @@ description: Run SQL or Substrait plans over in-memory tables with @cosys/datafu
 
 # @cosys/datafusion
 
-Runs one query at a time over tables you pass in, using DataFusion. The engine is a Rust addon that the package does not ship, so build it first. From a checkout of [cosys-work/cosys](https://github.com/cosys-work/cosys), on Linux, with `protoc` installed:
+Runs one query at a time over tables you pass in, using DataFusion. The engine is a Rust addon. npm installs a build of it on Linux (glibc, x64 and arm64), macOS (x64 and arm64) and Windows (x64), so there is nothing to do there.
+
+Deno from JSR has no build of its own: add `npm:@cosys/datafusion-linux-x64`, or the name for your platform, to a project with a `node_modules` folder. Anywhere else, build it. From a checkout of [cosys-work/cosys](https://github.com/cosys-work/cosys), on Linux, with `protoc` installed:
 
 ```sh
 cargo build --release --manifest-path crates/cosys-datafusion/Cargo.toml
@@ -20,7 +22,7 @@ import process from 'node:process';
 import { loadDataFusion, type Table } from '@cosys/datafusion';
 
 const engine = loadDataFusion(process.env);
-if (!engine) throw new Error('build crates/cosys-datafusion first');
+if (!engine) throw new Error('no addon for this platform');
 
 const visits: Table = {
   columns: [['town', 'text'], ['n', 'int'], ['open', 'bool']],

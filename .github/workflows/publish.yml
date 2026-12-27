@@ -6,9 +6,9 @@ name: Publish
 #   from the job's OIDC token.
 # - npm: first the twelve @cosys packages synced from the source repository under npm/, in the
 #   order npm/publish-order.json gives (each one's @cosys dependencies before it); then
-#   @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion, staged by scripts/stage-npm.mjs
-#   (sources only, no native addon binary; the loaders return null until a built .node is
-#   supplied). All are published with --provenance. Provenance and trusted
+#   @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion with their addons, when
+#   publish_addons is on: addons.yml builds one for each platform, and scripts/stage-npm.mjs stages
+#   them. All are published with --provenance. Provenance and trusted
 #   publishing ride on the job's OIDC token (id-token: write), so no long-lived npm token is
 #   needed once each package has its publisher configured on npmjs.com. Until then, a one-time
 #   NPM_TOKEN secret (environment npm-publish) bootstraps the first publish of each package;
@@ -31,6 +31,10 @@ on:
         description: 'Publish the @cosys packages in npm/, then @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion, to npm (with provenance)'
         type: boolean
         default: true
+      publish_addons:
+        description: 'Build the addons for every platform and publish @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion to npm'
+        type: boolean
+        default: false
       publish_crates:
         description: 'Publish the crates in crates/ to crates.io, cores before doors'
         type: boolean
@@ -57,9 +61,16 @@ jobs:
       - name: Publish the workspace
         run: npx --yes jsr@0.14.3 publish
 
+  addons:
+    name: Addons
+    if: ${{ inputs.publish_npm && inputs.publish_addons }}
+    uses: ./.github/workflows/addons.yml
+
   npm:
     name: '@cosys/* (npm, provenance)'
-    if: ${{ inputs.publish_npm }}
+    needs: addons
+    # Without the addons, only the synced packages and the toolkit are published.
+    if: ${{ !cancelled() && inputs.publish_npm && (needs.addons.result == 'success' || !inputs.publish_addons) }}
     environment: npm-publish
     runs-on: ubuntu-latest
     steps:
@@ -76,8 +87,18 @@ jobs:
       - name: Every README carries the same package list
         run: node scripts/check-readmes.mjs
 
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.publish_addons }}
+        with:
+          pattern: addons-*
+          path: addons
+
       - name: Stage the addon-backed packages
-        run: node scripts/stage-npm.mjs
+        if: ${{ inputs.publish_addons }}
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts typescript@6.0.3 @types/node@24 @quereus/quereus@6.1.1
+          for dir in addons/addons-*/; do mv "$dir" "addons/$(basename "$dir" | sed 's/^addons-//')"; done
+          node scripts/stage-npm.mjs --addons addons
 
       - name: Publish to npm with provenance
         env:
@@ -100,8 +121,9 @@ jobs:
           for folder in $(node -p "require('./npm/publish-order.json').join(' ')"); do
             publish "npm/$folder"
           done
-          for dir in .stage/npm/*/; do
-            publish "${dir%/}"
+          # The platform packages first: the main ones name them.
+          for dir in .stage/platforms/*/ .stage/packages/*/; do
+            if [ -d "$dir" ]; then publish "${dir%/}"; fi
           done
 
       # Last, on its own: its example installs the libraries from npm, so they come first.

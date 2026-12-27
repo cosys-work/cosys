@@ -2,6 +2,8 @@
 
 A read-only Parquet virtual table for Quereus, and the bridge that decodes real files behind it.
 
+npm installs the addon for Linux (glibc, x64 and arm64), macOS (x64 and arm64) and Windows (x64). Elsewhere, build it from `crates/`. The npm package is compiled JavaScript, so plain Node.js runs it.
+
 For a coding agent: [`skills/cosys-parquet/SKILL.md`](skills/cosys-parquet/SKILL.md) says how to build the addon and has short examples and the rules to keep.
 
 `ParquetModule` registers on a Quereus database: create a table with declared columns
@@ -18,7 +20,7 @@ import { Database } from "@quereus/quereus";
 import { AddonParquetBridge, loadParquetAddon, openParquetDatabase } from "@cosys/parquet";
 
 const addon = loadParquetAddon();
-if (!addon) throw new Error("build crates/cosys-parquet first");
+if (!addon) throw new Error("no addon for this platform");
 const db = openParquetDatabase(new AddonParquetBridge(addon));
 await db.exec(`CREATE TABLE cold (a integer, b text) USING parquet(fileUri='cold.parquet')`);
 for await (const row of db.eval("SELECT b FROM cold WHERE a > 1")) console.log(row);
