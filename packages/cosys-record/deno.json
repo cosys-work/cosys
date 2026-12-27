@@ -1,6 +1,6 @@
 {
   "name": "@cosys/record",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "license": "Apache-2.0",
   "exports": {
     "./as-of": "./src/as-of.ts",
@@ -23,6 +23,7 @@
     "./schema/common": "./src/schema/common.ts",
     "./schema/sharing": "./src/schema/sharing.ts",
     "./schema/tombstone": "./src/schema/tombstone.ts",
+    "./shared": "./src/shared.ts",
     "./signed": "./src/signed.ts",
     "./time": "./src/time.ts",
     "./timeline": "./src/timeline.ts",

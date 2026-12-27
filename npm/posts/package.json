@@ -1,6 +1,6 @@
 {
   "name": "@cosys/posts",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "The social modality (ADR-24): posts, reactions and reshares on a cohort, as rows that name their author and audience. It registers its kinds and roles with @cosys/record, routes each row to its audience, and refuses any row that cites a record that is not a post. No screen; a test harness.",
   "ring": [
     "CIC"
@@ -10,8 +10,8 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
-    "@cosys/crypto": "0.4.2",
-    "@cosys/record": "0.4.2",
+    "@cosys/crypto": "0.5.0",
+    "@cosys/record": "0.5.0",
     "zod": "^4.6.6"
   },
   "license": "Apache-2.0",

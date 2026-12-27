@@ -97,6 +97,23 @@ jobs:
             publish "${dir%/}"
           done
 
+      # Last, on its own: its example installs the libraries from npm, so they come first.
+      - name: Publish the cosyswork toolkit
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -e
+          [ -f cosyswork/package.json ] || { echo "no cosyswork here"; exit 0; }
+          cd cosyswork
+          version=$(node -p "require('./package.json').version")
+          if npm view "cosyswork@$version" version >/dev/null 2>&1; then
+            echo "skip cosyswork@$version (already published)"
+            exit 0
+          fi
+          npm test
+          npm run test:example
+          npm publish --provenance --access public
+
   crates:
     name: 'cosys-* (crates.io)'
     if: ${{ inputs.publish_crates }}

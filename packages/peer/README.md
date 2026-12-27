@@ -16,7 +16,7 @@ The package ships TypeScript sources, not compiled JavaScript. You need a TypeSc
 npm install @cosys/peer
 ```
 
-It is also on JSR as [`@cosys/peer`](https://jsr.io/@cosys/peer): `deno add jsr:@cosys/peer`. On Node.js or Bun, install from npm: `npx jsr add` can give each package its own copy of `@cosys/record`, and a kind registered in one is unknown to the other.
+It is also on JSR as [`@cosys/peer`](https://jsr.io/@cosys/peer): `deno add jsr:@cosys/peer`. On Node.js or Bun, install from npm.
 
 Dependencies:
 
@@ -177,6 +177,7 @@ The joiner checks the reveal with `opensCommitment(invite.peer, invite.commitmen
 import { ulid } from '@cosys/crypto/ulid';
 import { registerKinds } from '@cosys/record/kinds';
 import {
+  admitDevices,
   createLoopbackNetwork,
   createMemoryStore,
   FULL_VIEW,
@@ -220,6 +221,7 @@ const [fromA, atB] = await Promise.all([
     view: FULL_VIEW,
     authors: true,
     isInitiator: true,
+    admit: admitDevices([b.deviceId]),
   }),
   runSession(answered, {
     identity: b,
@@ -227,13 +229,15 @@ const [fromA, atB] = await Promise.all([
     view: FULL_VIEW,
     authors: true,
     isInitiator: false,
-    admit: (row) => row.deviceId === a.deviceId, // whose rows this peer may bring
+    admit: admitDevices([a.deviceId]), // whose rows this peer may bring
   }),
 ]);
 // fromA.status === 'complete', atB.received.inserted === 1
 ```
 
-Rows are not signed one by one, so pass `admit` in an app: without it, a session refuses only rows under this device's own id. Take the time in each new row's id from `nextRowTime` (`@cosys/record/timeline`). A row whose id is earlier than one the peer already holds from this device is never sent, and the session still says `complete`.
+`admit` is required. Rows are not signed one by one, so it alone says whose rows a peer may bring: `admitDevices(ids)` takes rows from those devices, and `admitAny` takes every row, for tests and a person's own devices.
+
+Take the time in each new row's id from `nextRowTime` (`@cosys/record/timeline`). A row whose id is earlier than one the peer already holds from this device is not sent. The peer's `SyncResult.behind` then names the log and how many rows are missing, and passing those device ids as `askWhole` to its next session brings them. Rows the peer refused or erased count as missing too. To know the number, the sender reads each log up to the peer's cursor; `countHeld: false` turns that off.
 
 In an app, replace the loopback with `createIrohTransport` and the memory store with a `PeerStore` over your database.
 
@@ -248,7 +252,7 @@ const peer = bytesToHex(b.publicKey);
 await store.applyRows([createGrant(a, { peer, view: 'full', attachments: false })]);
 
 const state = resolveGrantState(allRows, peer, true); // { status: 'active', grant }
-const view = viewForState(state); // pass as `view` to runSession; null when nothing was granted, so start no session
+const view = viewForState(state); // pass as `view` to runSession; null when nothing was granted, which sends nothing
 
 await store.applyRows([
   createRevocation(a, { mode: 'stop_and_remove', peer, scope: { deviceIds: [a.deviceId] } }),

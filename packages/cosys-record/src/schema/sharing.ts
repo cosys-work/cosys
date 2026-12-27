@@ -28,6 +28,7 @@ import { z } from 'zod';
 
 import { isControlKind, travelsUnderGrant } from '../kinds.ts';
 import { isView, isViewKind } from '../views.ts';
+import { sharedMap } from '../shared.ts';
 
 /** A device's long-term identity key, lowercase hex. Verified at pairing, never taken on trust. */
 export const peerKeyHex: z.ZodString = z.string().regex(/^[0-9a-f]{64}$/);
@@ -244,10 +245,10 @@ export const BEYOND_REACH = 'exports, copies and anything written down' as const
  * bridge's will name what a foreign network keeps (ADR-22, PLAN M19-5). Registered here, as kinds
  * are, so a receipt names only categories some loaded modality defined.
  */
-const keptCategories = new Map<
+const keptCategories = sharedMap<
   string,
   { readonly modality: string; readonly minRetentionYears: number }
->();
+>('kept-categories', () => []);
 
 /**
  * Adds a modality's kept categories, each with its minimum retention in whole years, 1 to 50. A
