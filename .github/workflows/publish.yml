@@ -6,9 +6,8 @@ name: Publish
 #   from the job's OIDC token.
 # - npm: first the twelve @cosys packages synced from the source repository under npm/, in the
 #   order npm/publish-order.json gives (each one's @cosys dependencies before it); then
-#   @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion with their addons, when
-#   publish_addons is on: addons.yml builds one for each platform, and scripts/stage-npm.mjs stages
-#   them. All are published with --provenance. Provenance and trusted
+#   the packages with native addons (scripts/platforms.mjs), from the builds of the Addons run that
+#   addons_run names, which scripts/stage-npm.mjs stages. All are published with --provenance. Provenance and trusted
 #   publishing ride on the job's OIDC token (id-token: write), so no long-lived npm token is
 #   needed once each package has its publisher configured on npmjs.com. Until then, a one-time
 #   NPM_TOKEN secret (environment npm-publish) bootstraps the first publish of each package;
@@ -28,13 +27,13 @@ on:
   workflow_dispatch:
     inputs:
       publish_npm:
-        description: 'Publish the @cosys packages in npm/, then @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion, to npm (with provenance)'
+        description: 'Publish the @cosys packages in npm/, then those of addons_run, to npm (with provenance)'
         type: boolean
         default: true
-      publish_addons:
-        description: 'Build the addons for every platform and publish @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion to npm'
-        type: boolean
-        default: false
+      addons_run:
+        description: 'The number of an Addons run whose packages to publish to npm, with its builds. Empty for none'
+        type: string
+        default: ''
       publish_crates:
         description: 'Publish the crates in crates/ to crates.io, cores before doors'
         type: boolean
@@ -61,16 +60,13 @@ jobs:
       - name: Publish the workspace
         run: npx --yes jsr@0.14.3 publish
 
-  addons:
-    name: Addons
-    if: ${{ inputs.publish_npm && inputs.publish_addons }}
-    uses: ./.github/workflows/addons.yml
-
   npm:
     name: '@cosys/* (npm, provenance)'
-    needs: addons
-    # Without the addons, only the synced packages and the toolkit are published.
-    if: ${{ !cancelled() && inputs.publish_npm && (needs.addons.result == 'success' || !inputs.publish_addons) }}
+    if: ${{ inputs.publish_npm }}
+    permissions:
+      contents: read
+      id-token: write
+      actions: read # to download another run's builds
     environment: npm-publish
     runs-on: ubuntu-latest
     steps:
@@ -87,14 +83,29 @@ jobs:
       - name: Every README carries the same package list
         run: node scripts/check-readmes.mjs
 
+      - name: The addons were built here, from the crates as they are now
+        if: ${{ inputs.addons_run != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.addons_run }}
+        run: |
+          set -e
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN")
+          [ "$(jq -r .head_repository.full_name <<< "$run")" = "$GITHUB_REPOSITORY" ] || { echo "that run is another repository's"; exit 1; }
+          sha=$(jq -r .head_sha <<< "$run")
+          git fetch -q --depth 1 origin "$sha"
+          git diff --exit-code --stat "$sha" HEAD -- 'crates/cosys-*' crates/piroh ':!crates/cosys-plugin-*' $(git ls-tree "$sha" crates/cosys-piroh | grep -q . || echo ':!crates/cosys-piroh')
+
       - uses: actions/download-artifact@v4
-        if: ${{ inputs.publish_addons }}
+        if: ${{ inputs.addons_run != '' }}
         with:
           pattern: addons-*
           path: addons
+          run-id: ${{ inputs.addons_run }}
+          github-token: ${{ github.token }}
 
       - name: Stage the addon-backed packages
-        if: ${{ inputs.publish_addons }}
+        if: ${{ inputs.addons_run != '' }}
         run: |
           npm install --no-save --no-package-lock --ignore-scripts typescript@6.0.3 @types/node@24 @quereus/quereus@6.1.1
           for dir in addons/addons-*/; do mv "$dir" "addons/$(basename "$dir" | sed 's/^addons-//')"; done

@@ -15,6 +15,7 @@
     "./packages/parquet",
     "./packages/patro",
     "./packages/peer",
+    "./packages/piroh",
     "./packages/plugins",
     "./packages/posts",
     "./packages/qr"

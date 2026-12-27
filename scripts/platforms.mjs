@@ -1,5 +1,5 @@
 /**
- * The platforms the Arrow packages' native addons are built for. Each addon goes to npm as one package
+ * The platforms the native addons are built for. Each addon goes to npm as one package
  * a platform, `@cosys/<package>-<os>-<cpu>`, which the package names as an optional dependency: npm
  * installs the one whose `os`, `cpu` and `libc` fit and skips the rest.
  */
@@ -12,4 +12,9 @@ export const PLATFORMS = [
 ];
 
 /** The packages with an addon, and the addon's file name in each. */
-export const ADDONS = { parquet: 'parquet', 'arrow-flight': 'flight', datafusion: 'datafusion' };
+export const ADDONS = {
+  parquet: 'parquet',
+  'arrow-flight': 'flight',
+  datafusion: 'datafusion',
+  piroh: 'piroh',
+};

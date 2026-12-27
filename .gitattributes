@@ -1,0 +1,3 @@
+# The same bytes on every platform: the skills and fixtures are read by tests.
+* text=auto eol=lf
+*.parquet binary

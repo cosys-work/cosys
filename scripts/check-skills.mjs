@@ -19,7 +19,9 @@ const SKILLS = [
 ];
 
 /** The skill's program, and how many of its statements are checked. */
-export function programOf(markdown) {
+export function programOf(text) {
+  // Git writes CRLF on Windows.
+  const markdown = text.replaceAll('\r\n', '\n');
   const code = [...markdown.matchAll(/^```ts\n([\s\S]*?)^```$/gm)].map((m) => m[1]).join('\n');
   let checks = 0;
   const lines = code.split('\n').map((line, i, all) => {
@@ -66,7 +68,7 @@ for (const [name, variable] of SKILLS) {
     if (run.status === 0 && checks > 0) console.log(`✓ ${name}: ${checks} examples`);
     else {
       failed += 1;
-      console.error(`✗ ${name}\n${run.stdout}${run.stderr}`);
+      console.error(`✗ ${name}, ${checks} examples, exit ${run.status ?? run.signal}\n${run.stdout}${run.stderr}`);
     }
   } finally {
     rmSync(file, { force: true });

@@ -1,24 +1,22 @@
 name: Addons
 
-# Builds the native addons of @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion for every
-# platform in scripts/platforms.mjs, and runs the packages' skill examples against each build on that
-# platform. The publish workflow calls it and puts the results on npm. A pull request that touches those
-# crates, the three packages or this file runs it too.
+# Builds native addons for every platform in scripts/platforms.mjs, and runs their packages' examples
+# against each build on that platform. `set` says which: `arrow` is @cosys/parquet, @cosys/arrow-flight
+# and @cosys/datafusion, and `piroh` is @cosys/piroh. addons-arrow.yml and addons-piroh.yml run it for a
+# pull request that touches theirs. The publish workflow takes the results of a run by its number.
 on:
   workflow_call:
+    inputs:
+      set:
+        type: string
+        required: true
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'crates/cosys-parquet/**'
-      - 'crates/cosys-datafusion*/**'
-      - 'crates/cosys-flight*/**'
-      - 'packages/parquet/**'
-      - 'packages/arrow-flight/**'
-      - 'packages/datafusion/**'
-      - 'scripts/platforms.mjs'
-      - 'scripts/stage-npm.mjs'
-      - 'scripts/check-skills.mjs'
-      - '.github/workflows/addons.yml'
+    inputs:
+      set:
+        description: 'Which addons to build'
+        type: choice
+        options: [arrow, piroh]
+        required: true
 
 permissions:
   contents: read
@@ -54,6 +52,7 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: protoc, which substrait's build script runs
+        if: ${{ inputs.set == 'arrow' }}
         uses: arduino/setup-protoc@v3
         with:
           repo-token: ${{ github.token }}
@@ -64,7 +63,11 @@ jobs:
         run: |
           set -e
           mkdir -p out
-          for addon in parquet flight datafusion; do
+          case "${{ inputs.set }}" in
+            arrow) addons="parquet flight datafusion" ;;
+            piroh) addons="piroh" ;;
+          esac
+          for addon in $addons; do
             cargo build --release --locked --target ${{ matrix.target }} --manifest-path crates/cosys-$addon/Cargo.toml
             built=$(ls target/${{ matrix.target }}/release/ | grep -E "^(lib)?cosys_$addon\.(so|dylib|dll)$")
             cp "target/${{ matrix.target }}/release/$built" "out/$addon.node"
@@ -75,6 +78,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: addons-${{ matrix.platform }}
+          overwrite: true
           path: out/*.node
           if-no-files-found: error
 
@@ -84,8 +88,19 @@ jobs:
           deno-version: 2.9.10
 
       - name: Run the skills' examples
-        if: ${{ !matrix.cross }}
+        if: ${{ !matrix.cross && inputs.set == 'arrow' }}
         run: |
           here=$(pwd -W 2>/dev/null || pwd) # Git Bash on Windows says where it is in Windows' own form with -W
           export VT_PARQUET_ADDON="$here/out/parquet.node" VT_FLIGHT_ADDON="$here/out/flight.node" VT_DATAFUSION_ADDON="$here/out/datafusion.node"
           deno run -A --no-lock scripts/check-skills.mjs
+
+      - name: Sync two devices through a relay
+        if: ${{ !matrix.cross && inputs.set == 'piroh' }}
+        env:
+          CARGO_TARGET_DIR: target
+        run: |
+          set -e
+          cargo build --release --locked --target ${{ matrix.target }} --manifest-path crates/prelay/Cargo.toml
+          here=$(pwd -W 2>/dev/null || pwd)
+          export PIROH_ADDON="$here/out/piroh.node" PRELAY="$here/target/${{ matrix.target }}/release/prelay"
+          deno run -A --no-lock scripts/check-piroh.mjs
