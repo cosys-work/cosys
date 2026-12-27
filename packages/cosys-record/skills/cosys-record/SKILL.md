@@ -46,9 +46,6 @@ const note: SyncEntry = {
   supersedesId: null,
   targetId: null,
   payload: JSON.stringify({ title: 'Walk', text: 'To the market' }),
-  glucoseMgdl: null,
-  aiModelId: null,
-  aiSuggestion: null,
 };
 
 const received = JSON.stringify(toWireRow(note));
@@ -114,6 +111,18 @@ viewSpec('note_titles')?.make({}).project(note)?.payload; // => '{"title":"Walk"
 import { canonicalJson } from '@cosys/record/signed';
 
 canonicalJson({ b: 1, a: 2 }); // => '{"a":2,"b":1}'
+```
+
+## Fields of your own
+
+Keep what a row says in its `payload`. When a query needs a value as a column, register the field, and
+every device that loads the same modality reads and keeps it:
+
+```ts
+import { z } from 'zod';
+import { registerRowFields } from '@cosys/record/row-fields';
+
+registerRowFields('notes', { pinned: { schema: z.boolean().nullable(), empty: null } });
 ```
 
 ## Rules

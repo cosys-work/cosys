@@ -1,4 +1,4 @@
-import { relayOf } from './deps.js';
+import { blankRowFields, relayOf } from './deps.js';
 import { bridgeEntryProblem, pairedBridges } from './bridge-directory.js';
 import { verifyBridgeRow } from './bridge-rows.js';
 import { readImport } from './forwarded.js';
@@ -7,7 +7,7 @@ import { readImport } from './forwarded.js';
  * that kind then. Only its kind and dates are read by a grant's scope; the payload is empty.
  */
 function probe(row, kind) {
-    return { ...row, kind: kind, payload: '{}', source: 'manual', glucoseMgdl: null };
+    return { ...row, kind: kind, payload: '{}', source: 'manual', ...blankRowFields() };
 }
 /**
  * The clinic's grant view with the forwarding route around it (the module note). `inner` is the

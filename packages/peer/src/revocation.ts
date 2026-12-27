@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  blankRowFields,
   importStandsFor,
   isAuthoredByAnother,
   isControlKind,
@@ -78,9 +79,7 @@ export function createRevocation(
     supersedesId: null,
     targetId: null,
     payload: JSON.stringify(revocationPayloadSchema.parse(payload)),
-    glucoseMgdl: null,
-    aiModelId: null,
-    aiSuggestion: null,
+    ...blankRowFields(),
   };
 }
 

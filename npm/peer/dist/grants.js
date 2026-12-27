@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { bytesToHex, grantPayloadSchema, travelsUnderGrant, ulid, viewSpec, } from './deps.js';
+import { blankRowFields, bytesToHex, grantPayloadSchema, travelsUnderGrant, ulid, viewSpec, } from './deps.js';
 import { atOrBefore, revocationPayloadSchema } from './revocation.js';
 import { environment } from './environment.js';
 /**
@@ -44,9 +44,7 @@ export function createGrant(identity, payload, now = environment().now()) {
         supersedesId: null,
         targetId: null,
         payload: JSON.stringify(grantPayloadSchema.parse(payload)),
-        glucoseMgdl: null,
-        aiModelId: null,
-        aiSuggestion: null,
+        ...blankRowFields(),
     };
 }
 const tombstoneSubjectSchema = z.object({
@@ -214,9 +212,7 @@ function retractionFor(row) {
         supersedesId: null,
         targetId: row.supersedesId,
         payload: JSON.stringify(payload),
-        glucoseMgdl: null,
-        aiModelId: null,
-        aiSuggestion: null,
+        ...blankRowFields(),
     };
 }
 /**

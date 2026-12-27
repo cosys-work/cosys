@@ -1,6 +1,6 @@
 {
   "name": "@cosys/macer",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "The MACER records in TypeScript, written by the emitter in spec/ (ADR-37 §9 as amended 2026-11-25): types, codecs over @cosys/cbor, validity and JSON. PLAN M56-5.",
   "ring": [
     "MA"
@@ -14,7 +14,7 @@
     }
   },
   "dependencies": {
-    "@cosys/cbor": "0.5.1"
+    "@cosys/cbor": "0.6.0"
   },
   "license": "Apache-2.0",
   "files": [

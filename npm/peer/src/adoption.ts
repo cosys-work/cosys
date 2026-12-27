@@ -1,4 +1,4 @@
-import { adoptPayloadSchema, ulid, type AdoptPayload } from './deps';
+import { blankRowFields, adoptPayloadSchema, ulid, type AdoptPayload } from './deps';
 import { environment } from './environment';
 import type { DeviceIdentity } from './identity';
 import type { SyncEntry } from './messages';
@@ -26,8 +26,6 @@ export function createAdoption(
     supersedesId: null,
     targetId: null,
     payload: JSON.stringify(adoptPayloadSchema.parse(payload)),
-    glucoseMgdl: null,
-    aiModelId: null,
-    aiSuggestion: null,
+    ...blankRowFields(),
   };
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  blankRowFields,
   bytesToHex,
   grantPayloadSchema,
   travelsUnderGrant,
@@ -64,9 +65,7 @@ export function createGrant(
     supersedesId: null,
     targetId: null,
     payload: JSON.stringify(grantPayloadSchema.parse(payload)),
-    glucoseMgdl: null,
-    aiModelId: null,
-    aiSuggestion: null,
+    ...blankRowFields(),
   };
 }
 
@@ -259,9 +258,7 @@ function retractionFor(row: SyncEntry): SyncEntry | null {
     supersedesId: null,
     targetId: row.supersedesId,
     payload: JSON.stringify(payload),
-    glucoseMgdl: null,
-    aiModelId: null,
-    aiSuggestion: null,
+    ...blankRowFields(),
   };
 }
 

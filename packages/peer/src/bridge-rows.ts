@@ -1,4 +1,5 @@
 import {
+  blankRowFields,
   bridgeBodySchemas,
   bridgePayloadSchemas,
   bridgeRowMessage,
@@ -13,6 +14,7 @@ import {
   type BridgeBodyInput,
   type BridgeKind,
   type BridgePayload,
+  type RowFields,
 } from './deps.ts';
 import { erasureRequestDigest, readErasureRequest } from './erasure.ts';
 import type { SyncEntry } from './messages.ts';
@@ -63,14 +65,14 @@ export interface BridgeRowHeader<K extends BridgeKind> {
 }
 
 /** The fixed columns every bridged row has: nothing the signature does not cover acts on the record. */
-const FIXED = {
+/** The columns a bridged row leaves unsaid, which its signature does not cover. */
+type Fixed = Pick<SyncEntry, 'source' | 'supersedesId' | 'targetId'> & RowFields;
+const FIXED = (): Fixed => ({
   source: 'system',
   supersedesId: null,
   targetId: null,
-  glucoseMgdl: null,
-  aiModelId: null,
-  aiSuggestion: null,
-} as const;
+  ...blankRowFields(),
+});
 
 /**
  * Writes a signed `bridge:` row for `patient` (that patient's identity key, lowercase hex): the
@@ -105,7 +107,7 @@ export function signBridgeRow<K extends BridgeKind>(
   return {
     ...signed,
     recordedAt: header.recordedAt,
-    ...FIXED,
+    ...FIXED(),
     payload: JSON.stringify(payload),
   } as SyncEntry;
 }
@@ -134,7 +136,7 @@ export type BridgeRowRefusal =
  */
 export function verifyBridgeRow(
   row: Pick<SyncEntry, 'id' | 'kind' | 'deviceId' | 'occurredAt' | 'payload'> &
-    Partial<Pick<SyncEntry, keyof typeof FIXED>>,
+    Partial<Pick<SyncEntry, keyof Fixed>>,
   paired: ReadonlyMap<string, ReadonlySet<string>>,
   patient: string,
 ): { readonly payload: BridgePayload } | { readonly refused: BridgeRowRefusal } {
@@ -169,8 +171,8 @@ export function verifyBridgeRow(
   ) {
     return { refused: 'signature' };
   }
-  for (const [column, expected] of Object.entries(FIXED)) {
-    const value = row[column as keyof typeof FIXED];
+  for (const [column, expected] of Object.entries(FIXED())) {
+    const value = row[column as keyof Fixed];
     if (value !== undefined && value !== expected) return { refused: 'shape' };
   }
   return { payload };

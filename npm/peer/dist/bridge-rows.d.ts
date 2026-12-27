@@ -1,4 +1,4 @@
-import { type BridgeActor, type BridgeBodyInput, type BridgeKind, type BridgePayload } from './deps.js';
+import { type BridgeActor, type BridgeBodyInput, type BridgeKind, type BridgePayload, type RowFields } from './deps.js';
 import type { SyncEntry } from './messages.js';
 /** An instance's signing seed: HKDF over the bridge seed, salted by purpose, labelled by instance. */
 export declare function bridgeInstanceSeed(bridgeSeed: Uint8Array, instance: string): Uint8Array;
@@ -23,14 +23,8 @@ export interface BridgeRowHeader<K extends BridgeKind> {
     readonly recordedAt: string;
 }
 /** The fixed columns every bridged row has: nothing the signature does not cover acts on the record. */
-declare const FIXED: {
-    readonly source: "system";
-    readonly supersedesId: null;
-    readonly targetId: null;
-    readonly glucoseMgdl: null;
-    readonly aiModelId: null;
-    readonly aiSuggestion: null;
-};
+/** The columns a bridged row leaves unsaid, which its signature does not cover. */
+type Fixed = Pick<SyncEntry, 'source' | 'supersedesId' | 'targetId'> & RowFields;
 /**
  * Writes a signed `bridge:` row for `patient` (that patient's identity key, lowercase hex): the
  * body is parsed against its kind's schema first, then signed by the instance key and the bridge
@@ -54,7 +48,7 @@ export type BridgeRowRefusal = 'not_bridge' | 'shape'
  * writes, as for a clinic's row (`clinic-rows.ts`, 2026-10-16): a `target_id` would delete one of
  * the patient's own rows.
  */
-export declare function verifyBridgeRow(row: Pick<SyncEntry, 'id' | 'kind' | 'deviceId' | 'occurredAt' | 'payload'> & Partial<Pick<SyncEntry, keyof typeof FIXED>>, paired: ReadonlyMap<string, ReadonlySet<string>>, patient: string): {
+export declare function verifyBridgeRow(row: Pick<SyncEntry, 'id' | 'kind' | 'deviceId' | 'occurredAt' | 'payload'> & Partial<Pick<SyncEntry, keyof Fixed>>, paired: ReadonlyMap<string, ReadonlySet<string>>, patient: string): {
     readonly payload: BridgePayload;
 } | {
     readonly refused: BridgeRowRefusal;

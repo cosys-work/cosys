@@ -1,4 +1,4 @@
-import { bridgeBodySchemas, bridgePayloadSchemas, bridgeRowMessage, bytesToHex, ed25519, hexToBytes, hkdfSha256, isBridgeKind, utf8, } from './deps.js';
+import { blankRowFields, bridgeBodySchemas, bridgePayloadSchemas, bridgeRowMessage, bytesToHex, ed25519, hexToBytes, hkdfSha256, isBridgeKind, utf8, } from './deps.js';
 import { erasureRequestDigest, readErasureRequest } from './erasure.js';
 /**
  * Writing and checking a `bridge:` row (ADR-22 §3; PLAN M19-2). The shapes and the bytes a
@@ -20,15 +20,12 @@ const INSTANCE_SALT = utf8('tapp-bridge/instance-signing/v1');
 export function bridgeInstanceSeed(bridgeSeed, instance) {
     return hkdfSha256(bridgeSeed, INSTANCE_SALT, utf8(instance), 32);
 }
-/** The fixed columns every bridged row has: nothing the signature does not cover acts on the record. */
-const FIXED = {
+const FIXED = () => ({
     source: 'system',
     supersedesId: null,
     targetId: null,
-    glucoseMgdl: null,
-    aiModelId: null,
-    aiSuggestion: null,
-};
+    ...blankRowFields(),
+});
 /**
  * Writes a signed `bridge:` row for `patient` (that patient's identity key, lowercase hex): the
  * body is parsed against its kind's schema first, then signed by the instance key and the bridge
@@ -57,7 +54,7 @@ export function signBridgeRow(header, patient, input, signer) {
     return {
         ...signed,
         recordedAt: header.recordedAt,
-        ...FIXED,
+        ...FIXED(),
         payload: JSON.stringify(payload),
     };
 }
@@ -102,7 +99,7 @@ export function verifyBridgeRow(row, paired, patient) {
         !verifies(payload.actor.signature, payload.actor.key)) {
         return { refused: 'signature' };
     }
-    for (const [column, expected] of Object.entries(FIXED)) {
+    for (const [column, expected] of Object.entries(FIXED())) {
         const value = row[column];
         if (value !== undefined && value !== expected)
             return { refused: 'shape' };

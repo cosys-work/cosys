@@ -1,4 +1,4 @@
-import { relayOf, type RowView } from './deps';
+import { blankRowFields, relayOf, type RowView } from './deps';
 import { bridgeEntryProblem, pairedBridges, type SignedBridgeEntry } from './bridge-directory';
 import { verifyBridgeRow, type BridgeRowRefusal } from './bridge-rows';
 import { readImport } from './forwarded';
@@ -55,7 +55,7 @@ export interface LabForwardOptions {
  * that kind then. Only its kind and dates are read by a grant's scope; the payload is empty.
  */
 function probe(row: SyncEntry, kind: string): SyncEntry {
-  return { ...row, kind: kind as SyncEntry['kind'], payload: '{}', source: 'manual', glucoseMgdl: null };
+  return { ...row, kind: kind as SyncEntry['kind'], payload: '{}', source: 'manual', ...blankRowFields() };
 }
 
 /**
