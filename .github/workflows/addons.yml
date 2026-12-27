@@ -2,14 +2,16 @@ name: Addons
 
 # Builds the native addons of @cosys/parquet, @cosys/arrow-flight and @cosys/datafusion for every
 # platform in scripts/platforms.mjs, and runs the packages' skill examples against each build on that
-# platform. The publish workflow calls it and puts the results on npm. A pull request that touches the
+# platform. The publish workflow calls it and puts the results on npm. A pull request that touches those
 # crates, the three packages or this file runs it too.
 on:
   workflow_call:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'crates/**'
+      - 'crates/cosys-parquet/**'
+      - 'crates/cosys-datafusion*/**'
+      - 'crates/cosys-flight*/**'
       - 'packages/parquet/**'
       - 'packages/arrow-flight/**'
       - 'packages/datafusion/**'
@@ -69,14 +71,21 @@ jobs:
           done
           ls -l out
 
-      - name: Run the skills' examples
-        if: ${{ !matrix.cross }}
-        run: |
-          export VT_PARQUET_ADDON="$PWD/out/parquet.node" VT_FLIGHT_ADDON="$PWD/out/flight.node" VT_DATAFUSION_ADDON="$PWD/out/datafusion.node"
-          npx --yes deno@2.9.10 run -A --no-lock scripts/check-skills.mjs
-
+      # Before the examples, so that a failure there does not cost the build.
       - uses: actions/upload-artifact@v4
         with:
           name: addons-${{ matrix.platform }}
           path: out/*.node
           if-no-files-found: error
+
+      - uses: denoland/setup-deno@v2
+        if: ${{ !matrix.cross }}
+        with:
+          deno-version: 2.9.10
+
+      - name: Run the skills' examples
+        if: ${{ !matrix.cross }}
+        run: |
+          here=$(pwd -W 2>/dev/null || pwd) # Git Bash on Windows says where it is in Windows' own form with -W
+          export VT_PARQUET_ADDON="$here/out/parquet.node" VT_FLIGHT_ADDON="$here/out/flight.node" VT_DATAFUSION_ADDON="$here/out/datafusion.node"
+          deno run -A --no-lock scripts/check-skills.mjs
