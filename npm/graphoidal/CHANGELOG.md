@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- No change here: the `@cosys` packages are released together.
+
 ## 0.6.0
 
 - No change here: the `@cosys` packages are released together.

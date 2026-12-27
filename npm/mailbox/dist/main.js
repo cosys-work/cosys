@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+/**
+ * Runs the mailbox service from its environment.
+ *
+ * | variable | what it is | default |
+ * | --- | --- | --- |
+ * | `MAILBOX_COUCH_URL` | CouchDB, as the service reaches it | required |
+ * | `MAILBOX_COUCH_AUTH` | its administrator, `user:password` | required |
+ * | `MAILBOX_SIGNING_KEY` | path to the ES256 private key, PEM | required |
+ * | `MAILBOX_KEY_ID` | the name CouchDB knows that key by | `mailbox` |
+ * | `MAILBOX_PORT` | the port to listen on | 8787 |
+ * | `MAILBOX_CORS_ORIGINS` | web origins a browser may call from, comma-separated | none |
+ * | `MAILBOX_TRUSTED_PROXIES` | addresses or ranges whose `X-Forwarded-For` is believed | none |
+ * | `MAILBOX_SWEEP_HOURS` | hours between sweeps of uncollected frames, or 0 for none | 6 |
+ *
+ * @module
+ */
+import { readFileSync, realpathSync } from 'node:fs';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { readTrustedProxies } from "./address.js";
+import { createMailboxService } from "./service.js";
+/** Reads the settings, or throws an error that names every one that is missing or wrong. */
+export function readConfig(env) {
+    const problems = [];
+    const need = (name) => {
+        const value = env[name]?.trim() ?? '';
+        if (value === '')
+            problems.push(`${name} is not set`);
+        return value;
+    };
+    const number = (name, fallback, most) => {
+        const value = Number(env[name] ?? fallback);
+        if (!(value >= 0 && value <= most))
+            problems.push(`${name} is not a number from 0 to ${most}`);
+        return value;
+    };
+    const read = (work, fallback) => {
+        try {
+            return work();
+        }
+        catch (error) {
+            problems.push(error instanceof Error ? error.message : String(error));
+            return fallback;
+        }
+    };
+    const couchUrl = need('MAILBOX_COUCH_URL').replace(/\/+$/, '');
+    const couchAuth = need('MAILBOX_COUCH_AUTH');
+    const keyFile = need('MAILBOX_SIGNING_KEY');
+    const signingKeyPem = keyFile === '' ? '' : read(() => readFileSync(keyFile, 'utf8'), '');
+    const trustedProxies = read(() => readTrustedProxies(env.MAILBOX_TRUSTED_PROXIES), new Set());
+    const port = number('MAILBOX_PORT', 8787, 65_535);
+    const sweepMs = number('MAILBOX_SWEEP_HOURS', 6, 24 * 24) * 60 * 60 * 1000;
+    if (problems.length > 0)
+        throw new Error(`the mailbox service will not start:\n- ${problems.join('\n- ')}`);
+    return {
+        service: {
+            couchUrl,
+            couchAuth,
+            signingKeyPem,
+            keyId: env.MAILBOX_KEY_ID ?? 'mailbox',
+            trustedProxies,
+        },
+        port,
+        corsOrigins: (env.MAILBOX_CORS_ORIGINS ?? '')
+            .split(',')
+            .map((origin) => origin.trim())
+            .filter((origin) => origin !== ''),
+        sweepMs,
+    };
+}
+/** Starts the service and its sweep. */
+export function start(config) {
+    const service = createMailboxService(config.service);
+    const server = service.listen(config.port, { corsOrigins: config.corsOrigins });
+    server.on('listening', () => console.log(`mailbox service on port ${config.port}`));
+    if (config.sweepMs > 0) {
+        const sweep = () => {
+            service.sweep().then(({ swept }) => console.log(`swept ${swept} uncollected frames`), () => console.error('the sweep could not reach CouchDB'));
+        };
+        setInterval(sweep, config.sweepMs).unref();
+    }
+}
+/** Whether this file was started, and not imported. Node before 24.2 does not say it itself. */
+function isProgram() {
+    const { main } = import.meta;
+    if (main !== undefined)
+        return main;
+    const started = process.argv[1];
+    return started !== undefined && realpathSync(started) === fileURLToPath(import.meta.url);
+}
+if (isProgram()) {
+    try {
+        start(readConfig(process.env));
+    }
+    catch (error) {
+        console.error(error instanceof Error ? error.message : error);
+        process.exitCode = 1;
+    }
+}
