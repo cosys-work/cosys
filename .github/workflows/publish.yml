@@ -100,6 +100,8 @@ jobs:
       # Last, on its own: its example installs the libraries from npm, so they come first.
       - name: Publish the cosyswork toolkit
         env:
+          # Right after a release npm can answer from a cached listing without the new versions.
+          npm_config_prefer_online: 'true'
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -e
@@ -112,6 +114,7 @@ jobs:
           fi
           npm test
           npm run test:example
+          npm run test:starter
           npm publish --provenance --access public
 
   crates:
