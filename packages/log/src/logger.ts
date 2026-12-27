@@ -115,6 +115,7 @@ export class Logger<F extends CoreLogFields = CoreLogFields> {
   /** Detaches the sink — used by `purge`, which closes and reopens the database. */
   detachSink(): void {
     this.sink = null;
+    this.stop();
   }
 
   /** Records `code` at debug level, with the fields its catalogue entry declares. Never blocks. */
@@ -178,28 +179,31 @@ export class Logger<F extends CoreLogFields = CoreLogFields> {
 
   /**
    * Writes one batch. Failure is not retried in place — the records go back to the front
-   * of the queue and the next flush picks them up, so a transient database error does not
-   * turn into a busy loop against a database that is already unhappy.
+   * of the queue and the next flush, one interval later, picks them up, so a transient database
+   * error neither strands them nor turns into a busy loop against a database already unhappy.
    */
   async flush(): Promise<void> {
     if (this.flushing || this.sink === null || this.queue.length === 0) return;
     this.flushing = true;
     try {
-      if (this.dropped > 0) {
-        // Unshifted, not appended: the notice belongs where the gap is, at the head of
-        // the surviving records, so reading the log top to bottom reads the gap in place.
-        const notice = this.makeRecord('warn', 'log.dropped', { count: this.dropped });
-        this.dropped = 0;
-        this.queue.unshift(notice);
-        this.print(notice);
-      }
-      const batch = this.queue.splice(0, BATCH_SIZE);
+      // The notice belongs where the gap is, at the head of the surviving records, so reading
+      // the log top to bottom reads the gap in place. It is never queued: until a write takes it,
+      // the count stays here, where a second failure cannot drop it with the oldest records.
+      const told = this.dropped;
+      const notice = told > 0 ? [this.makeRecord('warn', 'log.dropped', { count: told })] : [];
+      const batch = this.queue.splice(0, BATCH_SIZE - notice.length);
       try {
-        await this.sink.write(batch);
+        await this.sink.write([...notice, ...batch]);
+        this.dropped -= told;
+        for (const entry of notice) this.print(entry);
       } catch (error) {
-        this.queue.unshift(...batch.slice(-MAX_BUFFER));
+        this.queue.unshift(...batch);
+        const overflow = this.queue.length - MAX_BUFFER;
+        if (overflow > 0) {
+          this.queue.splice(0, overflow);
+          this.dropped += overflow;
+        }
         this.printSinkFailure(error);
-        return;
       }
     } finally {
       this.flushing = false;
