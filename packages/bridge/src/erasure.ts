@@ -27,7 +27,8 @@ import type { BridgeState } from './state.ts';
  * own copy (the lab's record of its tests) is outside every receipt, as ADR-17's bounded claim
  * has it, and the operator's statement of that goes into every receipt, never left to be inferred.
  *
- * A request is answered once: a re-delivered one finds its answer recorded and is skipped.
+ * A request is answered once: a re-delivered one finds its answer recorded and is skipped. A receipt
+ * that could not be delivered is sent on the next run, listing the same rows.
  */
 export interface ErasureOptions {
   /** Rows collected from the bridge's mailbox; only `erasure_request` rows are read. */
@@ -74,7 +75,7 @@ export async function answerErasures(options: ErasureOptions): Promise<ErasureRe
       continue;
     }
     if (await options.state.answered(row.id)) continue;
-    const dropped = await options.state.forget(asked.requester);
+    const dropped = await options.state.forget(asked.requester, row.id);
     const at = now();
     await options.outbox.deliver(asked.requester, [
       {

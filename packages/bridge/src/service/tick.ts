@@ -80,7 +80,7 @@ export async function tick<Foreign>(options: TickOptions<Foreign>): Promise<Tick
   const pairing = { paired: 0, unpaired: 0, refused: 0 };
   let unreadable = 0;
   const settles: Collected['settle'][] = [];
-  for (const mailbox of network.inbound(await state.patients())) {
+  for (const mailbox of network.inbound(await state.heardFrom())) {
     const collected = await collectInbound({ identity, mailbox, state, now: now() });
     settles.push(collected.settle);
     rows.push(...collected.rows);
