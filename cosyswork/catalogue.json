@@ -1,0 +1,52 @@
+{
+  "groups": [
+    {
+      "title": "Keep a record",
+      "libraries": [
+        { "name": "@cosys/record", "skill": "cosys-record", "helps": "Shapes for an append-only record: the kinds of row an app writes, corrections, deletions, references and views." },
+        { "name": "@cosys/meta", "skill": "cosys-meta", "helps": "Logs that merge the same way on every device, and a way to ask whether an answer needs people to coordinate." },
+        { "name": "@cosys/cbor", "skill": "cosys-cbor", "helps": "Deterministic CBOR, so two devices that agree on a value agree on the bytes they hash and sign." },
+        { "name": "@cosys/macer", "skill": "cosys-macer", "helps": "Record types and codecs generated from a Lean specification, with validity checks and JSON." }
+      ]
+    },
+    {
+      "title": "Connect people and devices",
+      "libraries": [
+        { "name": "@cosys/crypto", "skill": "cosys-crypto", "helps": "Hashing, signing, encryption, passphrase keys, PIN checks and sortable ids." },
+        { "name": "@cosys/peer", "skill": "cosys-peer", "with": ["@cosys/crypto", "@cosys/record"], "helps": "Pairing, encrypted sync, mail for a device that is offline, sharing, and taking a share back." },
+        { "name": "@cosys/qr", "skill": "cosys-qr", "helps": "QR codes as a grid you draw yourself, for showing a pairing invite." },
+        { "name": "@cosys/posts", "skill": "cosys-posts", "with": ["@cosys/record"], "helps": "Posts, replies, reactions and votes addressed to a circle of people." },
+        { "name": "piroh", "registry": "crates.io", "skill": "piroh", "helps": "The direct connection between two devices, over iroh, through the one relay you name." },
+        { "name": "prelay", "registry": "crates.io", "binary": true, "skill": "prelay", "helps": "The relay server two devices meet at, which admits only your own app's builds." }
+      ]
+    },
+    {
+      "title": "Open the edges",
+      "libraries": [
+        { "name": "@cosys/bridge", "skill": "cosys-bridge", "with": ["@cosys/record"], "helps": "A server that turns items from another system, such as FHIR or CSV, into signed rows for one person." },
+        { "name": "@cosys/plugins", "skill": "cosys-plugins", "helps": "A host for WebAssembly plugins that may reach only what their manifest grants." },
+        { "name": "cosys-plugin-media", "registry": "crates.io", "skill": "cosys-plugin-media", "helps": "A plugin that checks a sound or video file and describes it: length, codec, size." },
+        { "name": "cosys-plugin-pdf", "registry": "crates.io", "skill": "cosys-plugin-pdf", "helps": "A plugin that reads the text of each page of a PDF." }
+      ]
+    },
+    {
+      "title": "Query data on the device",
+      "libraries": [
+        { "name": "@cosys/datafusion", "skill": "cosys-datafusion", "addon": "cosys-datafusion", "helps": "Read-only SQL, or Substrait plans, over tables you pass in." },
+        { "name": "@cosys/parquet", "skill": "cosys-parquet", "addon": "cosys-parquet", "helps": "SQL over local Parquet files." },
+        { "name": "@cosys/arrow-flight", "skill": "cosys-arrow-flight", "addon": "cosys-flight", "helps": "A local, read-only Arrow Flight SQL server over a folder of Parquet files." },
+        { "name": "cosys-datafusion-core", "registry": "crates.io", "skillIn": "@cosys/datafusion", "helps": "The DataFusion engine as a plain Rust library." },
+        { "name": "cosys-flight-core", "registry": "crates.io", "skillIn": "@cosys/arrow-flight", "helps": "The Flight SQL server as a plain Rust library." }
+      ]
+    },
+    {
+      "title": "Write the rest of the app",
+      "libraries": [
+        { "name": "@cosys/log", "skill": "cosys-log", "helps": "Logging with a fixed list of codes and fields, so private text cannot slip into a log line." },
+        { "name": "@cosys/func", "skill": "cosys-func", "helps": "Missing values, failures and folds as plain values, with their laws checked in code." },
+        { "name": "@cosys/graphoidal", "skill": "cosys-graphoidal", "helps": "Graphs and hypergraphs: ordering, shortest paths, cycles and connected groups." },
+        { "name": "@cosys/patro", "skill": "cosys-patro", "helps": "Bikram Sambat dates, the Nepali calendar: conversion, month lengths and fiscal years." }
+      ]
+    }
+  ]
+}

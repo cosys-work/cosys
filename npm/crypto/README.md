@@ -8,7 +8,7 @@ For a coding agent: [`skills/cosys-crypto/SKILL.md`](skills/cosys-crypto/SKILL.m
 
 This is version 0.1.0. It is early, and the API may change before 1.0.
 
-The package ships TypeScript sources, not compiled JavaScript: the `exports` in its manifest point at `./src/*.ts`. To use it you need a toolchain that compiles TypeScript from `node_modules`, such as Metro (React Native and Expo), Vite, esbuild, tsx, Bun or Deno. Plain `node` without a TypeScript loader will not run it. If your bundler skips `node_modules` when transpiling, add `@cosys/crypto` to the list of packages it compiles. The sources are ES modules (`"type": "module"`).
+The npm package has compiled JavaScript with type declarations, so Node.js, Bun, Deno and any bundler run it as it is. The TypeScript sources are in `src/`, and React Native and Expo read those. On JSR the package is TypeScript. It is an ES module.
 
 ## Install
 

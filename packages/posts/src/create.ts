@@ -9,6 +9,7 @@
 import { ulid } from '@cosys/crypto/ulid';
 import { entryRef, keyRef, normaliseRefs, type Incidence } from '@cosys/record/refs';
 import type { SyncEntry } from '@cosys/record/row';
+import { blankRowFields } from '@cosys/record/row-fields';
 
 import { postGateProblems, type PostLookup } from './gate.ts';
 import type { PostKind } from './kinds.ts';
@@ -73,9 +74,7 @@ function write(
     supersedesId,
     targetId: null,
     payload,
-    glucoseMgdl: null,
-    aiModelId: null,
-    aiSuggestion: null,
+    ...blankRowFields(),
   };
 }
 

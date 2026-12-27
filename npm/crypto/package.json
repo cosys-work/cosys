@@ -1,14 +1,22 @@
 {
   "name": "@cosys/crypto",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "The one @noble seam (ADR-03): every primitive both apps use, the entropy source, and the byte, base64 and ULID helpers built on it. PLAN M12-B2.",
   "ring": [
     "transport"
   ],
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./*": "./src/*.ts"
+    ".": {
+      "react-native": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "react-native": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",
@@ -27,6 +35,7 @@
   },
   "license": "Apache-2.0",
   "files": [
+    "dist",
     "src",
     "skills",
     "README.md"
@@ -39,5 +48,7 @@
     "type": "git",
     "url": "git+https://github.com/cosys-work/cosys.git",
     "directory": "npm/crypto"
-  }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts"
 }

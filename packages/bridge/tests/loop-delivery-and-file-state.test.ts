@@ -98,9 +98,6 @@ describe('bridge loop delivery durability, outbox byte batching, and file-state 
               supersedesId: null,
               targetId: null,
               payload: '{}',
-              glucoseMgdl: null,
-              aiModelId: null,
-              aiSuggestion: null,
             }) as SyncEntry,
         );
       },

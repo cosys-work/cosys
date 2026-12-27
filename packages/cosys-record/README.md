@@ -8,7 +8,7 @@ For a coding agent: [`skills/cosys-record/SKILL.md`](skills/cosys-record/SKILL.m
 
 Version 0.1.0. This is an early release, and the API may change before 1.0.
 
-The package ships TypeScript sources, not compiled JavaScript: every entry in the `exports` field points at a `.ts` file under `src/`. To consume it you need a toolchain that compiles TypeScript from `node_modules`, such as Metro, Vite, esbuild, tsx or Bun. Relative imports inside the package carry no file extension (`./protocols`, not `./protocols.ts`), so the resolver has to accept bundler-style resolution; in Deno that means enabling its sloppy-imports option. Plain `node` without a TypeScript loader will not run it. The package is an ES module (`"type": "module"`).
+The npm package has compiled JavaScript with type declarations, so Node.js, Bun, Deno and any bundler run it as it is. The TypeScript sources are in `src/`, and React Native and Expo read those. On JSR the package is TypeScript. It is an ES module.
 
 ## Install
 
@@ -98,7 +98,7 @@ The kind registry. Each modality registers its kinds at import time, with whethe
 The row as it travels between devices.
 
 - `ENTRY_SOURCES` (`manual`, `photo_assisted`, `imported`, `system`), type `EntrySource`: the provenance of a row.
-- `syncEntrySchema`: Zod schema for a row on the wire: `id`, `kind` (must be registered), `occurredAt`, `recordedAt`, `deviceId`, `source`, `supersedesId`, `targetId`, `payload` (JSON text up to 64 KiB), and the nullable columns `glucoseMgdl`, `aiModelId` and `aiSuggestion` inherited from the first app that used it.
+- `syncEntrySchema`: Zod schema for a row on the wire: `id`, `kind` (must be registered), `occurredAt`, `recordedAt`, `deviceId`, `source`, `supersedesId`, `targetId`, `payload` (JSON text up to 64 KiB), and whatever fields the app registered with `registerRowFields` (`@cosys/record/row-fields`). A field nobody registered is dropped.
 - `LocalCorrectionFacts`, `SyncEntry`: the parsed row plus two optional local-only facts about a correction (`supersededKind`, `supersededOccurredAt`) that a sender reads and never sends.
 - `LOCAL_ONLY_FIELDS`: the names of those two fields.
 - `toWireRow(row)`: a shallow copy with the local-only fields removed.

@@ -29,9 +29,6 @@ function reading(now: number, mgdl: number): SyncEntry {
     supersedesId: null,
     targetId: null,
     payload: JSON.stringify({ mgdl }),
-    glucoseMgdl: mgdl,
-    aiModelId: null,
-    aiSuggestion: null,
   };
 }
 

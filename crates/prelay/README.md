@@ -1,0 +1,145 @@
+# prelay
+
+`prelay` is the relay server for the cosys peer network. It is the `iroh-relay` 1.2.0 server with one addition: an access check, so that only the application's own builds can use the relay. A device presents a token derived for its own endpoint id, and the relay checks it against a few release keys it was configured with. It keeps no list of installs and asks no other service. Behind a flag, it can also issue its own short-lived pass to a device after checking a Google Play Integrity verdict itself, with no call to Google.
+
+The phones that use it run [`piroh`](https://crates.io/crates/piroh), driven by [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer). Two phones meet at the relay and move to a direct path when they can see each other; while they cannot, the relay carries their encrypted traffic. It was built for a patient-held health record app, where it is one of the three hosts the app may reach.
+
+## Status
+
+Version 0.1.0. This is an early release and the configuration and the library API may change before 1.0.
+
+The crate is a binary, `prelay`, with a library of the same name beside it.
+
+## Install
+
+```sh
+cargo install prelay --locked
+```
+
+That installs the `prelay` binary. The relay protocol is the one thing both ends must agree on, so `iroh-relay` is pinned to exactly 1.2.0, the version `piroh` is built against.
+
+## Running it
+
+```sh
+prelay --config-path /etc/prelay/relay.toml
+prelay --dev                       # plain HTTP on port 3340, for a relay on a LAN
+prelay --mint <kid> <endpoint id>  # print the token a build with that key would present
+```
+
+`--mint` reads the same keys the relay would, prints one token and exits without opening a socket. Use it to check that a keys file and a build agree. Logs go to standard error; set `RUST_LOG` to change the level from `info`.
+
+A minimal `relay.toml`:
+
+```toml
+http_bind_addr = "[::]:80"          # ACME's HTTP challenge; nothing a phone uses
+enable_quic_addr_discovery = true   # UDP 7842: lets a phone learn its own public address
+enable_metrics = false
+
+[tls]
+cert_mode = "LetsEncrypt"           # or "Manual" with manual_cert_path and manual_key_path, or "Reloading"
+hostname = "relay.example.org"
+contact = "ops@example.org"
+https_bind_addr = "[::]:443"
+
+[access]
+keys_file = "/etc/prelay/relay-access.keys"
+
+[limits.client.rx]
+bytes_per_second = 65536            # a session is rows and the odd photograph, not video
+max_burst_bytes = 262144
+```
+
+Open TCP 443 and UDP 7842. The configuration keys are the stock `iroh-relay` 1.2.0 ones, so an existing `relay.toml` works. What is new is the `[access]` table. Stock keys this relay does not support (metrics, the other access modes such as a shared token, `enable_relay = false`) are refused at start-up rather than ignored, so a config copied from somewhere else fails loudly instead of half-applying.
+
+## The access check
+
+Each connection carries a token in the `Authorization: Bearer` header, which `piroh` sends when the relay URL has a `relay_token` parameter:
+
+```text
+token = "v1." kid "." hex(HMAC-SHA256(key[kid], "tapp-relay-access/v1\n" endpoint_id "\n" kid))
+```
+
+`endpoint_id` is the lowercase hex id iroh prints, and the relay's own handshake has already proved the caller holds that endpoint's secret key before the check runs. A token is therefore useless on any other device. `@cosys/peer` derives the same token (`relayAccessToken`), and both sides test the same vector.
+
+The keys file holds one line per release, `kid=<64 hex>`, with `#` starting a comment. `TAPP_RELAY_ACCESS_KEYS` in the environment, in the same format, wins over the file. To make a key for a new release:
+
+```sh
+echo "r2=$(openssl rand -hex 32)"
+```
+
+Add the line to the relay's keys file before the release ships, and build the same key into the release. Keep an old release's key until few installs remain on it. Removing a key costs those installs the direct path; in the cosys stack the mailbox still delivers.
+
+This check keeps out strangers. It does not prove the caller is an unmodified copy of the app: the release key is inside every build made with it, and anyone who takes a build apart can mint tokens until that key is retired. Rotating the key each release is the remedy, and the Play Integrity pass below is the stronger check.
+
+`[access] mode` is `"app-only"` (the default) or `"everyone"`, which admits any caller and logs a warning at start. Use `"everyone"` only for a development relay on a LAN. In `app-only` mode the relay will not start without keys.
+
+## The relay pass (Play Integrity)
+
+`[access] accept`, or `TAPP_RELAY_ACCEPT`, chooses which tokens the relay takes: `"derived-token"` (the default, the check above), `"play-integrity"` (relay passes only), or `"both"` (either, for a migration). Under `play-integrity` or `both` the relay serves two routes on a listener of its own (`[access] listen_addr`, `[::]:8443` by default), with the relay's certificate:
+
+- `POST /access/challenge {"endpoint"}` answers `{"nonce"}`, a stateless nonce bound to the endpoint id and signed with the relay's pass key.
+- `POST /access/pass {"endpoint","nonce","token"}` takes a Classic Play Integrity token over that nonce. The relay decrypts the JWE (A256KW, A256GCM) with the decryption key from the Play Console, verifies the inner ES256 signature with the Console's verification key, judges the verdict, and answers `{"pass","lifetimeSeconds"}`. The pass is a `p1.` token the device then presents on each connection.
+
+The Play Console must be set to self-managed response encryption for this to work. Nothing is stored: the nonce and the pass are both MACs the relay recomputes, and the only memory is the rate limiter's request times, dropped after an hour. A refusal is logged as one word and the caller is told only that it was refused.
+
+| Setting                                                                | Environment                             | Meaning                                                                                                                                                            |
+| ---------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pass_keys_file`                                                       | `TAPP_RELAY_PASS_KEYS`                  | The relay's secret pass keys, `kid=<64 hex>` each. The first line signs; every line verifies. Rotate by putting a new key first and keeping the old one for a day. |
+| `integrity_decryption_key_file`                                        | `TAPP_RELAY_INTEGRITY_DECRYPTION_KEY`   | The base64 decryption key from the Play Console. A secret: mode 600, never in a backup, never logged.                                                              |
+| `integrity_verification_key_file`                                      | `TAPP_RELAY_INTEGRITY_VERIFICATION_KEY` | The base64 verification key from the Play Console.                                                                                                                 |
+| `package_name`                                                         |                                         | The app's package as Google reports it.                                                                                                                            |
+| `device_level`                                                         |                                         | `"basic"`, `"device"` (default) or `"strong"`.                                                                                                                     |
+| `app`                                                                  |                                         | `"play-recognized"` (default) or `"any"`.                                                                                                                          |
+| `licensing`                                                            |                                         | `"any"` (default) or `"licensed"`.                                                                                                                                 |
+| `certificates`                                                         |                                         | Signing certificate digests as Google reports them. Empty means not checked.                                                                                       |
+| `verdict_max_age_secs`, `verdict_clock_skew_secs`                      |                                         | 300 and 60.                                                                                                                                                        |
+| `nonce_validity_secs`                                                  |                                         | 600.                                                                                                                                                               |
+| `pass_lifetime_secs`, `pass_max_lifetime_secs`, `pass_clock_skew_secs` |                                         | 86400 (a day), 604800, and 60.                                                                                                                                     |
+| `challenges_per_endpoint_per_hour`                                     |                                         | 6. Past it the routes answer 429.                                                                                                                                  |
+| `challenges_per_client_per_hour`                                       |                                         | 120 across both routes, per IPv4 address or IPv6 /64, generous for carrier NAT.                                                                                    |
+| `challenges_max_tracked`                                               |                                         | 100000 keys. Past it the routes answer 503 until the next sweep.                                                                                                   |
+
+Each kind of token the relay accepts needs its keys, and passes also need the Play Integrity keys and the listener; anything missing or malformed stops the start. A timing of 0, or more than an hour (ten minutes for the clock skews), also stops it. The routes need `cert_mode` set to `"Manual"` or `"Reloading"`, because under `"LetsEncrypt"` the certificate stays inside `iroh-relay`. Under `--dev` they serve plain HTTP.
+
+## What stays open to anyone
+
+The QUIC address-discovery port (UDP 7842), which tells a caller its own public address and relays nothing, and the relay's probe paths.
+
+## The library
+
+The binary is a thin layer over four modules, which you can use to embed the relay or its checks in your own server:
+
+| Module      | What it holds                                                                                                                                                        |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access`    | `ReleaseKeys` (parse, `check`, `mint`), `PassKeys` (passes and nonces), `AppOnly`, the `iroh-relay` access control that routes a token by its prefix, and `Refusal`. |
+| `config`    | `Config`, the TOML file, plus the functions that turn it into an `iroh-relay` server config, the access control and the access routes' TLS.                          |
+| `http`      | `AccessService`, the two access routes, with their rate limiter and connection limits, and `serve`.                                                                  |
+| `integrity` | `IntegrityKeys` (open and verify a Play Integrity token), `VerdictRules` and `judge`.                                                                                |
+
+## Tests
+
+```sh
+cargo test --locked
+```
+
+The unit tests cover the token derivation against the vector `@cosys/peer` also tests, passes and nonces, the AES key unwrap against the RFC 3394 vector, the verdict rules, the access routes and their rate limits, and the config's refusals. The integration test starts an `iroh-relay` server with the access check in process and shows that only an endpoint presenting its own token, or under Play Integrity its own live pass, is admitted.
+
+## The cosys packages
+
+| Package                                                        | What it is                                                                                                                                                                              | Depends on                                      |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| [`@cosys/crypto`](https://www.npmjs.com/package/@cosys/crypto) | Primitives over @noble: hashing, signing, ciphers, key agreement, PIN, base64, ULID.                                                                                                    | no workspace packages                           |
+| [`@cosys/record`](https://www.npmjs.com/package/@cosys/record) | The record substrate: time, timestamps and references, tombstones, signed rows, the kinds, roles and claims registries, and views.                                                      | zod                                             |
+| [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer)     | The networking half: identity, pairing, the wire, the mailbox, grants, revocation and erasure.                                                                                          | `@cosys/crypto`, `@cosys/record`                |
+| [`@cosys/posts`](https://www.npmjs.com/package/@cosys/posts)   | The social modality: posts, reactions and reshares to a circle, with audience routing and landing rules.                                                                                | `@cosys/crypto`, `@cosys/record`                |
+| [`@cosys/bridge`](https://www.npmjs.com/package/@cosys/bridge) | The actor at the network's edge that turns a foreign protocol, such as a FHIR or CSV export, into signed rows deposited into one patient's mailbox. Runs on a server, never on a phone. | `@cosys/crypto`, `@cosys/peer`, `@cosys/record` |
+| [`piroh`](https://crates.io/crates/piroh) (Rust)               | The iroh endpoint `@cosys/peer` drives as its direct transport.                                                                                                                         | `iroh`                                          |
+| [`prelay`](https://crates.io/crates/prelay) (Rust)             | This crate: the relay server, `iroh-relay` with an access check.                                                                                                                        | `iroh-relay`                                    |
+
+## Licence
+
+Apache-2.0. See [LICENSE](./LICENSE).
+
+## More
+
+For further information, support and collaboration, see [cosys.work](https://cosys.work).

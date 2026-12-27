@@ -1,4 +1,5 @@
 import {
+  blankRowFields,
   bytesToHex,
   cosignMessage,
   ed25519,
@@ -70,14 +71,13 @@ export type PayRowRefusal =
   | 'unlisted';
 
 /** The columns every pay row has beyond its header: nothing unsigned acts on a record. */
-const FIXED = {
-  source: 'system',
-  supersedesId: null,
-  targetId: null,
-  glucoseMgdl: null,
-  aiModelId: null,
-  aiSuggestion: null,
-} as const;
+const FIXED = () =>
+  ({
+    source: 'system',
+    supersedesId: null,
+    targetId: null,
+    ...blankRowFields(),
+  }) as const;
 
 function headerOf(read: PayRowRead): {
   readonly id: string;
@@ -106,7 +106,7 @@ export function payRow(read: PayRowRead, recordedAt: string): SyncEntry {
     ...headerOf(read),
     kind: read.kind,
     recordedAt,
-    ...FIXED,
+    ...FIXED(),
     payload: JSON.stringify(payload),
   } as SyncEntry;
 }

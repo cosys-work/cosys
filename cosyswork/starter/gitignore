@@ -1,0 +1,4 @@
+node_modules/
+# Each device keeps its key and its rows in a folder like this. Never commit one.
+.device*/
+.mailbox/

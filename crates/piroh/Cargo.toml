@@ -1,0 +1,63 @@
+[package]
+name = "piroh"
+version = "0.1.2"
+edition = "2021"
+description = "An iroh endpoint that reaches one relay and the peers it introduces: the direct transport of the cosys peer network."
+license = "Apache-2.0"
+repository = "https://github.com/cosys-work/cosys"
+homepage = "https://cosys.work"
+readme = "README.md"
+keywords = ["iroh", "p2p", "quic", "relay", "uniffi"]
+categories = ["network-programming"]
+include = ["src/**/*.rs", "tests/**/*.rs", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
+
+[lib]
+name = "piroh"
+# cdylib for Android, staticlib for iOS later, lib so the tests can run on the host.
+crate-type = ["cdylib", "staticlib", "lib"]
+
+[dependencies]
+# `default-features = false` drops three things ADR-15 §Owed measurements asked about:
+#
+# - `portmapper`, which speaks UPnP, NAT-PMP and PCP to the LAN gateway. That is traffic to a
+#   host ADR-12 §4 never named (the clinic's router, a patient's home router) on the phone's
+#   own initiative, and it is the one piece of iroh that reaches something other than the relay
+#   or a peer the patient paired with.
+# - `metrics`, counters nobody in the app reads.
+# - `fast-apple-datapath`, which is iOS-only and meaningless on the handsets this ships to.
+#
+# `tls-ring` is the one feature that must come back: `presets::Minimal` exists only when a
+# crypto provider is compiled in.
+iroh = { version = "1", default-features = false, features = ["tls-ring"] }
+# The error type iroh's DNS resolver trait returns is built from this crate's `AnyError`.
+# Already in the tree through iroh; named here because `RelayOnlyResolver` constructs one.
+n0-error = "1"
+uniffi = { version = "0.31", features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros", "sync"] }
+thiserror = "2"
+
+[dev-dependencies]
+# An in-process relay for the host test, so the two-endpoint round trip needs no network and no
+# container. Dev-only: resolver 2 keeps these features out of the library build.
+iroh = { version = "1", default-features = false, features = ["tls-ring", "test-utils"] }
+# The access-control trait a gated relay implements, for the relay-access tests (ADR-15 §9 step
+# 3, amended 2026-09-27). Already in the tree through iroh's `test-utils`; named so the test can
+# write its own `AccessControl`. Dev-only, like the line above.
+iroh-relay = { version = "1", default-features = false, features = ["tls-ring", "server"] }
+# HMAC for the dev-relay test's tokens, the derivation `packages/peer/src/relay-access.ts` ships.
+# Already in the tree through rustls; dev-only.
+ring = "0.17"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros", "sync"] }
+
+[profile.release]
+# The APK delta is a measured number (ADR-15 §Owed measurements), so the release profile is the
+# one that ships, not the default.
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+# **Unwind, not abort** (ADR-15 §9 step 3, 2026-09-23). Two things in iroh's Android path catch
+# a panic on purpose — `netdev` probing for a JNI context nobody installed, and the DNS reader
+# doing the same — and under `abort` a caught panic is a killed app. UniFFI also turns a panic
+# into a rejected promise only when it can unwind. The size cost is recorded in ADR-15.
+panic = "unwind"

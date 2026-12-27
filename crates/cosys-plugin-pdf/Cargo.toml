@@ -1,0 +1,29 @@
+[package]
+name = "cosys-plugin-pdf"
+version = "0.1.1"
+edition = "2021"
+description = "The PDF renderer (ADR-21 §7, ADR-24 §7, PLAN M22-6): reads each page's text from a PDF in a post, for the app to show beside the pages its own rasteriser draws. A WebAssembly module."
+license = "Apache-2.0"
+repository = "https://github.com/cosys-work/cosys"
+readme = "README.md"
+keywords = ["webassembly", "plugin", "cosys"]
+categories = ["wasm"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# The module ships inside the app (ADR-01 §7, as amended 2026-10-25): the JSON out, and the
+# inflater for compressed streams, which nearly every PDF uses. The file format is read by hand.
+[dependencies]
+miniz_oxide = "=0.8.9"
+serde_json = "=1.0.150"
+
+# The same release profile as every core plugin: the same bytes on any machine.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+incremental = false
