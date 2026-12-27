@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- The README lists all the `@cosys` packages. No code changed.
+
 ## 0.4.1 (2026-12-27)
 
 - Every export, field and namespace has a doc comment, and curried functions state the type of the

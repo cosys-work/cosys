@@ -7,6 +7,8 @@
  *
  * ADR-23 §6 holds: a walk is a read. This is the TypeScript half, over an incidence list a caller
  * reads from `entry_refs`; the Rust half and SOMA's DataFusion plan come with the SOMA work.
+ *
+ * @module
  */
 
 /** A semiring: `plus` and `times` with their identities; `equals` decides when a walk has settled. */

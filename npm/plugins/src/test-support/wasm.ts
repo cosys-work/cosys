@@ -2,6 +2,8 @@
  * A WebAssembly module written byte by byte, for the host's tests: the modules that try to reach
  * more than they were granted (PLAN M22-3) are small enough to assemble here, so the suite needs no
  * second toolchain. Every value is an `i32`.
+ *
+ * @module
  */
 import { sha256Hex } from '@cosys/crypto/hash';
 

@@ -1,6 +1,6 @@
 {
   "name": "@cosys/meta",
-  "version": "0.3.0",
+  "version": "0.4.2",
   "description": "meta, the SDK for MACER and MAVEN (ADR-42): records by level, a pen-only log, archetype merges, models, views, the kernel effect signature, seals, time-based MACER (ADR-37 §15) and natural transformations, with the laws as seeded property tests. No dependencies.",
   "ring": [
     "MM",

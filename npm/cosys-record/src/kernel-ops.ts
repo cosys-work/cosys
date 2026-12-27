@@ -9,7 +9,11 @@
  *
  * A correction (`supersedesId`) is `strike_out` whatever its kind, and is read off the row, not
  * the kind.
+ *
+ * @module
  */
+
+/** The kernel operation each registered kind is a use of, by kind. */
 export const KIND_OPERATIONS: Readonly<Record<string, string>> = {
   // The substrate's own acts.
   grant: 'consent',
