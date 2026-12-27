@@ -90,8 +90,9 @@ from JSR. If you edit a skill, `cosyswork skills` keeps your version unless you 
 The npm copies are TypeScript. They run in Expo, in Bun, under `tsx` and through a bundler such as
 Vite. Plain Node refuses TypeScript inside `node_modules`. Deno uses the JSR copies.
 
-Do not install the JSR copies through npm. `@cosys/peer` then gets its own copy of `@cosys/record`,
-does not know the kinds your app registers, and sends none of their rows.
+Use version 0.5.0 or later if you install the JSR copies through npm. Before that, `@cosys/peer` got its own
+copy of `@cosys/record` and sent none of your app's rows. npm 12 also refuses that route unless you pass
+`--allow-remote=root`.
 
 ## An example
 
