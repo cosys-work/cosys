@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- The npm package has compiled JavaScript, so plain Node.js runs it. The API is the same.
+
 ## 0.5.0
 
 - No change here: the `@cosys` packages are released together.

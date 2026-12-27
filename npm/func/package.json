@@ -1,17 +1,21 @@
 {
   "name": "@cosys/func",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "A small functional standard library in TypeScript with no dependencies: pipe, Maybe, Either, Result, List, Task, named values, monoids and groups, and their laws as code that checks them. It comes with a tutorial.",
   "ring": [
     "surface"
   ],
   "license": "Apache-2.0",
   "type": "module",
-  "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "react-native": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
   "files": [
+    "dist",
     "src",
     "skills",
     "tutorial",
@@ -26,5 +30,7 @@
     "type": "git",
     "url": "git+https://github.com/cosys-work/cosys.git",
     "directory": "npm/func"
-  }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts"
 }

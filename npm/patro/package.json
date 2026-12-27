@@ -1,17 +1,21 @@
 {
   "name": "@cosys/patro",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Bikram Sambat dates in TypeScript with no dependencies: AD to BS and back for BS 1970 to 2090, month and year lengths with each year's evidence, the fiscal year from 1 Shrawan, and month names in English and Nepali (ADR-09 §B item 10, PLAN M39).",
   "ring": [
     "surface"
   ],
   "license": "Apache-2.0",
   "type": "module",
-  "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "react-native": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
   "files": [
+    "dist",
     "src",
     "skills",
     "README.md"
@@ -24,5 +28,7 @@
     "type": "git",
     "url": "git+https://github.com/cosys-work/cosys.git",
     "directory": "npm/patro"
-  }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts"
 }

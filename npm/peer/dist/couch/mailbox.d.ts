@@ -1,0 +1,81 @@
+import { type CouchClientOptions } from './client.js';
+import type { Mailbox, MailboxReceipt } from '../mailbox.js';
+/**
+ * The mailbox, over CouchDB (ADR-15 §1, §2).
+ *
+ * One database per recipient key, one document per sealed frame — which is not a coincidence
+ * but the shape ADR-14 finding 1 already forced on the wire format. The sealer had to be
+ * changed to emit one flushed chunk per message so that an exchange whose first message is a
+ * question could not deadlock; a message that is its own frame is also a message that is its
+ * own document, so the mailbox transport reuses the framing with a document boundary standing
+ * in for half-close.
+ *
+ * **The frame travels base64 in the document body.** A CouchDB document is JSON, and a sealed
+ * frame is bytes; the alternative is an attachment per frame, which costs a second request on
+ * a carrier where requests are the expensive part. The +33% is *only* paid on the mailbox path —
+ * the direct transport sends the same frames as bytes.
+ *
+ * **A document is one deposit, and the bound is on the deposit** (corrected 2026-10-16, the
+ * review of PR #121). This used to say a frame is bounded at 64 KiB by the container and the cap
+ * below enforced that, but what is deposited is a whole sealed session: a handshake, a batch per
+ * device log, and `done`. Nothing bounded the total, so an account with two logs' worth of
+ * backlog built a deposit over the cap on every run and its cursor never moved. The cap is now
+ * named for what it bounds (`MAX_DEPOSIT_BYTES`), and a depositor fills a deposit to it.
+ */
+/**
+ * Whose mail this mailbox carries, besides the recipient's.
+ *
+ * ADR-16 §2: a mailbox is named for a **relationship**, not for a person, because CouchDB grants
+ * read at the database level and a shared mailbox would let one peer see that another exists.
+ * "My son can tell my daughter wrote to me" is not acceptable unless the patient has allowed it
+ * — so by default a depositor is a member of one database and of nothing else, and a group that
+ * the patient *has* allowed to see each other is the same mechanism with a wider membership.
+ */
+export type MailboxScope = {
+    readonly kind: 'peer';
+    readonly peerKey: Uint8Array;
+} | {
+    readonly kind: 'group';
+    readonly groupId: string;
+};
+/**
+ * A mailbox database's name.
+ *
+ * ADR-15 §Spike verification: CouchDB database names match `^[a-z][a-z0-9_$()+/-]*$`, so there
+ * is no uppercase and therefore no base64. A key is addressed in lowercase hex or not at all,
+ * and a base64 name is refused by the server with a 400 rather than silently mangled. The pair
+ * form is 133 characters, which CouchDB accepts (ADR-16 §Spike).
+ */
+export declare function mailboxDatabaseName(recipientKey: Uint8Array, scope: MailboxScope): string;
+/**
+ * What `createCouchMailbox` needs: the server, whose mailbox and which of theirs. The rest is
+ * passed to `CouchClient`.
+ */
+export interface CouchMailboxOptions extends Omit<CouchClientOptions, 'database'> {
+    /** The server's base URL, without a database: `https://mailbox.example`. */
+    readonly server: string;
+    /** Whose mailbox this object points at. */
+    readonly recipientKey: Uint8Array;
+    /** Which of that recipient's mailboxes: the one for this peer, or a group they allowed. */
+    readonly scope: MailboxScope;
+    /** The depositor's identity key, hex — recorded so the server can check the allowlist. */
+    readonly fromKey?: Uint8Array;
+    /**
+     * How frames are removed once they have been applied.
+     *
+     * CouchDB reserves `_purge` for **server** admins (ADR-15 §Spike verification), and a phone
+     * must never hold a server-admin credential — so in the app this is a call to the
+     * provisioning service, which purges on the recipient's behalf against a fresh signature.
+     * Left unset, the client tries CouchDB directly, which works only where a server-admin
+     * credential legitimately exists: the clinic node, an operator's console, a test.
+     */
+    readonly purge?: (receipts: readonly MailboxReceipt[]) => Promise<void>;
+}
+/** The largest sealed blob `deposit` accepts, in raw bytes: what base64 of the cap decodes to. */
+export declare const MAX_DEPOSIT_BYTES: number;
+/**
+ * A `Mailbox` over one CouchDB database, the one `mailboxDatabaseName` names. A mailbox nobody has
+ * deposited into yet reads as empty. A deposit needs `fromKey`, and throws without it, when it is
+ * over `MAX_DEPOSIT_BYTES`, or when the server refuses it.
+ */
+export declare function createCouchMailbox(options: CouchMailboxOptions): Mailbox;

@@ -1,0 +1,295 @@
+/**
+ * The catalogue: a plugin's listing, signed by the catalogue's operator (ADR-21 §4, §7; PLAN
+ * M22-1).
+ *
+ * A marketplace plugin runs only under a listing the operator signed with the directory key, the
+ * same key that lists clinics and bridges (ADR-20 §3), and the apps pin that key, not this
+ * package (`trustedSigners`). **A listing is the manifest and who stands behind it**: the plugin's
+ * manifest, whose module SHA-256 the host checks on every load (`host.ts`), the provider's name
+ * and the regulatory approval it holds for what the plugin does (§4), its name and one line in
+ * each language saying what it does, and the dates it is valid between. Nothing in it is code.
+ *
+ * **A listing is believed offline, by anyone who holds it.** It is self-authenticating, so it may
+ * arrive from anywhere: a link or a code the provider hands out, a QR trigger, or another phone
+ * in a direct session (founder, 2026-10-25). Where it came from changes nothing; the signature,
+ * the dates and the revocations decide.
+ *
+ * **A revocation is a signed statement too** (§4): the operator's word that a plugin is no longer
+ * listed, from a moment. It ends every listing of that plugin issued at or before that moment, so
+ * a provider that meets the standards again is listed by a new listing, issued later. A revoked
+ * plugin stops loading at the next start; what the patient already shared with its provider is
+ * the patient's to end (ADR-16).
+ *
+ * The operator signs with `server/catalogue-cli.mjs`, which builds the same bytes in Node; the
+ * vectors in `listing-vectors.json` hold the two to each other.
+ *
+ * @module
+ */
+import { toBase64, fromBase64 } from '@cosys/crypto/base64';
+import { hexToBytes, sha256Hex } from '@cosys/crypto/hash';
+import { verifySignature } from '@cosys/crypto/signing';
+import { z } from 'zod';
+import { manifestSchema } from './manifest.js';
+/** How long a listing may be valid, at most; a longer one is refused whoever signed it. */
+export const LISTING_MAX_DAYS = 400;
+/** The context line a listing's signature is over, before the listing. */
+export const LISTING_CONTEXT = 'tapp-plugin-listing/v1';
+/** The context line a revocation's signature is over, before the statement. */
+export const REVOKED_CONTEXT = 'tapp-plugin-listing/revoked/v1';
+/** The link a provider hands out: `tapp://plugin/1/` and the signed listing as base64url JSON. */
+export const LISTING_LINK_PREFIX = 'tapp://plugin/1/';
+const DAY = 86_400_000;
+const HEX64 = /^[0-9a-f]{64}$/;
+const HEX128 = /^[0-9a-f]{128}$/;
+const line = (max) => z
+    .string()
+    .max(max)
+    .refine((text) => text.trim() !== '', { message: 'empty' });
+const instant = z.string().refine((text) => !Number.isNaN(Date.parse(text)), {
+    message: 'not ISO 8601',
+});
+/**
+ * The App Store's age bands (4.7.5; ADR-21 call 9, founder 2026-11-27), youngest first. A listing
+ * carries one, and the phone turns on only a plugin at or below the app's own band.
+ */
+export const AGE_BANDS = ['4+', '9+', '12+', '17+'];
+/** A listing as the catalogue accepts it, strict; a core plugin is never listed. */
+export const listingSchema = z
+    .object({
+    version: z.literal(1),
+    /** A listed plugin's manifest names its provider by key; `core` is never listed. */
+    manifest: manifestSchema.refine((manifest) => manifest.provider !== 'core', {
+        message: 'a core plugin is pinned in the build, not listed',
+    }),
+    provider: z
+        .object({
+        /** The provider as the operator checked it. */
+        name: line(120),
+        /** The regulatory approval or licence the provider holds for what the plugin does (§4). */
+        approval: line(120),
+    })
+        .strict(),
+    /** The plugin's name as the patient sees it, in each language. */
+    name: z.object({ en: line(60), ne: line(60) }).strict(),
+    /** What the plugin does, in each language, read by the patient before turning it on. */
+    summary: z.object({ en: line(280), ne: line(280) }).strict(),
+    issuedAt: instant,
+    expiresAt: instant,
+    ageRating: z.enum(AGE_BANDS).optional(),
+    contact: z
+        .string()
+        .max(200)
+        .refine((text) => CONTACT.test(text), { message: 'an e-mail address or an https: page' })
+        .optional(),
+})
+    .strict();
+/** An e-mail address, or a page on `https:`. Nothing else is a contact a report can be sent to. */
+const CONTACT = /^(?:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|https:\/\/[^\s<>]+)$/;
+/**
+ * Why a believed listing may not be turned on in an app of `appBand`, or `null` (App Store 4.7.5;
+ * ADR-21 call 9). `above`: its band is older than the app's. `unrated`: it carries none, as a
+ * listing signed before 2026-11-27 does, so the app cannot say it is within its band.
+ */
+export function ageGateProblem(listing, appBand) {
+    if (listing.ageRating === undefined)
+        return 'unrated';
+    return AGE_BANDS.indexOf(listing.ageRating) > AGE_BANDS.indexOf(appBand) ? 'above' : null;
+}
+const utf8 = (text) => new TextEncoder().encode(text);
+/**
+ * A value as canonical JSON: object keys sorted, nothing else changed. A listing is parsed and
+ * re-written as it passes between phones, so sorted keys are what make its bytes the same on
+ * every phone whatever order a writer used. `server/listing.mjs` does the same, and so does a
+ * form's listing (`@cosys/forms`).
+ */
+export function canonical(value) {
+    if (value === null || typeof value !== 'object')
+        return JSON.stringify(value);
+    if (Array.isArray(value))
+        return `[${value.map(canonical).join(',')}]`;
+    const entries = Object.entries(value)
+        .filter(([, child]) => child !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, child]) => `${JSON.stringify(key)}:${canonical(child)}`).join(',')}}`;
+}
+/** The bytes the operator signs: the context line, then the listing as canonical JSON. */
+export function listingBytes(listing) {
+    return utf8(`${LISTING_CONTEXT}\n${canonical(listing)}`);
+}
+/** The bytes a revocation's signature covers: the context line and its fields in a fixed order. */
+export function revocationBytes(statement) {
+    return utf8(`${REVOKED_CONTEXT}\n${JSON.stringify([
+        statement.version,
+        statement.claim,
+        statement.plugin,
+        statement.revokedAt,
+    ])}`);
+}
+/** A listing's name on the wire and in storage: the SHA-256 of its signed bytes, hex. */
+export function listingDigest(signed) {
+    return sha256Hex(listingBytes(signed.listing));
+}
+/** Whether `signature` over `bytes` is one of `trustedSigners`': the signer, then the signature. */
+export function signedBy(signature, bytes, signer, trustedSigners) {
+    if (typeof signer !== 'string' || !HEX64.test(signer) || !trustedSigners.includes(signer))
+        return 'signer';
+    if (typeof signature !== 'string' || !HEX128.test(signature))
+        return 'signature';
+    return verifySignature(hexToBytes(signature), bytes(), hexToBytes(signer)) ? null : 'signature';
+}
+/** Whether a revocation is the operator's, so that it may end a listing. */
+export function revocationValid(signed, trustedSigners) {
+    const statement = signed?.statement;
+    if (statement?.version !== 1 ||
+        statement.claim !== 'revoked' ||
+        typeof statement.plugin !== 'string' ||
+        typeof statement.revokedAt !== 'string' ||
+        Number.isNaN(Date.parse(statement.revokedAt))) {
+        return false;
+    }
+    return (signedBy(signed.signature, () => revocationBytes(statement), signed.signer, trustedSigners) ===
+        null);
+}
+/**
+ * Checks a listing against the keys the app trusts, the revocations it holds and the clock,
+ * offline. A plugin is shown, fetched or run only while this says `null`; a revocation that does
+ * not verify is ignored, as a listing that does not verify is.
+ */
+export function listingProblem(signed, trustedSigners, revocations, now = Date.now()) {
+    if (typeof signed !== 'object' || signed === null)
+        return 'shape';
+    if (!listingSchema.safeParse(signed.listing).success)
+        return 'shape';
+    const { listing } = signed;
+    const problem = signedBy(signed.signature, () => listingBytes(listing), signed.signer, trustedSigners);
+    if (problem !== null)
+        return problem;
+    return termProblem(listing.manifest.id, listing.issuedAt, listing.expiresAt, trustedSigners, revocations, now);
+}
+/**
+ * The checks a signed listing of any kind shares once its signature holds: at most
+ * `LISTING_MAX_DAYS` long, inside its dates with a day's grace either side, and not ended by a
+ * revocation of its id issued at or after it. Plugins and forms are one namespace of ids.
+ */
+export function termProblem(id, issuedAt, expiresAt, trustedSigners, revocations, now) {
+    const issued = Date.parse(issuedAt);
+    const expires = Date.parse(expiresAt);
+    if (expires <= issued || expires - issued > LISTING_MAX_DAYS * DAY)
+        return 'too_long';
+    // A day's grace either side, for a phone whose clock is a little wrong.
+    if (issued > now + DAY)
+        return 'not_yet';
+    if (expires < now - DAY)
+        return 'expired';
+    const revoked = revocations.some((revocation) => revocation.statement?.plugin === id &&
+        Date.parse(revocation.statement.revokedAt) >= issued &&
+        revocationValid(revocation, trustedSigners));
+    return revoked ? 'revoked' : null;
+}
+/**
+ * **The index** (App Store 4.7 asks for one; PLAN M22-1): the plugins the catalogue lists, as this
+ * phone holds it. One listing per plugin, the newest believed one, so a provider's update replaces
+ * the version it updates; a plugin whose every listing is refused is not in it.
+ */
+export function catalogueIndex(listings, trustedSigners, revocations, now = Date.now()) {
+    const index = new Map();
+    for (const signed of listings) {
+        if (listingProblem(signed, trustedSigners, revocations, now) !== null)
+            continue;
+        const id = signed.listing.manifest.id;
+        const held = index.get(id);
+        if (held === undefined ||
+            Date.parse(signed.listing.issuedAt) > Date.parse(held.listing.issuedAt))
+            index.set(id, signed);
+    }
+    return index;
+}
+/**
+ * **The index with what ended**, the rule TApp's Settings → Plugins draws by (`listedPlugins`) and
+ * the clinic's companion draws its listing cards by (PLAN M21-4): every plugin with a believed
+ * listing, the newest; and every plugin `chosen` says was chosen (turned on by a patient, added by
+ * a clinic) whose every listing has ended, shown with the newest of them as `revoked` when a
+ * revocation ended it and `lapsed` otherwise. **A listing whose shape, signer or signature fails
+ * is in neither**: nothing is said about a plugin on the strength of a statement nobody trusted.
+ */
+export function catalogueStandings(listings, trustedSigners, revocations, now, chosen) {
+    const index = catalogueIndex(listings, trustedSigners, revocations, now);
+    const out = [...index.values()].map((signed) => ({ signed, standing: 'listed' }));
+    const ended = new Map();
+    for (const signed of listings) {
+        const problem = listingProblem(signed, trustedSigners, revocations, now);
+        if (problem === null || problem === 'shape' || problem === 'signer' || problem === 'signature')
+            continue;
+        const id = signed.listing.manifest.id;
+        if (index.has(id) || !chosen(id))
+            continue;
+        const held = ended.get(id);
+        if (held === undefined ||
+            Date.parse(signed.listing.issuedAt) > Date.parse(held.signed.listing.issuedAt))
+            ended.set(id, { signed, problem });
+    }
+    for (const { signed, problem } of ended.values())
+        out.push({ signed, standing: problem === 'revoked' ? 'revoked' : 'lapsed' });
+    return out;
+}
+/** The manifest a believed listing lets the host run. */
+export function manifestOf(signed) {
+    return signed.listing.manifest;
+}
+/** A listing as a link or a long code: `LISTING_LINK_PREFIX` and base64url JSON, unpadded. */
+export function encodeListingLink(signed) {
+    const json = JSON.stringify({
+        listing: signed.listing,
+        signer: signed.signer,
+        signature: signed.signature,
+    });
+    return (LISTING_LINK_PREFIX +
+        toBase64(utf8(json)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+}
+/**
+ * The listing in a scanned, tapped or typed text, or `null` for anything else. Whitespace is
+ * ignored and the prefix is matched without regard to case, as an invite's is. The listing is not
+ * yet believed: `listingProblem` decides that.
+ */
+export function decodeListingLink(input) {
+    const trimmed = input.replace(/\s+/g, '');
+    if (trimmed.slice(0, LISTING_LINK_PREFIX.length).toLowerCase() !== LISTING_LINK_PREFIX)
+        return null;
+    try {
+        const padded = trimmed.slice(LISTING_LINK_PREFIX.length).replace(/-/g, '+').replace(/_/g, '/');
+        const bytes = fromBase64(padded + '='.repeat((4 - (padded.length % 4)) % 4));
+        const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        return signedListingOf(value);
+    }
+    catch {
+        return null;
+    }
+}
+/** A value read off the wire or from storage as a signed listing, or `null` when it is not one. */
+export function signedListingOf(value) {
+    if (typeof value !== 'object' || value === null)
+        return null;
+    const { listing, signer, signature } = value;
+    const parsed = listingSchema.safeParse(listing);
+    if (!parsed.success || typeof signer !== 'string' || typeof signature !== 'string')
+        return null;
+    return { listing: parsed.data, signer, signature };
+}
+/** A value read off the wire or from storage as a signed revocation, or `null`. */
+export function signedRevocationOf(value) {
+    if (typeof value !== 'object' || value === null)
+        return null;
+    const { statement, signer, signature } = value;
+    if (typeof statement !== 'object' || statement === null)
+        return null;
+    const { version, claim, plugin, revokedAt } = statement;
+    if (version !== 1 ||
+        claim !== 'revoked' ||
+        typeof plugin !== 'string' ||
+        typeof revokedAt !== 'string' ||
+        typeof signer !== 'string' ||
+        typeof signature !== 'string') {
+        return null;
+    }
+    return { statement: { version, claim, plugin, revokedAt }, signer, signature };
+}

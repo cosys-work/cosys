@@ -8,7 +8,7 @@ For a coding agent: [`skills/cosys-bridge/SKILL.md`](skills/cosys-bridge/SKILL.m
 
 Version 0.1.0. This is an early release and the API may change before 1.0.
 
-The package ships TypeScript sources, not compiled JavaScript: every entry in `exports` points at a `.ts` file under `src/`. You need a TypeScript-aware bundler or runtime to use it. The sources use extensionless relative imports, which Node's own ES module loader does not resolve, so a Node service should be bundled before it runs. The repository's own lab bridge bundles its entry point with esbuild (`platform: 'node'`, `format: 'esm'`, `bundle: true`) into a single file and runs that with Node 24; nothing else is installed on the machine. When type-checking against the sources, `moduleResolution: "bundler"` is the setting they are written for.
+The npm package has compiled JavaScript with type declarations, so Node.js, Bun, Deno and any bundler run it as it is. The TypeScript sources are in `src/`, and React Native and Expo read those. On JSR the package is TypeScript. It is an ES module.
 
 Tests are not part of the published package.
 

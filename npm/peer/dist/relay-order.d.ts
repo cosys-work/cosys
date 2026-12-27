@@ -1,0 +1,116 @@
+import { type OperatorEntry } from './operator-directory.js';
+/**
+ * **The order of hosts, and ours per country** (ADR-38 §5, call O2; PLAN M58-6). Pure: the caller
+ * hands in the entries it verified (`verifiedOperators`, never an entry read without its
+ * signature), our relay as `endpoint.ts` names it, and the release's table of countries.
+ *
+ * A phone listens at one relay, its home, and a dial reaches it only through that relay. So the
+ * order ADR-38 §5 gives for a session comes down to two answers:
+ *
+ * - **Where this phone listens** (`listening`): the relay of a listed operator in its country, a
+ *   local body's before a national one's, or ours where none is listed. Its signed record names
+ *   that operator by id (`DirectoryRecord.operators`), so a peer knows where to dial it.
+ * - **Which relays a dial goes through** (`dialRelays`), after the known addresses `knownFirst`
+ *   tries: the relays her record names, mapped onto entries this phone verified itself, then ours
+ *   where her country's mode keeps it.
+ *
+ * **Bootstrap**, every country's mode unless the release says otherwise: ours serves a country
+ * until an operator is listed there. A phone holding a verified entry for its country listens
+ * there and not at ours; a dial goes through ours only to a peer whose record names no operator,
+ * which is a session between two countries keeping ours until both ends have one. **Last resort**:
+ * ours stays the last relay a dial to a peer in that country names, which reaches her where she
+ * listens at ours (a phone that held no verified entry when it bound). A phone there still homes on
+ * its operator's relay alone, never on ours beside it: iroh picks a home by latency, so a second
+ * home could leave her at ours while her record names the operator (review of #697). Moving her to
+ * ours when the operator's relay stops answering, and saying so in her record, is a rebind still
+ * to be built (PLAN M58-6).
+ *
+ * **A clinic's own relay at its site** (ADR-38 §4; PLAN M58-4), from the provider's listing her
+ * pairing kept and verified, is a relay to dial that clinic through, named with its certificate's pin
+ * (`siteRelayUrl`): never a home, so a listing cannot move where she listens, and dialled only to
+ * that clinic (`siteRelays`).
+ */
+/** How a release treats our relay and mailbox in a country (call O2). */
+export type CountryMode = 'bootstrap' | 'last-resort';
+/** The release's table: ISO 3166-1 country code to mode. A country not in it is `bootstrap`. */
+export type CountryModes = Readonly<Record<string, CountryMode>>;
+export declare function countryMode(modes: CountryModes, country: string | null): CountryMode;
+/**
+ * This phone's country (ADR-38 §5): the one her verified operators' entries name when they name only
+ * one, else the one her clinic's listing names, else null, and ours serves her. **The entries come
+ * first** (coordinator's review of PLAN M58-4, 2026-12-01): a patient abroad paired with a clinic at
+ * home keeps her own country's operator, and the listing's country stands only where the entries
+ * settle none and her clinics' sites name one country.
+ */
+export declare function phoneCountry(verified: readonly OperatorEntry[], listingCountries?: readonly string[]): string | null;
+/** The operators this phone uses in its country: local bodies first, then national, by id. */
+export declare function ownOperators(verified: readonly OperatorEntry[], country: string | null): readonly OperatorEntry[];
+/** Where this phone listens, and what its record says about it. */
+export interface Listening {
+    /** The home relay, its only one: the first own operator's, or ours. */
+    readonly home: string;
+    /** The ids its signed record names, the home's first; empty while it listens at ours. */
+    readonly operators: readonly string[];
+    /**
+     * The relays it may dial through, each given its pass and never picked as home (ADR-15 §9's
+     * dial-only relays): the other verified operators' relays, and ours when it is not the home, for
+     * a peer whose record names no operator.
+     */
+    readonly dialOnly: readonly string[];
+    /**
+     * Other relays it may home on after `home`, when `home` stops answering: a clinic's desk homes
+     * on its site's relay and keeps ours here, the clinic's allowance on it (ADR-38 §4; PLAN M58-4
+     * (c)). Absent for a phone, which homes on one.
+     */
+    readonly alsoHome?: readonly string[];
+}
+export declare function listening(options: {
+    /** Our relay, as `endpoint.ts` names it. */
+    readonly ours: string;
+    /** The entries the release carries, verified: where it may listen, and its country's. */
+    readonly verified: readonly OperatorEntry[];
+    readonly country: string | null;
+    /**
+     * Entries that arrived beside peers' records, verified the same way (PLAN M58-6): relays it may
+     * dial through to reach those peers, never a home, so a peer cannot move where it listens.
+     */
+    readonly heard?: readonly OperatorEntry[];
+    /**
+     * The sites of the listings her pairings kept, verified (PLAN M58-4): relays to dial those
+     * clinics through, each named with its pin, never a home.
+     */
+    readonly sites?: readonly OperatorEntry[];
+    /**
+     * The release's table (PLAN M58-6): where her country keeps ours as the **last resort**, a phone
+     * homed at its operator's relay keeps ours as a second home, which iroh moves to only while the
+     * operator's relay does not answer and leaves as soon as it does (`alsoHome`; the first home is
+     * the preferred one). Absent or `bootstrap`, it keeps none.
+     */
+    readonly modes?: CountryModes;
+}): Listening;
+/**
+ * The relays a dial to her goes through, in order, after her known addresses. **Empty means do not
+ * dial her** (review of #697): she listens at an operator this phone holds no verified entry for,
+ * and her country keeps ours out. A dial naming no relay would go through this phone's own home,
+ * which is not where she listens, so the caller skips the dial and the mailbox carries the rows.
+ */
+export declare function dialRelays(options: {
+    readonly ours: string;
+    /** Her record's `operators`, or undefined when it names none. */
+    readonly hers: readonly string[] | undefined;
+    readonly verified: readonly OperatorEntry[];
+    readonly modes: CountryModes;
+}): readonly string[];
+/**
+ * **The relays a dial to a clinic goes through first** (ADR-38 §4; PLAN M58-4): the sites of her
+ * listing whose desk is the endpoint being dialled, or whose id her signed record names, each named
+ * with its pin. Pass only the sites of that clinic's own listing (`siteEntriesOf` over a listing
+ * that verified): a site is a way to that clinic and to nobody else.
+ */
+export declare function siteRelays(options: {
+    readonly sites: readonly OperatorEntry[] | undefined;
+    /** Her record's `operators`, or undefined when it names none. */
+    readonly hers: readonly string[] | undefined;
+    /** The endpoint id being dialled, lowercase hex. */
+    readonly endpointId: string;
+}): readonly string[];
