@@ -1,3 +1,8 @@
+/**
+ * Posts a bridge writes to the patients paired with it, one row for each of them (ADR-24 §2).
+ *
+ * @module
+ */
 import { bytesToHex } from '@cosys/crypto';
 import type { DeviceIdentity } from '@cosys/peer';
 import { createPost } from '@cosys/posts/create';

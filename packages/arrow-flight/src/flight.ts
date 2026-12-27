@@ -10,7 +10,7 @@
 
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** What the loaded addon exports: the function that starts the Flight SQL server. */
@@ -19,13 +19,14 @@ export interface FlightAddon {
   flightServe(dir: string, port: number, tokenHex: string): Promise<string>;
 }
 
-/** Where the addon is looked for when `VT_FLIGHT_ADDON` is unset: `native/flight.node` beside `src/`. */
-export const DEFAULT_ADDON: string = join(
-  dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'native',
-  'flight.node',
-);
+/**
+ * Where the addon is looked for when `VT_FLIGHT_ADDON` is unset: `native/flight.node` beside `src/`.
+ * Deno runs a package from JSR by its web address, with no folder of its own; there it is
+ * `native/flight.node` in the directory the program was started from.
+ */
+export const DEFAULT_ADDON: string = import.meta.url.startsWith('file:')
+  ? join(dirname(fileURLToPath(import.meta.url)), '..', 'native', 'flight.node')
+  : resolve('native', 'flight.node');
 
 /** The Flight addon at `env.VT_FLIGHT_ADDON` or the default build; null when neither is there. */
 export function loadFlightAddon(
@@ -33,5 +34,5 @@ export function loadFlightAddon(
 ): FlightAddon | null {
   const path = env['VT_FLIGHT_ADDON'] ?? DEFAULT_ADDON;
   if (!existsSync(path)) return null;
-  return createRequire(import.meta.url)(path) as FlightAddon;
+  return createRequire(resolve(path))(resolve(path)) as FlightAddon;
 }

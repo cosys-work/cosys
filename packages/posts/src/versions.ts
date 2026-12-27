@@ -1,3 +1,8 @@
+/**
+ * The versions of a post's payload, and the migrations between them (ADR-24 §7, ADR-02 §4).
+ *
+ * @module
+ */
 import { registerMigration, type MigrationPair, type Payload } from '@cosys/record/versions';
 
 /**

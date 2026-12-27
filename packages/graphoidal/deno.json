@@ -1,0 +1,19 @@
+{
+  "name": "@cosys/graphoidal",
+  "version": "0.4.1",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {},
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "skills/**/*.md",
+      "tutorial/**/*.md",
+      "README.md",
+      "LICENSE",
+      "CHANGELOG.md"
+    ]
+  }
+}
