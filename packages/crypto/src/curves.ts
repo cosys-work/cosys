@@ -14,7 +14,7 @@
  * @module
  */
 
-import { x25519 } from '@noble/curves/ed25519.js';
+import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
@@ -52,6 +52,24 @@ export function x25519PublicKey(secretKey: Uint8Array): Uint8Array {
  */
 export function x25519SharedSecret(secretKey: Uint8Array, publicKey: Uint8Array): Uint8Array {
   return x25519.getSharedSecret(secretKey, publicKey);
+}
+
+/**
+ * The X25519 public key that an Ed25519 public key maps to (the birational map, RFC 7748 §4.1),
+ * so something can be sealed to a peer's identity key with no key of its own exchanged first
+ * (founder, 2026-11-11: the family key's hand-over is sealed to the member's own peer key,
+ * ADR-24 §2). `@noble`'s own conversion, in the version ADR-03 pins.
+ */
+export function x25519FromEd25519Public(publicKey: Uint8Array): Uint8Array {
+  return ed25519.utils.toMontgomery(publicKey);
+}
+
+/**
+ * The X25519 secret key that goes with `x25519FromEd25519Public` of the same identity, from the
+ * 32-byte Ed25519 secret key (the seed), so the holder of an identity opens what was sealed to it.
+ */
+export function x25519FromEd25519Secret(secretKey: Uint8Array): Uint8Array {
+  return ed25519.utils.toMontgomerySecret(secretKey);
 }
 
 /** HKDF (RFC 5869) over SHA-256: extract with `salt`, expand with `info` to `length` bytes. */

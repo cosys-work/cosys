@@ -323,6 +323,35 @@ export const keptRecordSchema: z.ZodObject<
 export type KeptRecord = z.infer<typeof keptRecordSchema>;
 
 /**
+ * What a holder did about one derived artifact an erased row was an input to (ADR-27 §3, rule 2;
+ * call 5): rebuilt without the row, or, for a trained model, retired and retrained without it by
+ * `retrainBy`, within 90 days of the request. `artifact` is the artifact's row; `kind` its
+ * `derived:` kind.
+ */
+export const derivedAnswerSchema: z.ZodObject<
+  {
+    artifact: z.ZodString;
+    kind: z.ZodString;
+    action: z.ZodEnum<{
+      rebuilt: 'rebuilt';
+      retired: 'retired';
+    }>;
+    retrainBy: z.ZodOptional<z.ZodString>;
+  },
+  z.core.$strict
+> = z
+  .strictObject({
+    artifact: z.string().min(1).max(64),
+    kind: z.string().regex(/^derived:[a-z]{1,20}$/),
+    action: z.enum(['rebuilt', 'retired']),
+    retrainBy: z.string().max(40).optional(),
+  })
+  .refine((answer) => (answer.action === 'retired') === (answer.retrainBy !== undefined), {
+    message: 'a retired model names the day it is retrained by, and a rebuilt artifact names none',
+  });
+export type DerivedAnswer = z.infer<typeof derivedAnswerSchema>;
+
+/**
  * A holder's signed answer to an erasure request. An archive states its backup window and an
  * install has none to state; only an archive may carry `blind` or `kept`; and the outcome is
  * `complete` exactly when nothing in scope remains.
@@ -348,6 +377,7 @@ export const erasureReceiptPayloadSchema: z.ZodObject<
     beyondReach: z.ZodLiteral<typeof BEYOND_REACH>;
     blind: z.ZodOptional<z.ZodString>;
     kept: z.ZodOptional<typeof keptRecordSchema>;
+    derived: z.ZodOptional<z.ZodArray<typeof derivedAnswerSchema>>;
     signature: z.ZodString;
   },
   z.core.$strict
@@ -404,6 +434,12 @@ export const erasureReceiptPayloadSchema: z.ZodObject<
      * it there and not only in the consent text. Archive receipts only.
      */
     kept: keptRecordSchema.optional(),
+    /**
+     * ADR-17 §4 as amended 2026-11-11 (ADR-27 §3, rule 2; PLAN M28-2): what was done about each
+     * derived artifact a removed row was an input to, as the holder found from the artifact's
+     * input manifest. Absent, a receipt's bytes are what they were before the field existed.
+     */
+    derived: z.array(derivedAnswerSchema).min(1).max(64).optional(),
     signature: signatureHex,
   })
   .refine((receipt) => (receipt.holder === 'archive') === (receipt.backups !== undefined), {
@@ -424,3 +460,34 @@ export const erasureReceiptPayloadSchema: z.ZodObject<
 
 /** An erasure receipt's payload as parsed. */
 export type ErasureReceiptPayload = z.infer<typeof erasureReceiptPayloadSchema>;
+
+/**
+ * A desk's signed statement that it holds an erasure request (ADR-17 §6 and §9 item 4 as amended
+ * 2026-12-17; PLAN M67-3). Not an answer: it says the request reached the holder, and the patient's
+ * phone shows *delivered* on it and on nothing else. The row's header binds which desk said so
+ * (`deviceId`) and when (`occurredAt`); the payload names the request by id and digest, as a
+ * receipt does, so it cannot be re-pointed at another ask.
+ */
+export const erasureHeldPayloadSchema: z.ZodObject<
+  {
+    peer: z.ZodString;
+    requester: z.ZodString;
+    requestId: z.ZodString;
+    requestHash: z.ZodString;
+    signature: z.ZodString;
+  },
+  z.core.$strict
+> = z.strictObject({
+  /** The holder that holds it, whose key the signature verifies against. */
+  peer: peerKeyHex,
+  /** The patient who asked. */
+  requester: peerKeyHex,
+  /** The `erasure_request` row it holds. */
+  requestId: z.string().min(1).max(64),
+  /** And its digest. */
+  requestHash: digestHex,
+  signature: signatureHex,
+});
+
+/** An `erasure_held` payload as parsed. */
+export type ErasureHeldPayload = z.infer<typeof erasureHeldPayloadSchema>;

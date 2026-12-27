@@ -1,7 +1,8 @@
 import {
+  bytesToHex,
   concatBytes,
   createByteReader,
-  randomBytes,
+  sha256 as sha256Digest,
   STREAM_CHUNK_BYTES,
   ulid,
   x25519,
@@ -14,7 +15,11 @@ import {
   type HandshakeHalf,
 } from './identity.ts';
 import {
+  MAX_BATCH_ENTRIES,
+  MAX_STATEMENTS,
+  MAX_WANTED_MODULES,
   MESSAGE_TYPE,
+  MODULE_MAX_BYTES,
   ProtocolError,
   syncEntrySchema,
   type AttachmentBody,
@@ -22,10 +27,16 @@ import {
   type Message,
   type SyncEntry,
 } from './messages.ts';
-import { projectsItself, type RowView } from './deps.ts';
+import {
+  attachmentsTravel,
+  companionsOf,
+  projectsItself,
+  readVersions,
+  type RowView,
+} from './deps.ts';
 import { honourRevocations } from './revocation.ts';
 import type { PeerStore } from './store.ts';
-import { PeerStreamError, type ConnectionPath, type PeerStream } from './transport.ts';
+import { PeerStreamError, type ConnectionPath, type PeerReach, type PeerStream } from './transport.ts';
 import {
   encodeHandshake,
   frameHandshake,
@@ -35,6 +46,8 @@ import {
   sealMessages,
   wireRowBytes,
 } from './wire.ts';
+import { environment } from './environment.ts';
+import { downgradeView } from './versions.ts';
 
 /**
  * One sync, end to end: greet, say how far you have got, send what the other side lacks.
@@ -79,6 +92,38 @@ const ATTACHMENT_CHUNK_BYTES = 32 * 1024;
 
 /** `cursorsBodySchema.haveAttachments` refuses more than this, so no more is ever sent. */
 const MAX_HAVE_ATTACHMENTS = 1024;
+
+/** The most JSON one `statements` message carries, leaving room for its envelope. */
+const STATEMENTS_MESSAGE_BYTES = 48 * 1024;
+/**
+ * A statement larger than this is not offered. A plugin's listing is a few hundred bytes; a form's
+ * carries the form, forty fields in two languages at most (`@cosys/forms`), which fits.
+ */
+const STATEMENT_MAX_BYTES = 40 * 1024;
+
+/**
+ * **The plugin catalogue's port** (ADR-21 §7, *Built from 2026-10-25*): what a phone holds of the
+ * catalogue, offered to a peer, and what the peer offers back. A listing and a revocation are
+ * signed by the operator and self-authenticating, so they pass between phones like gossip; a
+ * module is asked for by the digest a listing the asker believes pins, and kept only when its
+ * bytes are that digest, whoever sent them (§7: *"refuses a module whose digest is not the one
+ * the listing pins, whoever sent it"*).
+ *
+ * The session knows nothing of plugins: it carries statements unread and checks a module's
+ * digest, and the app's catalogue decides what any of it is.
+ */
+export interface CataloguePort {
+  /** Every signed statement this side holds, to offer the peer. */
+  statements(): Promise<readonly unknown[]>;
+  /** The modules this side wants, by SHA-256 hex; at most `MAX_WANTED_MODULES` are asked for. */
+  wantedModules(): Promise<readonly string[]>;
+  /** A module's bytes by SHA-256 hex, when this side holds it. */
+  readModule(sha256: string): Promise<Uint8Array | null>;
+  /** Statements the peer sent, unread; returns how many were kept. */
+  takeStatements(items: readonly unknown[]): Promise<number>;
+  /** A module this side asked for, whose bytes are that digest; returns whether it was kept. */
+  putModule(sha256: string, bytes: Uint8Array): Promise<boolean>;
+}
 
 /**
  * What `runSession` needs: this device's identity and store, what it will tell this peer, and which
@@ -137,10 +182,53 @@ export interface SessionOptions {
    * direct session later runs, the peer's cursor is already past that row and the session would
    * never select it again, so without this *waiting for step 3* would mean waiting for ever.
    * The caller decides which attachments these are and has already asked the view about each
-   * row; the session sends them only when this view carries attachments at all, and skips any
+   * row, by `attachmentsTravel` (2026-10-30: per row, so a post's photograph offered to a cohort
+   * member whose view carries no attachments still goes, through a view that answers per row).
+   * A view that carries none and has no per-row answer is offered nothing; the session skips any
    * digest the peer said it holds.
    */
   readonly offerAttachments?: readonly AttachmentBody[];
+  /**
+   * Files of rows **this side signed itself**, sent to a peer that holds the rows, whatever
+   * `authors` and the view say (2026-11-02, ADR-20 §16 as amended; PLAN M27-4). `authors` and the
+   * view guard a record this side holds for someone else; these are this side's own: a clinic's
+   * clip for an education row it signed, which reached the phone by the mailbox without its bytes.
+   * The caller names only such files. The session skips any digest the peer said it holds.
+   */
+  readonly ownAttachments?: readonly AttachmentBody[];
+  /**
+   * Rows this side owes the peer, sent as they are after its own logs, whatever `authors` and the
+   * view say (ADR-35 §7; PLAN M51-8): what a clinic signed for her, its erasure receipts, the
+   * requests it co-signed. `authors` and the view guard a record this side holds for someone else;
+   * these are already the peer's to have, and the caller names only such rows. They travel with no
+   * view name, as a mailbox deposit's do, so the peer's record of what this side shares is not
+   * touched; the peer keeps one copy of each id, so a row that also came by the mailbox is skipped.
+   */
+  readonly owedRows?: readonly SyncEntry[];
+  /** What travels beside the owed rows (a clinic's own listing beside a co-signed request). */
+  readonly owedEntries?: readonly unknown[];
+  /**
+   * Statements this side's account puts beside every batch it sends under its view, after what the
+   * view puts there, as room allows (`MAX_BATCH_ENTRIES`): the account's signed install rows (ADR-34
+   * §4 as amended; PLAN M48-2), as a mailbox deposit carries them. Absent, none.
+   */
+  readonly besideEntries?: readonly unknown[];
+  /**
+   * How far this side's own record says it has read each log for this peer, under the share it
+   * sends under now (B6-02). The peer's cursor is the highest row it holds from a log, and a
+   * narrower view before this one may have sent it a later row while passing over earlier ones: a
+   * post under the posts route alone, then a share that lets readings through. Each log is sent
+   * from the lower of the two, so what the share lets through from before still goes; rows the
+   * peer holds arrive again and are skipped by id. A log this map does not name is sent from the
+   * peer's cursor; one it names as null, from its first row. Absent, the peer's cursor alone.
+   */
+  readonly sendFrom?: ReadonlyMap<string, string | null>;
+  /**
+   * Called with what each arriving batch carried beside its rows, **before** those rows are
+   * admitted, so a statement that changes who may write here (an install's retirement) is in
+   * force for them. Absent, entries are read only by `admit`.
+   */
+  readonly takeEntries?: (entries: readonly unknown[]) => Promise<void>;
   /**
    * Whether an arriving row may land here at all, asked of each row after it parses and before
    * anything is written or acted on. A refused row is counted as rejected.
@@ -151,9 +239,25 @@ export interface SessionOptions {
    * would name the patient's own rows. `src/data/peer/sync.ts` refuses them there for the
    * mailbox, and hands the same rule in here so a live session cannot be the way round it.
    * Absent means every parsed row is admitted, which is what this package's own tests and the
-   * loopback want.
+   * loopback want. `entries` are the statements the batch carried beside its rows
+   * (`batchBodySchema`), which a row such as a forwarded lab result is checked against.
    */
-  readonly admit?: (row: SyncEntry) => boolean;
+  readonly admit?: (row: SyncEntry, entries: readonly unknown[]) => boolean;
+  /**
+   * The stop-and-remove revocations this side has already honoured, and where to keep the ones a
+   * session honours (PLAN M50-10; `honourRevocations`). Absent, each delivery honours every one
+   * it carries, as before.
+   */
+  readonly honoured?: {
+    readonly held: () => Promise<ReadonlySet<string>>;
+    readonly keep: (ids: readonly string[]) => Promise<void>;
+  };
+  /**
+   * The plugin catalogue, when this side speaks it (`CataloguePort`). Absent, the session neither
+   * offers nor asks for anything of it, and tells the peer so by leaving `catalogue` off its
+   * cursors.
+   */
+  readonly catalogue?: CataloguePort;
   /** The session id the initiator sends. Default a fresh ULID; a responder ignores it. */
   readonly sessionId?: string;
   /** Rows per read from the store. Default 200. */
@@ -175,6 +279,11 @@ export interface SyncResult {
   readonly peerIdentityKey: Uint8Array | null;
   /** How the connection ran, as the stream reported it when the session ended. */
   readonly path: ConnectionPath;
+  /**
+   * Where the peer was reached on an IP path when the session ended, or null over a relay or a
+   * transport with no addresses (PLAN M58-7 (c)): what the sync keeps as her known addresses.
+   */
+  readonly reach: PeerReach | null;
   /** Rows and attachments this side sent, and the sealed bytes it wrote after the handshake. */
   readonly sent: { readonly rows: number; readonly attachments: number; readonly bytes: number };
   /**
@@ -191,6 +300,16 @@ export interface SyncResult {
     readonly bytes: number;
     /** Rows this session destroyed because a peer revoked them (ADR-16 §1). */
     readonly revoked: number;
+  };
+  /**
+   * What of the plugin catalogue crossed: statements sent and kept, modules sent and kept. All
+   * zero when either side does not speak it.
+   */
+  readonly catalogue: {
+    readonly statementsSent: number;
+    readonly statementsKept: number;
+    readonly modulesSent: number;
+    readonly modulesKept: number;
   };
   /** Where each device log stands once the session ends. ADR-14 §Owed measurements. */
   readonly cursors: readonly Cursor[];
@@ -254,6 +373,9 @@ function deferred<T>(): Deferred<T> {
  * again later. It still throws for a protocol or cryptographic failure, which is a different
  * thing entirely: a peer that cannot be authenticated is not a peer having a bad signal.
  */
+/** Rows in one batch of owed rows: the batch schema's cap. */
+const MAX_OWED_BATCH_ROWS = 512;
+
 export async function runSession(stream: PeerStream, options: SessionOptions): Promise<SyncResult> {
   const guard = quietGuard(stream, options.idleMs ?? SESSION_IDLE_MS);
   try {
@@ -293,6 +415,7 @@ function quietGuard(stream: PeerStream, idleMs: number): { stream: PeerStream; s
     stream: {
       remoteKey: stream.remoteKey,
       path: () => stream.path(),
+      ...(stream.reach === undefined ? {} : { reach: stream.reach }),
       async send(bytes) {
         arm();
         await guarded(stream.send(bytes));
@@ -326,7 +449,7 @@ function quietGuard(stream: PeerStream, idleMs: number): { stream: PeerStream; s
 }
 
 async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<SyncResult> {
-  const now = options.now ?? (() => Date.now());
+  const now = options.now ?? (() => environment().now());
   const started = now();
   const batchRows = options.batchRows ?? BATCH_ROWS;
 
@@ -340,6 +463,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
     bytes: 0,
     revoked: 0,
   };
+  const catalogue = { statementsSent: 0, statementsKept: 0, modulesSent: 0, modulesKept: 0 };
   let firstMessageMs: number | null = null;
   let reason: string | undefined;
   let peerSaidDone = false;
@@ -361,8 +485,8 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
   // Seeded from the app's CSPRNG (`expo-crypto`, via `deps.ts`). Unseeded, `@noble` reaches for
   // `globalThis.crypto`, which Hermes does not have: the first real sync on a Galaxy M16 threw
   // here while every Node test passed (2026-09-23).
-  const ephemeral = x25519.keygen(randomBytes(32));
-  const nonceBase = randomBytes(16);
+  const ephemeral = x25519.keygen(environment().random(32));
+  const nonceBase = environment().random(16);
 
   const mine = (sessionId: string): HandshakeHalf => ({
     identityKey: options.identity.publicKey,
@@ -378,7 +502,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
   let peer: Awaited<ReturnType<typeof readHandshake>>;
 
   if (options.isInitiator) {
-    sessionId = options.sessionId ?? ulid();
+    sessionId = options.sessionId ?? ulid(environment().now());
     myHelloBytes = encodeHandshake({ sessionId, role: 'initiator', half: mine(sessionId) });
     await stream.send(frameHandshake(myHelloBytes));
     peer = await readHandshake(reader);
@@ -418,7 +542,17 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
     have: readonly Cursor[];
     wantAttachments: boolean;
     haveAttachments: readonly string[];
+    catalogue?: { readonly wantModules: readonly string[] };
+    payloadVersions?: Readonly<Record<string, number>>;
   }>();
+
+  // The modules this side asks for, exactly as sent: a module message for any other digest is
+  // read past and dropped.
+  const wanted = new Set(
+    options.catalogue === undefined
+      ? []
+      : [...new Set(await options.catalogue.wantedModules())].slice(0, MAX_WANTED_MODULES),
+  );
 
   /** What we will say, in order. Blocks once on the peer's cursors, then streams. */
   async function* outgoing(): AsyncIterable<Message> {
@@ -428,10 +562,17 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
         have: [...(await options.store.cursors())],
         wantAttachments: options.wantAttachments ?? true,
         haveAttachments: [...advertised],
+        ...(options.catalogue === undefined ? {} : { catalogue: { wantModules: [...wanted] } }),
+        // The payload versions this build reads, so the peer downgrades nothing it need not (M30-5).
+        ...(Object.keys(readVersions()).length === 0
+          ? {}
+          : { payloadVersions: { ...readVersions() } }),
       },
     };
 
     const want = await peerCursors.promise;
+    // What leaves goes as the payload versions the peer reads (PLAN M30-5).
+    const view = downgradeView(options.view, want.payloadVersions ?? {});
     const wantedFrom = new Map(want.have.map((cursor) => [cursor.deviceId, cursor.lastUlid]));
     const sentIds: string[] = [];
     let batches = 0;
@@ -439,7 +580,11 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
     // ADR-15 §4's forwarding invariant, and the only place it can be enforced: a projection
     // narrows a row, and nothing narrows a row that should not have been selected at all.
     for (const cursor of options.authors ? await options.store.cursors() : []) {
-      let after = wantedFrom.get(cursor.deviceId) ?? null;
+      let after = lowerCursor(
+        wantedFrom.get(cursor.deviceId) ?? null,
+        options.sendFrom,
+        cursor.deviceId,
+      );
       for (;;) {
         const rows = await options.store.rowsSince(cursor.deviceId, after, batchRows);
         if (rows.length === 0) break;
@@ -451,12 +596,15 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
         // row can be narrowed. There is no path from `store` to `stream` that misses it.
         const projected: SyncEntry[] = [];
         for (const row of rows) {
-          const shown = options.view.project(row);
+          const shown = view.project(row);
           if (shown === null) continue;
           projected.push(shown);
           // A row's attachments follow it only when it travels as itself: a retraction under a
-          // correction's id is news about the correction, and its photographs stay here.
-          if (projectsItself(options.view, row)) sentIds.push(row.id);
+          // correction's id is news about the correction, and its photographs stay here. And
+          // only when the view says this row's files go (`attachmentsTravel`, 2026-10-30): a
+          // view with no answer for the row falls back to its own per-view rule.
+          if (projectsItself(options.view, row) && attachmentsTravel(options.view, row))
+            sentIds.push(row.id);
         }
 
         // A batch is one sealed chunk, so it is filled by bytes rather than by row count: a
@@ -468,6 +616,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
 
         const flush = (): Message | null => {
           if (held.length === 0) return null;
+          const entries = [...companionsOf(options.view, held), ...(options.besideEntries ?? [])];
           const message: Message = {
             type: MESSAGE_TYPE.batch,
             // The view's name travels with the rows, as it does in a mailbox deposit, so the
@@ -477,6 +626,8 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
               after: heldAfter,
               rows: held,
               view: options.view.name,
+              // What the view puts beside these rows (a lab bridge's entry), once each.
+              ...(entries.length === 0 ? {} : { entries: entries.slice(0, MAX_BATCH_ENTRIES) }),
             },
           };
           heldAfter = held[held.length - 1]!.id;
@@ -502,6 +653,31 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
       }
     }
 
+    // What this side owes the peer (`owedRows`), in batches of its own, under the same byte cap.
+    const owed = [...(options.owedRows ?? [])];
+    const owedEntries = (options.owedEntries ?? []).slice(0, MAX_BATCH_ENTRIES);
+    for (let start = 0; start < owed.length;) {
+      const rows: SyncEntry[] = [];
+      let bytes = 0;
+      while (start < owed.length && rows.length < MAX_OWED_BATCH_ROWS) {
+        const size = wireRowBytes(owed[start]!);
+        if (rows.length > 0 && bytes + size > MAX_BATCH_BYTES) break;
+        rows.push(owed[start]!);
+        bytes += size;
+        start += 1;
+      }
+      sent.rows += rows.length;
+      yield {
+        type: MESSAGE_TYPE.batch,
+        body: {
+          deviceId: options.identity.deviceId,
+          after: null,
+          rows,
+          ...(owedEntries.length === 0 ? {} : { entries: owedEntries }),
+        },
+      };
+    }
+
     // **One empty batch to say what the window is**, when nothing else would (ADR-18 §6). The
     // mailbox does this on its first deposit; a live session is cheap enough to do it every
     // time, and a receiver that already knows is told the same fact again.
@@ -517,9 +693,16 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
       };
     }
 
-    if (options.view.attachments && want.wantAttachments) {
+    if (want.wantAttachments) {
       const held = new Set(want.haveAttachments);
-      const offered = options.authors ? (options.offerAttachments ?? []) : [];
+      // The caller asked the view about each offered file's row (`offerAttachments`), which a
+      // view that answers per row is trusted to have had asked; a view that carries none and has
+      // no per-row answer is offered nothing, whatever the caller passed.
+      const offers = options.view.attachments || options.view.rowAttachments !== undefined;
+      const offered = [
+        ...(options.authors && offers ? (options.offerAttachments ?? []) : []),
+        ...(options.ownAttachments ?? []),
+      ];
       const queued = new Set<string>();
       const announced = new Set<string>();
       for (const item of [...(await options.store.attachmentsFor(sentIds)), ...offered]) {
@@ -550,8 +733,54 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
       }
     }
 
+    if (options.catalogue !== undefined && want.catalogue !== undefined) {
+      yield* catalogueMessages(options.catalogue, want.catalogue.wantModules);
+    }
+
     weSaidDone = true;
     yield { type: MESSAGE_TYPE.done };
+  }
+
+  /** The catalogue's statements, packed by size, then each module the peer asked for and is here. */
+  async function* catalogueMessages(
+    port: CataloguePort,
+    wantModules: readonly string[],
+  ): AsyncIterable<Message> {
+    let items: unknown[] = [];
+    let bytes = 0;
+    for (const item of await port.statements()) {
+      const size = new TextEncoder().encode(JSON.stringify(item) ?? '').length;
+      if (size === 0 || size > STATEMENT_MAX_BYTES) continue;
+      if (
+        items.length === MAX_STATEMENTS ||
+        (items.length > 0 && bytes + size > STATEMENTS_MESSAGE_BYTES)
+      ) {
+        catalogue.statementsSent += items.length;
+        yield { type: MESSAGE_TYPE.statements, body: { items } };
+        items = [];
+        bytes = 0;
+      }
+      items.push(item);
+      bytes += size;
+    }
+    if (items.length > 0) {
+      catalogue.statementsSent += items.length;
+      yield { type: MESSAGE_TYPE.statements, body: { items } };
+    }
+
+    for (const sha256 of new Set(wantModules)) {
+      const module = await port.readModule(sha256);
+      if (module === null || module.length === 0 || module.length > MODULE_MAX_BYTES) continue;
+      if (bytesToHex(sha256Digest(module)) !== sha256) continue;
+      yield { type: MESSAGE_TYPE.module, body: { sha256, byteSize: module.length } };
+      for (let offset = 0; offset < module.length; offset += ATTACHMENT_CHUNK_BYTES) {
+        yield {
+          type: MESSAGE_TYPE.chunk,
+          bytes: module.subarray(offset, Math.min(offset + ATTACHMENT_CHUNK_BYTES, module.length)),
+        };
+      }
+      catalogue.modulesSent += 1;
+    }
   }
 
   async function send(): Promise<void> {
@@ -572,15 +801,50 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
    */
   async function linkHeld(meta: AttachmentBody): Promise<boolean> {
     if (!(await options.store.hasAttachment(meta.sha256))) return false;
-    const parts: Uint8Array[] = [];
-    for await (const part of options.store.readAttachment(meta.sha256)) parts.push(part);
-    return options.store.putAttachment(meta, concatBytes(parts));
+    return options.store.putAttachment(meta, options.store.readAttachment(meta.sha256));
   }
 
-  /** An attachment being assembled. Nothing is committed until the digest matches. */
-  let pending: { meta: AttachmentBody; parts: Uint8Array[]; length: number } | null = null;
+  /**
+   * An attachment or a module being assembled. Nothing is committed until the digest matches. A
+   * module nobody asked for is still read to its end, so the chunks after it are not taken for
+   * something else, and then dropped.
+   *
+   * *2026-10-30 (ADR-03 rule 7, PLAN M26-3):* **an attachment is streamed, never assembled.** Its
+   * chunks go to the store as they arrive, through a channel that holds one chunk and makes the
+   * receive loop wait until the store has taken it, so a 20 MB photograph never sits here whole.
+   * The store checks the digest at the end and keeps nothing on a mismatch; a session that ends
+   * part way fails the channel, and the store drops what it had. A module (a plugin, bounded by
+   * the catalogue) is still assembled.
+   */
+  let pending:
+    | {
+        kind: 'attachment';
+        meta: AttachmentBody;
+        channel: ChunkChannel;
+        put: Promise<boolean>;
+        length: number;
+      }
+    | { kind: 'module'; sha256: string; byteSize: number; parts: Uint8Array[]; length: number }
+    | null = null;
+
+  /** Ends an attachment that will get no more bytes, so its store call settles and keeps nothing. */
+  async function abandonPending(why: string): Promise<void> {
+    if (pending?.kind !== 'attachment') return;
+    const { channel, put } = pending;
+    pending = null;
+    channel.fail(new Error(why));
+    await put;
+  }
 
   async function receive(): Promise<void> {
+    try {
+      await receiveMessages();
+    } finally {
+      await abandonPending('the session ended part way through a file');
+    }
+  }
+
+  async function receiveMessages(): Promise<void> {
     for await (const message of openMessages(
       keys.receive,
       peer.half.nonceBase,
@@ -596,6 +860,10 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
             have: message.body.have,
             wantAttachments: message.body.wantAttachments,
             haveAttachments: message.body.haveAttachments,
+            ...(message.body.catalogue === undefined ? {} : { catalogue: message.body.catalogue }),
+            ...(message.body.payloadVersions === undefined
+              ? {}
+              : { payloadVersions: message.body.payloadVersions }),
           });
           break;
 
@@ -604,11 +872,14 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
           received.rows += message.body.rows.length;
           // Row by row, and a row that does not parse costs one row. See `batchBodySchema`.
           const rows: SyncEntry[] = [];
+          const entries = message.body.entries ?? [];
+          if (entries.length > 0 && options.takeEntries !== undefined)
+            await options.takeEntries(entries);
           for (const row of message.body.rows) {
             const parsed = syncEntrySchema.safeParse(row);
             if (!parsed.success) received.rejected += 1;
             // Parsed is not the same as admitted: see `SessionOptions.admit`.
-            else if (options.admit !== undefined && !options.admit(parsed.data))
+            else if (options.admit !== undefined && !options.admit(parsed.data, entries))
               received.rejected += 1;
             else rows.push(parsed.data);
           }
@@ -626,7 +897,11 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
           if (revocations.length > 0) {
             const report = await honourRevocations(options.store, revocations, {
               holderDeviceId: options.identity.deviceId,
+              ...(options.honoured === undefined
+                ? {}
+                : { honoured: await options.honoured.held() }),
             });
+            await options.honoured?.keep(report.honoured);
             received.revoked += report.removed;
           }
           break;
@@ -636,6 +911,7 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
           const meta = message.body;
           // No bytes follow for a digest this side said it holds, or already took this session:
           // the attachment is a second name for bytes that are here (see the send loop).
+          await abandonPending('another attachment began before this one ended');
           if (advertised.has(meta.sha256) || committed.has(meta.sha256)) {
             pending = null;
             const ok = await linkHeld(meta);
@@ -645,17 +921,59 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
           }
           // An unfinished one is abandoned rather than committed short: its digest is its
           // name, and the next session will simply not see it in `haveAttachments`.
-          pending = { meta, parts: [], length: 0 };
+          const channel = createChunkChannel();
+          const put = options.store.putAttachment(meta, channel.chunks).catch(() => false);
+          // A store that answers without reading (an id it already holds) frees the channel.
+          void put.finally(() => channel.close());
+          pending = { kind: 'attachment', meta, channel, put, length: 0 };
           break;
         }
+
+        case MESSAGE_TYPE.statements:
+          // Unread here and believed only by the app's catalogue; a side that never said it speaks
+          // the catalogue was not offered any, and takes none.
+          if (options.catalogue !== undefined)
+            catalogue.statementsKept += await options.catalogue.takeStatements(message.body.items);
+          break;
+
+        case MESSAGE_TYPE.module:
+          await abandonPending('a module began before the attachment ended');
+          pending = {
+            kind: 'module',
+            sha256: message.body.sha256,
+            byteSize: message.body.byteSize,
+            parts: [],
+            length: 0,
+          };
+          break;
 
         case MESSAGE_TYPE.chunk: {
           if (pending === null) throw new ProtocolError('attachment bytes with no attachment');
           received.bytes += message.bytes.length;
-          pending.parts.push(message.bytes);
           pending.length += message.bytes.length;
+          if (pending.kind === 'module') {
+            pending.parts.push(message.bytes);
+            if (pending.length < pending.byteSize) break;
+            const bytes = concatBytes(pending.parts);
+            const asked = wanted.has(pending.sha256) && options.catalogue !== undefined;
+            if (
+              asked &&
+              bytes.length === pending.byteSize &&
+              bytesToHex(sha256Digest(bytes)) === pending.sha256 &&
+              (await options.catalogue!.putModule(pending.sha256, bytes))
+            ) {
+              catalogue.modulesKept += 1;
+              wanted.delete(pending.sha256);
+            }
+            pending = null;
+            break;
+          }
+          // Waits until the store took the chunk: the backpressure that keeps one file out of
+          // memory reaches the transport from here.
+          await pending.channel.push(message.bytes);
           if (pending.length >= pending.meta.byteSize) {
-            const ok = await options.store.putAttachment(pending.meta, concatBytes(pending.parts));
+            pending.channel.end();
+            const ok = await pending.put;
             if (ok) {
               received.attachments += 1;
               committed.add(pending.meta.sha256);
@@ -709,8 +1027,10 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
     status: complete ? 'complete' : 'interrupted',
     peerIdentityKey: peer.half.identityKey,
     path: stream.path(),
+    reach: reachOf(stream),
     sent,
     received,
+    catalogue,
     cursors: await options.store.cursors(),
     peerHave,
     sentThrough: complete
@@ -724,3 +1044,103 @@ async function runGuarded(stream: PeerStream, options: SessionOptions): Promise<
 
 /** Exported for the harness: the container's chunk size, which bounds a send's memory. */
 export const SESSION_CHUNK_BYTES = STREAM_CHUNK_BYTES;
+
+/**
+ * One file's bytes on their way to a store, one chunk at a time (PLAN M26-3). `push` resolves
+ * when the store has taken the chunk, so the receiver reads the next message only then and holds
+ * at most one chunk besides the one being written. `end` says the bytes are complete, `fail`
+ * that they never will be, and `close` that the store stopped reading, after which a push is
+ * dropped at once.
+ */
+interface ChunkChannel {
+  readonly chunks: AsyncIterable<Uint8Array>;
+  push(chunk: Uint8Array): Promise<void>;
+  end(): void;
+  fail(error: Error): void;
+  close(): void;
+}
+
+function createChunkChannel(): ChunkChannel {
+  let held: Uint8Array | null = null;
+  let ended = false;
+  let failure: Error | null = null;
+  let closed = false;
+  let wakeReader: (() => void) | null = null;
+  let wakeWriter: (() => void) | null = null;
+  const reader = () => {
+    const wake = wakeReader;
+    wakeReader = null;
+    wake?.();
+  };
+  const writer = () => {
+    const wake = wakeWriter;
+    wakeWriter = null;
+    wake?.();
+  };
+  const close = () => {
+    closed = true;
+    held = null;
+    writer();
+  };
+  return {
+    chunks: (async function* () {
+      try {
+        for (;;) {
+          if (held !== null) {
+            const chunk = held;
+            held = null;
+            writer();
+            yield chunk;
+            continue;
+          }
+          if (failure !== null) throw failure;
+          if (ended) return;
+          await new Promise<void>((resolve) => {
+            wakeReader = resolve;
+          });
+        }
+      } finally {
+        close();
+      }
+    })(),
+    push(chunk) {
+      if (closed || ended) return Promise.resolve();
+      held = chunk;
+      reader();
+      return new Promise<void>((resolve) => {
+        if (closed || held === null) resolve();
+        else wakeWriter = resolve;
+      });
+    },
+    end() {
+      ended = true;
+      reader();
+    },
+    fail(error) {
+      failure = error;
+      ended = true;
+      reader();
+    },
+    close,
+  };
+}
+
+/** The lower of the peer's cursor and this side's own for one log; null is before every row. */
+function lowerCursor(
+  peers: string | null,
+  own: ReadonlyMap<string, string | null> | undefined,
+  deviceId: string,
+): string | null {
+  if (own === undefined || !own.has(deviceId)) return peers;
+  const mine = own.get(deviceId) ?? null;
+  if (peers === null || mine === null) return null;
+  return mine < peers ? mine : peers;
+}
+
+function reachOf(stream: PeerStream): PeerReach | null {
+  try {
+    return stream.reach?.() ?? null;
+  } catch {
+    return null;
+  }
+}

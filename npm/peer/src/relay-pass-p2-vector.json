@@ -1,0 +1,10 @@
+{
+  "note": "PLAN M58-5: a signed relay pass (p2.). packages/peer-relay/src/access.rs (PassSigner mints it from the seed, SignedPassKeys verifies it with the public key) and packages/peer/server/relay-pass.mjs (verifySignedPass) must both give this pass for this endpoint at this expiry, and both accept it at `now` and refuse it for another endpoint. Written with Node's own Ed25519.",
+  "seed": "0909090909090909090909090909090909090909090909090909090909090909",
+  "kid": "s1",
+  "publicKey": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+  "endpointId": "abababababababababababababababababababababababababababababababab",
+  "expiresAt": 1790086400,
+  "now": 1790000000,
+  "pass": "p2.s1.1790086400.4eacd083c2e2c2f543353cdfa11d2651c34f3906d999e8b74d427503b5cfbf6b1f546776d4556b8e3129165c9e7b230f045a7e4eb15566dcc1a9ed760ec88908"
+}

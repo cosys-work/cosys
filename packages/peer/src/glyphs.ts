@@ -1,3 +1,4 @@
+import { CONFIRMATION_ART } from './glyph-art.generated.ts';
 import { CONFIRMATION_EMOJI, type ConfirmationEmoji } from './pairing.ts';
 
 /**
@@ -9,10 +10,11 @@ import { CONFIRMATION_EMOJI, type ConfirmationEmoji } from './pairing.ts';
  *
  * `packages/peer` deliberately names the pictures rather than choosing codepoints — *"the id
  * is the contract and the drawing is an asset"* (ADR-18 "The peer install", §4, pairing and the
- * confirmation code). This is the asset half, and it is the **interim** one: a founder call of
- * 2026-09-22 replaced the commissioned vector drawings with system emoji, because the drawings
- * were never commissioned and a screen that cannot be built is worse than one drawn in a font
- * that varies by vendor.
+ * confirmation code). This was the asset half's **interim**: a founder call of 2026-09-22
+ * replaced the commissioned vector drawings with system emoji, because the drawings were never
+ * commissioned and a screen that cannot be built is worse than one drawn in a font that varies
+ * by vendor. *Since 2026-10-24 (founder, 2026-10-23) the screens draw `artFor`, the bundled
+ * Noto pictures, below; this map stays for plain-text places.*
  *
  * **Swapping back is this file and nothing else.** When the drawings exist, this map becomes
  * `id → <Illustration>` and the protocol, the code derivation and every test above it are
@@ -122,3 +124,20 @@ export function glyphFor(id: ConfirmationEmoji): string {
 
 /** Every id has a glyph and no two ids share one. Asserted in `glyphs.test.ts`. */
 export const CONFIRMATION_GLYPH_IDS = CONFIRMATION_EMOJI;
+
+/**
+ * **The picture for an id, as an SVG document** (founder, 2026-10-23; ADR-18 §4 as amended):
+ * Noto Emoji, one open-licensed set, bundled, so both phones and the clinic's desk draw the same
+ * apple whatever their vendor's font draws (`glyph-art.generated.ts`). This is what a screen
+ * shows; `glyphFor` is the system emoji kept for plain-text places such as a log line or a
+ * test, and is no longer what anybody compares.
+ *
+ * Throws rather than falling back, for the reason `glyphFor` does: a confirmation screen that
+ * silently drew something else is two people agreeing about nothing. The map is total over
+ * `ConfirmationEmoji`, so this throws only if the list grew without the art following.
+ */
+export function artFor(id: ConfirmationEmoji): string {
+  const art = CONFIRMATION_ART[id];
+  if (art === undefined) throw new Error(`no confirmation picture for "${id}"`);
+  return art;
+}

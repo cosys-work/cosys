@@ -1,5 +1,7 @@
 import { bytesToHex, ed25519, fromBase64, toBase64, utf8 } from './deps.ts';
 import { verifyTransportCertificate, type DeviceIdentity } from './identity.ts';
+import { environment } from './environment.ts';
+import { OPERATOR_ID, type SignedOperatorEntry } from './operator-directory.ts';
 /**
  * The directory: where a peer is, signed by the peer.
  *
@@ -38,7 +40,8 @@ export interface DirectoryRecord {
    * this device cannot be dialled. Not the relay URL: every build dials through its own one relay,
    * and a relay named in somebody else's record would be a host this device could be steered to.
    * The id is derived from the identity (`irohEndpointId`) and is covered by this record's
-   * signature, which is what ties the endpoint to the person.
+   * signature, which is what ties the endpoint to the person. *(2026-12-01, PLAN M58-6: where she
+   * listens, when it is not ours, is `operators`, by id for the same reason.)*
    */
   readonly endpoint: string | null;
   /** Identity keys permitted to deposit, lowercase hex. The server enforces it; this declares it. */
@@ -61,6 +64,30 @@ export interface DirectoryRecord {
    * but a bridge's, and then the record's bytes are what they were before it existed.
    */
   readonly intake?: DirectoryIntake;
+  /**
+   * **The operators whose relays she listens at** (ADR-38 §5; PLAN M58-6): the ids of listed
+   * operator entries, her home relay's first. **Ids, never URLs**, for the reason `endpoint` gives:
+   * a dialler maps each id onto an entry it verified against its own pinned directory keys, and an
+   * id it holds no verified entry for names nothing, so her record cannot add a host to anyone's
+   * list. Absent while she listens at ours, and then the record's bytes are what they were.
+   */
+  readonly operators?: readonly string[];
+  /**
+   * **This install carries health rows on nep.work topics** (ADR-37 §12 T3; PLAN M61-10): both
+   * pairing ceremonies have run and it holds the native module. **Monotone**: an install that has
+   * published it never takes it back, and a sender that has seen it keeps it. Only `true`; absent
+   * while it has not moved, and then the record's bytes are what they were.
+   */
+  readonly onTopics?: true;
+  /*
+   * *Removed 2026-10-30 (founder; ADR-22 §5 as amended, ADR-25 §2):* `nostr` and `nostrProof`,
+   * a person's Nostr key and its BIP-340 proof, added 2026-10-24 as the claim that put a Nostr
+   * account in a trust network. The health apps have no outward face and derive no Nostr key, so
+   * nobody's record claims one any more. A record signed before then may still carry both: its
+   * signature covers them, so `recordBytes` keeps them in the bytes it checks and the record
+   * verifies, and `lookup` hands back the record without them (`LEGACY_FIELDS`). Read and
+   * ignored, never refused.
+   */
   /** ISO 8601. A record older than the client's tolerance is refused as stale. */
   readonly updatedAt: string;
 }
@@ -73,11 +100,36 @@ export interface DirectoryIntake {
    * The codes on offer, each as its digest (`pairingCodeDigest`) and the time it stops being
    * accepted, a parseable date string.
    */
-  readonly offers: readonly { readonly digest: string; readonly until: string }[];
+  readonly offers: readonly {
+    readonly digest: string;
+    readonly until: string;
+    /**
+     * Open to anyone with the code, once each (2026-10-24, ADR-22 §5): the Nostr bridge's one
+     * published offer, where the subject is the person's own Nostr key and not a code a lab
+     * printed. Absent on a lab's one-time codes, whose bytes are what they were.
+     */
+    readonly reusable?: boolean;
+  }[];
+}
+
+/**
+ * Fields a record signed before 2026-10-30 may carry, which nothing reads any more (see the note
+ * in `DirectoryRecord`). Kept in the signed bytes when present so such a record still verifies.
+ */
+const LEGACY_FIELDS = ['nostr', 'nostrProof'] as const;
+
+type Legacy = Partial<Record<(typeof LEGACY_FIELDS)[number], unknown>>;
+
+/** The record without the fields nothing reads any more. */
+function withoutLegacy(record: DirectoryRecord): DirectoryRecord {
+  const copy: DirectoryRecord & Legacy = { ...record };
+  for (const field of LEGACY_FIELDS) delete copy[field];
+  return copy;
 }
 
 /** The bytes a record's signature covers: the record, canonically, without the signature. */
 function recordBytes(record: DirectoryRecord): Uint8Array {
+  const legacy = record as DirectoryRecord & Legacy;
   return utf8(
     JSON.stringify({
       identity: record.identity,
@@ -98,11 +150,31 @@ function recordBytes(record: DirectoryRecord): Uint8Array {
               group: record.intake.group,
               offers: [...record.intake.offers]
                 .sort((a, b) => (a.digest < b.digest ? -1 : a.digest > b.digest ? 1 : 0))
-                .map((offer) => ({ digest: offer.digest, until: offer.until })),
+                .map((offer) => ({
+                  digest: offer.digest,
+                  until: offer.until,
+                  ...(offer.reusable === true ? { reusable: true } : {}),
+                })),
             },
           }),
+      // In her order, not sorted: the first is where she listens.
+      ...(record.operators === undefined ? {} : { operators: [...record.operators] }),
+      ...(record.onTopics === true ? { onTopics: true } : {}),
+      ...(legacy.nostr === undefined ? {} : { nostr: legacy.nostr }),
+      ...(legacy.nostrProof === undefined ? {} : { nostrProof: legacy.nostrProof }),
       updatedAt: record.updatedAt,
     }),
+  );
+}
+
+/** A record's `operators`: one to eight distinct entry ids. */
+function operatorIdsOk(ids: unknown): boolean {
+  return (
+    Array.isArray(ids) &&
+    ids.length > 0 &&
+    ids.length <= 8 &&
+    ids.every((id) => typeof id === 'string' && OPERATOR_ID.test(id)) &&
+    new Set(ids).size === ids.length
   );
 }
 
@@ -143,6 +215,8 @@ export function verifyDirectoryRecord(signed: SignedDirectoryRecord): boolean {
   const { record, signature } = signed;
   if (!/^[0-9a-f]{64}$/.test(record.identity)) return false;
   if (record.mailbox !== `mbx-${record.identity}`) return false;
+  if (record.operators !== undefined && !operatorIdsOk(record.operators)) return false;
+  if (record.onTopics !== undefined && record.onTopics !== true) return false;
 
   let identityKey: Uint8Array;
   let mailboxKey: Uint8Array;
@@ -196,13 +270,38 @@ export interface DirectoryClient {
    */
   lookup(identityKey: Uint8Array): Promise<DirectoryRecord>;
   /**
+   * `lookup`, with what travels **beside** the record (PLAN M58-6): the signed operator entries for
+   * the ids her record names, as she sent them and the service held them. **Unread**: neither her
+   * signature nor the service vouches for them; each is believed only once it verifies against the
+   * directory keys the reader pins (`verifiedOperators`).
+   */
+  lookupWithEntries(identityKey: Uint8Array): Promise<{
+    readonly record: DirectoryRecord;
+    readonly entries: readonly unknown[];
+  }>;
+  /**
    * Signs this device's record and stores it on the server, resolving to what was stored.
    * Rejects with `DirectoryError` when the server refuses it.
    */
   publish(
     identity: DeviceIdentity,
     record: Omit<DirectoryRecord, 'identity' | 'mailbox'>,
+    /** The signed operator entries for the ids `record.operators` names, carried beside it. */
+    entries?: readonly SignedOperatorEntry[],
   ): Promise<SignedDirectoryRecord>;
+  /**
+   * The directory key's revocations of clinic listings the service holds (ADR-20 open question 1,
+   * 2026-11-02), **unread**: the service is trusted to hold them, never to have written them, so
+   * the app checks each against the keys it pins (`clinicRevokedProblem`). Rejects with
+   * `DirectoryError` when the service does not answer with a list.
+   */
+  revoked(): Promise<readonly unknown[]>;
+  /**
+   * The catalogue's signed index the service holds (ADR-21 §4; PLAN M22-12), **unread**, or
+   * `null` when it holds none: the app checks it against the keys it pins (`indexProblem`).
+   * Rejects with `DirectoryError` when the service does not answer.
+   */
+  catalogueIndex(): Promise<unknown>;
 }
 
 /** A client for the directory server: looks peers' records up and publishes this device's own. */
@@ -211,11 +310,15 @@ export function createDirectoryClient(options: DirectoryClientOptions): Director
   const doFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
   const maxAgeMs = options.maxAgeMs ?? 7 * 24 * 60 * 60 * 1000;
-  const now = options.now ?? (() => Date.now());
+  const now = options.now ?? (() => environment().now());
 
-  return {
-    /** Looks a peer up and refuses anything it cannot verify. Never returns a bad record. */
+  const client: DirectoryClient = {
     async lookup(identityKey: Uint8Array): Promise<DirectoryRecord> {
+      return (await client.lookupWithEntries(identityKey)).record;
+    },
+
+    /** Looks a peer up and refuses anything it cannot verify. Never returns a bad record. */
+    async lookupWithEntries(identityKey: Uint8Array) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       let payload: unknown;
@@ -245,11 +348,20 @@ export function createDirectoryClient(options: DirectoryClientOptions): Director
       if (!Number.isFinite(age) || age > maxAgeMs) {
         throw new DirectoryError('that record is too old to act on');
       }
-      return signed.record;
+      const beside = (payload as { entries?: unknown }).entries;
+      return {
+        record: withoutLegacy(signed.record),
+        // At most what a record may name, and only a list: the rest is the reader's to verify.
+        entries: Array.isArray(beside) ? beside.slice(0, 8) : [],
+      };
     },
 
     /** Publishes this device's own record. The server stores what it cannot forge. */
-    async publish(identity: DeviceIdentity, record: Omit<DirectoryRecord, 'identity' | 'mailbox'>) {
+    async publish(
+      identity: DeviceIdentity,
+      record: Omit<DirectoryRecord, 'identity' | 'mailbox'>,
+      entries: readonly SignedOperatorEntry[] = [],
+    ) {
       const signed = signDirectoryRecord(identity, record);
       // The same deadline as `lookup`. Without one, a PUT whose connection died mid-request (a
       // relay or service restart, `adb reverse` dropping on a USB blip) waited until the OS gave
@@ -262,7 +374,7 @@ export function createDirectoryClient(options: DirectoryClientOptions): Director
           method: 'PUT',
           signal: controller.signal,
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(signed),
+          body: JSON.stringify(entries.length === 0 ? signed : { ...signed, entries }),
         });
         if (!response.ok) throw new DirectoryError('the directory would not take the record');
         return signed;
@@ -270,5 +382,45 @@ export function createDirectoryClient(options: DirectoryClientOptions): Director
         clearTimeout(timer);
       }
     },
+
+    /** The revocations the service holds, as it sent them; nothing here believes any of them. */
+    async revoked() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let payload: unknown;
+      try {
+        const response = await doFetch(`${server}/directory/revoked`, {
+          signal: controller.signal,
+          headers: { accept: 'application/json' },
+        });
+        if (!response.ok)
+          throw new DirectoryError('the directory did not answer with its revocations');
+        payload = await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
+      const statements = (payload as { statements?: unknown })?.statements;
+      if (!Array.isArray(statements)) {
+        throw new DirectoryError('the directory answered with something that is not a list');
+      }
+      return statements;
+    },
+
+    async catalogueIndex() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await doFetch(`${server}/catalogue/index`, {
+          signal: controller.signal,
+          headers: { accept: 'application/json' },
+        });
+        if (!response.ok) throw new DirectoryError('the directory did not answer with its index');
+        const payload = (await response.json()) as { index?: unknown };
+        return payload?.index ?? null;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
   };
+  return client;
 }

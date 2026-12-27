@@ -2,6 +2,8 @@
 
 `@cosys/peer` is the networking half of the cosys record substrate. It covers how one device proves who it is, how two people pair their devices and confirm the pairing by reading a short code to each other, and how two devices exchange sealed, append-only rows, either live over a stream or through a mailbox that holds ciphertext while one side is offline. It also covers grants that say what a peer may see, revocations that take a share back, and erasure requests that ask a holder to destroy what it holds and answer with a signed receipt. It has no transport and no vocabulary of its own: the transport, every network address and the kinds of rows that exist are supplied by the application. It was built for a patient-held health record app and a desktop app for clinics that read what patients share, and it is written so that any application with an append-only, per-device log can use it.
 
+For a coding agent: [`skills/cosys-peer/SKILL.md`](skills/cosys-peer/SKILL.md) has short examples and the rules to keep.
+
 ## Status
 
 Version 0.1.0. This is an early release and the API may change before 1.0.
@@ -44,7 +46,7 @@ Rows only parse once their kind is registered. The substrate's own kinds (`tombs
 
 ### Pairing and the confirmation code
 
-- Two people pair in three messages: an invite carrying the inviter's key and a commitment to a random nonce, a reply carrying the joiner's key and nonce, and a reveal of the inviter's nonce. `createPairingNonce`, `pairingCommitment`, `opensCommitment` and `pairingConfirmation` implement this, and `encodePairingMessage` / `decodePairingMessage` turn each `PairingMessage` into one line of text that survives being pasted into a chat app, with a checksum so a truncated paste fails.
+- Two people pair in three messages: an invite carrying the inviter's key and a commitment to a random nonce, a reply carrying the joiner's key and nonce and the commitment it answers, and a reveal of the inviter's nonce. `createPairingNonce`, `pairingCommitment`, `opensCommitment` and `pairingConfirmation` implement this, and `encodePairingMessage` / `decodePairingMessage` turn each `PairingMessage` into one line of text that survives being pasted into a chat app, with a checksum so a truncated paste fails.
 - `pairingConfirmation` derives a `ConfirmationCode` from both keys and both nonces: four picture ids from a list of 64 (`CONFIRMATION_EMOJI`, `CONFIRMATION_EMOJI_COUNT`) and six digits (`CONFIRMATION_DIGITS`). The display name is never an input.
 - `confirmationCode(a, b)` derives a code from two keys alone, for routes where one key arrives inside an operator-signed listing rather than through a chat.
 - `encodePairingInvite` / `decodePairingInvite` read and write the simpler key-and-name form. `PAIRING_URI_PREFIX`, `PAIRING_NONCE_BYTES` and `MAX_PAIRING_NAME_BYTES` are the format's constants.
@@ -141,18 +143,21 @@ import { bytesToHex } from '@cosys/crypto';
 // The seed comes from your secure storage; it is never logged or sent.
 const me = identityFromSeed('device-a', seed);
 const myNonce = createPairingNonce();
+const myCommitment = pairingCommitment(me.publicKey, myNonce);
 
 // 1. Send the invite.
 const invite = encodePairingMessage({
   kind: 'invite',
   peer: bytesToHex(me.publicKey),
   name: 'Asha',
-  commitment: pairingCommitment(me.publicKey, myNonce),
+  commitment: myCommitment,
 });
 
-// 2. When the reply arrives, send the reveal and show the code.
+// 2. When the reply arrives, check it answers this invite, then send the reveal and show the code.
+// A reply names the commitment it answers; one for any other invite is stale, and one from an
+// older app (`old_reply`) is refused with a word to update it.
 const reply = decodePairingMessage(replyText);
-if (reply?.kind === 'reply') {
+if (reply?.kind === 'reply' && reply.commitment === myCommitment) {
   const reveal = encodePairingMessage({ kind: 'reveal', nonce: myNonce });
   const code = pairingConfirmation({
     inviter: me.publicKey,
@@ -303,17 +308,29 @@ await provisioning.poke(me, peerKey); // optional wake-up; carries no content
 
 ## The cosys packages
 
-| Package                                                        | What it is                                                                                                                                                                              | Depends on                                      |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| [`@cosys/crypto`](https://www.npmjs.com/package/@cosys/crypto) | Primitives over @noble: hashing, signing, ciphers, key agreement, PIN, base64, ULID.                                                                                                    | no workspace packages                           |
-| [`@cosys/record`](https://www.npmjs.com/package/@cosys/record) | The record substrate: time, timestamps and references, tombstones, signed rows, the kinds, roles and claims registries, and views.                                                      | zod                                             |
-| [`@cosys/log`](https://www.npmjs.com/package/@cosys/log)       | A typed logger: a closed code catalogue each app declares, primitive fields only, a buffered queue and an injected sink.                                                                | `@cosys/crypto`, `@cosys/record`                |
-| [`@cosys/qr`](https://www.npmjs.com/package/@cosys/qr)         | A QR encoder with no dependencies: byte mode, level M, versions 1 to 20. Returns the module matrix.                                                                                     | No workspace packages.                          |
-| [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer)     | The networking half: identity, pairing, the wire, the mailbox, grants, revocation and erasure.                                                                                          | `@cosys/crypto`, `@cosys/record`                |
-| [`@cosys/posts`](https://www.npmjs.com/package/@cosys/posts)   | The social modality: posts, reactions and reshares to a circle, with audience routing and landing rules.                                                                                | `@cosys/crypto`, `@cosys/record`                |
-| [`@cosys/bridge`](https://www.npmjs.com/package/@cosys/bridge) | The actor at the network's edge that turns a foreign protocol, such as a FHIR or CSV export, into signed rows deposited into one patient's mailbox. Runs on a server, never on a phone. | `@cosys/crypto`, `@cosys/peer`, `@cosys/record` |
-| [`piroh`](https://crates.io/crates/piroh) (Rust)               | The iroh endpoint `@cosys/peer` drives as its direct transport.                                                                                                                         | `iroh`                                          |
-| [`prelay`](https://crates.io/crates/prelay) (Rust)             | The relay server: `iroh-relay` with an access check, so only the application's own builds can use it.                                                                                   | `iroh-relay`                                    |
+<!-- cosys-packages:start (written by scripts/check-package-list.mjs in cosys-work/tda) -->
+
+| Package               | What it is                                                                                                                                                                       | JSR                                       | npm                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
+| `@cosys/crypto`       | Primitives over `@noble`, pinned to exact versions: hashing, signing, ciphers, key agreement, a PIN verifier, base64 and ULIDs.                                                  | [jsr](https://jsr.io/@cosys/crypto)       | [npm](https://www.npmjs.com/package/@cosys/crypto)       |
+| `@cosys/record`       | The substrate of an append-only record: timestamps, references and tombstones, signed rows, the registries of kinds, roles and claims, and views.                                | [jsr](https://jsr.io/@cosys/record)       | [npm](https://www.npmjs.com/package/@cosys/record)       |
+| `@cosys/log`          | A typed logger: a closed code catalogue, primitive fields only, a buffered queue that never blocks, a sink the app supplies, and crash capture.                                  | [jsr](https://jsr.io/@cosys/log)          | [npm](https://www.npmjs.com/package/@cosys/log)          |
+| `@cosys/qr`           | A QR code encoder with no dependencies: byte mode at level M, versions 1 to 20. It returns the matrix; drawing is yours.                                                         | [jsr](https://jsr.io/@cosys/qr)           | [npm](https://www.npmjs.com/package/@cosys/qr)           |
+| `@cosys/peer`         | Sync between devices: identity, pairing, an encrypted wire, a mailbox for delivery while offline, grants, revocation, and erasure with signed receipts.                          | [jsr](https://jsr.io/@cosys/peer)         | [npm](https://www.npmjs.com/package/@cosys/peer)         |
+| `@cosys/posts`        | Posts, reactions, reshares, votes and views as signed rows addressed to an audience.                                                                                             | [jsr](https://jsr.io/@cosys/posts)        | [npm](https://www.npmjs.com/package/@cosys/posts)        |
+| `@cosys/bridge`       | Connects a foreign protocol to the peer network: an inbox, a codec to signed rows that each name their origin, and an outbox. Runs on a server.                                  | [jsr](https://jsr.io/@cosys/bridge)       | [npm](https://www.npmjs.com/package/@cosys/bridge)       |
+| `@cosys/plugins`      | A host for WebAssembly plugins: a module runs only if its SHA-256 is the one its manifest pins and it imports only the host functions its manifest grants, one event at a time.  | [jsr](https://jsr.io/@cosys/plugins)      | [npm](https://www.npmjs.com/package/@cosys/plugins)      |
+| `@cosys/patro`        | Bikram Sambat dates with no dependencies: AD to BS and back for BS 1970 to 2090, month and year lengths, the fiscal year, and month names in English and Nepali.                 | [jsr](https://jsr.io/@cosys/patro)        | [npm](https://www.npmjs.com/package/@cosys/patro)        |
+| `@cosys/meta`         | An SDK for MACER records: records by level, a log that is only ever appended to, merges, models, views, seals and time, with its laws as seeded property tests. No dependencies. | [jsr](https://jsr.io/@cosys/meta)         | [npm](https://www.npmjs.com/package/@cosys/meta)         |
+| `@cosys/cbor`         | Deterministic CBOR, from CBOR.js carried inside the package under its MIT licence, with types for the part the codecs use.                                                       | [jsr](https://jsr.io/@cosys/cbor)         | [npm](https://www.npmjs.com/package/@cosys/cbor)         |
+| `@cosys/macer`        | The MACER records in TypeScript: types, CBOR codecs over `@cosys/cbor`, validity checks and JSON.                                                                                | [jsr](https://jsr.io/@cosys/macer)        | [npm](https://www.npmjs.com/package/@cosys/macer)        |
+| `@cosys/func`         | A small functional standard library: `pipe`, `Maybe`, `Result`, `List`, `Task`, monoids and groups, and their laws as code that checks them, with a tutorial. No dependencies.   | [jsr](https://jsr.io/@cosys/func)         | [npm](https://www.npmjs.com/package/@cosys/func)         |
+| `@cosys/graphoidal`   | Graphs, hypergraphs and the categories they generate, on `@cosys/func`: search, shortest paths, topological order, paths and walks, with a tutorial.                             | [jsr](https://jsr.io/@cosys/graphoidal)   | [npm](https://www.npmjs.com/package/@cosys/graphoidal)   |
+| `@cosys/parquet`      | Local Parquet files as read-only SQL tables in Quereus, with columns and filters pushed down to a Rust addon you build.                                                          | [jsr](https://jsr.io/@cosys/parquet)      | [npm](https://www.npmjs.com/package/@cosys/parquet)      |
+| `@cosys/arrow-flight` | Starts an Arrow Flight SQL server on this machine over a folder of Parquet files, behind a token, through a Rust addon you build.                                                | [jsr](https://jsr.io/@cosys/arrow-flight) | [npm](https://www.npmjs.com/package/@cosys/arrow-flight) |
+| `@cosys/datafusion`   | SQL and Substrait queries over tables you pass in, run by DataFusion through a Rust addon you build. Queries only.                                                               | [jsr](https://jsr.io/@cosys/datafusion)   | [npm](https://www.npmjs.com/package/@cosys/datafusion)   |
+
+<!-- cosys-packages:end -->
 
 ## Licence
 

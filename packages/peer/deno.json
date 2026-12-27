@@ -1,17 +1,18 @@
 {
   "name": "@cosys/peer",
-  "version": "0.1.2",
+  "version": "0.4.2",
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts"
   },
   "imports": {
-    "zod": "npm:zod@^4.6.5",
-    "zod/": "npm:/zod@^4.6.5/"
+    "zod": "npm:zod@^4.6.6",
+    "zod/": "npm:/zod@^4.6.6/"
   },
   "publish": {
     "include": [
       "src/**/*.ts",
+      "skills/**/*.md",
       "README.md",
       "LICENSE"
     ]

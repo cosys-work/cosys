@@ -20,7 +20,10 @@ import {
   batchBodySchema,
   cursorsBodySchema,
   MESSAGE_TYPE,
+  moduleBodySchema,
   ProtocolError,
+  renditionBodySchema,
+  statementsBodySchema,
   toWireRow,
   type Message,
 } from './messages.ts';
@@ -222,6 +225,12 @@ function decodeMessage(type: number, body: Uint8Array): Message {
       return { type: MESSAGE_TYPE.attachment, body: attachmentBodySchema.parse(json()) };
     case MESSAGE_TYPE.chunk:
       return { type: MESSAGE_TYPE.chunk, bytes: body };
+    case MESSAGE_TYPE.statements:
+      return { type: MESSAGE_TYPE.statements, body: statementsBodySchema.parse(json()) };
+    case MESSAGE_TYPE.module:
+      return { type: MESSAGE_TYPE.module, body: moduleBodySchema.parse(json()) };
+    case MESSAGE_TYPE.rendition:
+      return { type: MESSAGE_TYPE.rendition, body: renditionBodySchema.parse(json()) };
     case MESSAGE_TYPE.done:
       return { type: MESSAGE_TYPE.done };
     default:

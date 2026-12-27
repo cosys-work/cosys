@@ -1,0 +1,71 @@
+{
+  "about": "ADR-28 §10 test vectors for the payer pairing: relationship keys from two seeds under each app's salt, the three messages (the invite under byte 9), and the six digits both phones show, with no pictures. Generated with Node crypto by scripts/lib/pay-pairing-code.mjs; held against @noble by packages/peer/src/pay-pairing.test.ts and against Rust by apps/soma/crates/soma-kernel/src/pay.rs. A change here is a change to the protocol.",
+  "commitContext": "cosys/pay-commit/v1",
+  "confirmContext": "cosys/pay-confirm/v1",
+  "vectors": [
+    {
+      "about": "a TApp actor and a SOMA payer, each under their own salt",
+      "actorSeed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "actorSalt": "tapp-peer/pay/v1",
+      "payerSeed": "0202020202020202020202020202020202020202020202020202020202020202",
+      "payerSalt": "cosys-public/pay/v1",
+      "relationship": "00112233445566778899aabbccddeeff",
+      "actorNonce": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+      "payerNonce": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "actorName": "Ama",
+      "payerName": "Bikash",
+      "actor": "f25a0292feca4f092193216c258f5e99ffdee2c489385edb66f3d94e2216a96c",
+      "payer": "5658ac797073d2fed61c6a4f3f8ecffb227bb59e64ae83719a710a9dc2fbb967",
+      "commitment": "bc2fe83c5ce1056916f825fb240e8f26",
+      "invite": "tapp://pair/1/CfJaApL-yk8JIZMhbCWPXpn_3uLEiThe22bz2U4iFqlsABEiM0RVZneImaq7zN3u_7wv6Dxc4QVpFvgl-yQOjyYDQW1hyOBCHQ",
+      "reply": "tapp://pair/1/BlZYrHlwc9L-1hxqTz-Oz_sie7WeZK6DcZpxCp3C-7lnABEiM0RVZneImaq7zN3u_wsLCwsLCwsLCwsLCwsLCwsGQmlrYXNo6PMZNw",
+      "reveal": "tapp://pair/1/BwARIjNEVWZ3iJmqu8zd7v8KCgoKCgoKCgoKCgoKCgoKo89mzg",
+      "digits": "364016"
+    },
+    {
+      "about": "the same two seeds, another relationship: every key and the code differ",
+      "actorSeed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "actorSalt": "tapp-peer/pay/v1",
+      "payerSeed": "0202020202020202020202020202020202020202020202020202020202020202",
+      "payerSalt": "cosys-public/pay/v1",
+      "relationship": "ffeeddccbbaa99887766554433221100",
+      "actorNonce": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+      "payerNonce": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "actorName": "Ama",
+      "payerName": "Bikash",
+      "actor": "c0635353e69052b5903c23568438602ad5c47ddc98d05796634ad99265ff6809",
+      "payer": "5d625fd8acfeb960318504ea78a2d0d40707b0602ce3ef43cd5fd9503c6283b3",
+      "commitment": "fd8ecd9d3dda4715bc6ab69f8ae55759",
+      "invite": "tapp://pair/1/CcBjU1PmkFK1kDwjVoQ4YCrVxH3cmNBXlmNK2ZJl_2gJ_-7dzLuqmYh3ZlVEMyIRAP2OzZ092kcVvGq2n4rlV1kDQW1h5-r4FA",
+      "reply": "tapp://pair/1/Bl1iX9is_rlgMYUE6nii0NQHB7BgLOPvQ81f2VA8YoOz_-7dzLuqmYh3ZlVEMyIRAAsLCwsLCwsLCwsLCwsLCwsGQmlrYXNoJ31EjQ",
+      "reveal": "tapp://pair/1/B__u3cy7qpmId2ZVRDMiEQAKCgoKCgoKCgoKCgoKCgoKRVhxvg",
+      "digits": "858049"
+    },
+    {
+      "about": "two TApp installs, names in Nepali",
+      "actorSeed": "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+      "actorSalt": "tapp-peer/pay/v1",
+      "payerSeed": "8080808080808080808080808080808080808080808080808080808080808080",
+      "payerSalt": "tapp-peer/pay/v1",
+      "relationship": "c0ffee00c0ffee00c0ffee00c0ffee00",
+      "actorNonce": "ffffffffffffffffffffffffffffffff",
+      "payerNonce": "00000000000000000000000000000000",
+      "actorName": "आमा",
+      "payerName": "छोरा",
+      "actor": "f6a22888a9743129e579cb93a9719120435a8c4dba0bda67fc7a4c5c51262469",
+      "payer": "fd56db8e94722c7ae4be1bef3da89cfd23a39366d9796abbea712608d8815254",
+      "commitment": "3e398e62c2945bc06346031f689eb90b",
+      "invite": "tapp://pair/1/CfaiKIipdDEp5XnLk6lxkSBDWoxNugvaZ_x6TFxRJiRpwP_uAMD_7gDA_-4AwP_uAD45jmLClFvAY0YDH2ieuQsJ4KSG4KSu4KS-9xcLew",
+      "reply": "tapp://pair/1/Bv1W246Ucix65L4b7z2onP0jo5Nm2Xlqu-pxJgjYgVJUwP_uAMD_7gDA_-4AwP_uAAAAAAAAAAAAAAAAAAAAAAAM4KSb4KWL4KSw4KS-fGzIPg",
+      "reveal": "tapp://pair/1/B8D_7gDA_-4AwP_uAMD_7gD_____________________CUfgfQ",
+      "digits": "037351"
+    }
+  ],
+  "caregiver": [
+    {
+      "a": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "b": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "relationship": "94d09f0cc1a50c717522fb887de8d6d2"
+    }
+  ]
+}

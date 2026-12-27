@@ -1,6 +1,6 @@
 {
   "name": "@cosys/crypto",
-  "version": "0.1.2",
+  "version": "0.4.2",
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
@@ -16,8 +16,12 @@
     "./params": "./src/params.ts",
     "./pin": "./src/pin.ts",
     "./random": "./src/random.ts",
+    "./roles": "./src/roles.ts",
+    "./schnorr": "./src/schnorr.ts",
+    "./shares": "./src/shares.ts",
     "./signing": "./src/signing.ts",
     "./stream": "./src/stream.ts",
+    "./threshold": "./src/threshold.ts",
     "./ulid": "./src/ulid.ts"
   },
   "imports": {
@@ -27,12 +31,15 @@
     "@noble/curves/": "npm:/@noble/curves@2.4.0/",
     "@noble/hashes": "npm:@noble/hashes@2.4.0",
     "@noble/hashes/": "npm:/@noble/hashes@2.4.0/",
-    "zod": "npm:zod@^4.6.5",
-    "zod/": "npm:/zod@^4.6.5/"
+    "shamir-secret-sharing": "npm:shamir-secret-sharing@0.0.4",
+    "shamir-secret-sharing/": "npm:/shamir-secret-sharing@0.0.4/",
+    "zod": "npm:zod@^4.6.6",
+    "zod/": "npm:/zod@^4.6.6/"
   },
   "publish": {
     "include": [
       "src/**/*.ts",
+      "skills/**/*.md",
       "README.md",
       "LICENSE"
     ]

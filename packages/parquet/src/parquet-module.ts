@@ -102,6 +102,7 @@ export function openParquetDatabase(bridge: ParquetBridge, name = 'parquet'): Da
   return db;
 }
 
+/** The Quereus virtual-table module that reads Parquet files through a `ParquetBridge`. */
 export class ParquetModule implements VirtualTableModule<ParquetTable, ParquetConfig> {
   private readonly tables = new Map<string, Registered>();
 
@@ -214,7 +215,7 @@ class ParquetTable extends VirtualTable {
 
   async disconnect(): Promise<void> {}
 
-  async *query(filterInfo: FilterInfo): AsyncIterable<Row> {
+  override async *query(filterInfo: FilterInfo): AsyncIterable<Row> {
     const filters: ParquetFilter[] = [];
     for (const { constraint, argvIndex } of filterInfo.constraints) {
       const op = OPCODE_OF[constraint.op];

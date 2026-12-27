@@ -1,38 +1,31 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { bytesToHex } from "@cosys/crypto";
-import { ulid } from "@cosys/crypto/ulid";
-import { registerKinds } from "@cosys/record/kinds";
-import { FULL_VIEW } from "@cosys/record/views";
-import {
-  createErasureRequest,
-  erasureRoute,
-  honourErasure,
-  readErasureReceipt,
-} from "../src/erasure.ts";
-import { identityFromSeed } from "../src/identity.ts";
-import { createLoopbackNetwork } from "../src/loopback.ts";
-import type { SyncEntry } from "../src/messages.ts";
-import { runSession } from "../src/session.ts";
-import { createMemoryStore } from "../src/store.ts";
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { bytesToHex } from '@cosys/crypto';
+import { ulid } from '@cosys/crypto/ulid';
+import { registerKinds } from '@cosys/record/kinds';
+import { FULL_VIEW } from '@cosys/record/views';
+import { createErasureRequest, erasureRoute, honourErasure, readErasureReceipt } from '../src/erasure.ts';
+import { identityFromSeed } from '../src/identity.ts';
+import { createLoopbackNetwork } from '../src/loopback.ts';
+import type { SyncEntry } from '../src/messages.ts';
+import { runSession } from '../src/session.ts';
+import { createMemoryStore } from '../src/store.ts';
 
-registerKinds("test_erasure_post_rows", {
-  glucose: { travels: true },
-});
+registerKinds('test_erasure_post_rows', { glucose: { travels: true } });
 
-const patient = identityFromSeed("patient-dev-1", new Uint8Array(32).fill(21));
-const clinic = identityFromSeed("clinic-dev-1", new Uint8Array(32).fill(22));
+const patient = identityFromSeed('patient-dev-1', new Uint8Array(32).fill(21));
+const clinic = identityFromSeed('clinic-dev-1', new Uint8Array(32).fill(22));
 const clinicHex = bytesToHex(clinic.publicKey);
 
 function reading(now: number, mgdl: number): SyncEntry {
   const at = new Date(now).toISOString();
   return {
     id: ulid(now),
-    kind: "glucose",
+    kind: 'glucose',
     occurredAt: at,
     recordedAt: at,
     deviceId: patient.deviceId,
-    source: "manual",
+    source: 'manual',
     supersedesId: null,
     targetId: null,
     payload: JSON.stringify({ mgdl }),
@@ -42,8 +35,8 @@ function reading(now: number, mgdl: number): SyncEntry {
   };
 }
 
-describe("honourErasure post-request row preservation", () => {
-  it("preserves rows authored after the erasure request when an offline holder drains both together", async () => {
+describe('honourErasure post-request row preservation', () => {
+  it('preserves rows authored after the erasure request when an offline holder drains both together', async () => {
     const t1 = 1_700_000_001_000;
     const t2 = 1_700_000_002_000;
     const t3 = 1_700_000_003_000;
@@ -68,7 +61,10 @@ describe("honourErasure post-request row preservation", () => {
     const pt = net.join(patient.publicKey);
     const ct = net.join(clinic.publicKey);
     const acceptIter = ct.accept()[Symbol.asyncIterator]();
-    const [pStream, cAccepted] = await Promise.all([pt.connect(clinic.publicKey), acceptIter.next()]);
+    const [pStream, cAccepted] = await Promise.all([
+      pt.connect(clinic.publicKey),
+      acceptIter.next(),
+    ]);
     const cStream = cAccepted.value!;
 
     await Promise.all([
@@ -97,7 +93,7 @@ describe("honourErasure post-request row preservation", () => {
       clinicStore,
       request,
       clinic,
-      { holder: "install", software: "clinic/1.0" },
+      { holder: 'install', software: 'clinic/1.0' },
       t4,
     );
     const verified = readErasureReceipt(receipt, request);
@@ -108,7 +104,7 @@ describe("honourErasure post-request row preservation", () => {
     assert.equal(
       clinicStore.rows.has(afterRow.id),
       true,
-      "post-request reading must not be destroyed by an earlier erasure request",
+      'post-request reading must not be destroyed by an earlier erasure request',
     );
   });
 });

@@ -2,12 +2,19 @@
   "workspace": [
     "./packages/arrow-flight",
     "./packages/bridge",
+    "./packages/cosys-cbor",
+    "./packages/cosys-macer",
     "./packages/cosys-record",
     "./packages/crypto",
     "./packages/datafusion",
+    "./packages/func",
+    "./packages/graphoidal",
     "./packages/log",
+    "./packages/meta",
     "./packages/parquet",
+    "./packages/patro",
     "./packages/peer",
+    "./packages/plugins",
     "./packages/posts",
     "./packages/qr"
   ]

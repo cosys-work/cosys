@@ -218,45 +218,9 @@ export class CouchClient {
     if (!response.ok) throw new CouchError(response.status, 'the mailbox would not purge');
   }
 
-  /**
-   * Stores `bytes` as attachment `name` on document `id` at revision `rev`, and returns the
-   * document's new revision. Throws `CouchError` when the mailbox refuses it.
-   */
-  async putAttachment(
-    id: string,
-    rev: string,
-    name: string,
-    bytes: Uint8Array,
-  ): Promise<{ rev: string }> {
-    const response = await this.#request<{ rev?: unknown }>(
-      `/${encodeURIComponent(id)}/${encodeURIComponent(name)}?rev=${encodeURIComponent(rev)}`,
-      { method: 'PUT', body: bytes, contentType: 'application/octet-stream' },
-    );
-    if (!response.ok) throw new CouchError(response.status, 'the mailbox refused the attachment');
-    return { rev: String(response.body?.rev ?? '') };
-  }
-
-  /**
-   * Reads attachment `name` of document `id` as raw bytes. Throws `CouchError` when it cannot be
-   * read.
-   */
-  async getAttachment(id: string, name: string): Promise<Uint8Array> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
-    try {
-      const response = await this.#fetch(
-        `${this.#database}/${encodeURIComponent(id)}/${encodeURIComponent(name)}`,
-        {
-          signal: controller.signal,
-          headers: { authorization: `Bearer ${await this.#token()}` },
-        },
-      );
-      if (!response.ok) throw new CouchError(response.status, 'the attachment could not be read');
-      return new Uint8Array(await response.arrayBuffer());
-    } finally {
-      clearTimeout(timer);
-    }
-  }
+  // *Removed 2026-10-30 (ADR-15 §5 as amended; PLAN M26-2):* `putAttachment` and
+  // `getAttachment`, CouchDB `_attachments`, which nothing called. The mailbox carries no
+  // attachment bytes, and the archive's bytes go to Garage through a `BlobStore` (M26-5).
 
   /**
    * The checkpoint, which is a hint and never a source of truth.

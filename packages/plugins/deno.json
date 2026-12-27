@@ -1,0 +1,35 @@
+{
+  "name": "@cosys/plugins",
+  "version": "0.4.2",
+  "license": "Apache-2.0",
+  "exports": {
+    "./catalogue-index": "./src/catalogue-index.ts",
+    "./clip": "./src/clip.ts",
+    "./conversations": "./src/conversations.ts",
+    "./core": "./src/core.ts",
+    "./generated/conversations": "./src/generated/conversations.ts",
+    "./generated/media": "./src/generated/media.ts",
+    "./generated/pdf": "./src/generated/pdf.ts",
+    "./host": "./src/host.ts",
+    "./joints": "./src/joints.ts",
+    "./listing": "./src/listing.ts",
+    "./manifest": "./src/manifest.ts",
+    "./release": "./src/release.ts",
+    "./render": "./src/render.ts",
+    "./service-listing": "./src/service-listing.ts",
+    "./test-support/clip": "./src/test-support/clip.ts",
+    "./test-support/wasm": "./src/test-support/wasm.ts"
+  },
+  "imports": {
+    "zod": "npm:zod@^4.6.6",
+    "zod/": "npm:/zod@^4.6.6/"
+  },
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "skills/**/*.md",
+      "README.md",
+      "LICENSE"
+    ]
+  }
+}
