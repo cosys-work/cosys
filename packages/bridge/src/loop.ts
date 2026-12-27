@@ -123,7 +123,14 @@ export async function runOnce<Foreign>(options: LoopOptions<Foreign>): Promise<R
       await settle(item, 'duplicate');
       continue;
     }
-    const rows = await outbox.deliver(patient, fresh);
+    let rows;
+    try {
+      rows = await outbox.deliver(patient, fresh);
+    } catch {
+      // One patient's mailbox failing holds back that patient's item and nobody else's.
+      await settle(item, 'deferred', 'outbox delivery failed', decoded.subject);
+      continue;
+    }
     for (const [index, row] of rows.entries()) {
       const origin = originOfDraft(fresh[index]!);
       if (origin !== null) await state.remember(origin, [row.id], patient);
