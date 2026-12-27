@@ -56,6 +56,22 @@ impl Relay {
     fn refused_so_far(&self) -> usize {
         self.refusals.lock().expect("the list").len()
     }
+
+    /// The count once it has held still for a second. The log is read on another thread, and names
+    /// no device, so a late line about the last one would be taken for the next one's.
+    async fn refused_once_quiet(&self) -> usize {
+        let start = Instant::now();
+        let (mut count, mut since) = (self.refused_so_far(), Instant::now());
+        while since.elapsed() < Duration::from_secs(1) {
+            assert!(start.elapsed() < PATIENCE, "the relay goes on refusing a device that was closed");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let now = self.refused_so_far();
+            if now != count {
+                (count, since) = (now, Instant::now());
+            }
+        }
+        count
+    }
 }
 
 impl Drop for Relay {
@@ -190,10 +206,12 @@ async fn only_a_device_with_its_own_token_reaches_another() {
         (6, Some("v1.r1.nonsense"), "malformed"),
         (7, None, "missing"),
     ] {
-        let before = relay.refused_so_far();
+        let before = relay.refused_once_quiet().await;
         let refused = device(secret, &relay, token).await;
         is_kept_out(&refused, &listener_id).await;
         assert_eq!(relay.refusal_after(before).await, reason, "why device {secret} was refused");
+        // A refused device goes on trying until it is closed.
+        refused.close().await;
     }
 
     // The relay and the listener were working all along, so the refusals were refusals.
