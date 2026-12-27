@@ -173,6 +173,7 @@ export const batchBodySchema: z.ZodObject<
     rows: z.ZodArray<z.ZodUnknown>;
     view: z.ZodOptional<z.ZodString>;
     entries: z.ZodOptional<z.ZodArray<z.ZodUnknown>>;
+    before: z.ZodOptional<z.ZodInt>;
   },
   z.core.$strip
 > = z.object({
@@ -215,6 +216,13 @@ export const batchBodySchema: z.ZodObject<
    * build, which then refuses those rows for want of an entry, as it should.
    */
   entries: z.array(z.unknown()).max(MAX_BATCH_ENTRIES).optional(),
+  /**
+   * How many rows of this log, at or below `after`, the sender's view shows this peer (2026-12-27).
+   * A cursor is the highest id held, so a row written later under a lower id is behind it and never
+   * selected; a receiver that holds fewer rows than this can say so (`SyncResult.behind`). It counts
+   * only what the view lets through. Optional, and stripped by an older build.
+   */
+  before: z.int().min(1).optional(),
 });
 
 export const attachmentBodySchema: z.ZodObject<

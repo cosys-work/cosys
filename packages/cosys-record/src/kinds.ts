@@ -22,6 +22,7 @@
  */
 
 import { SUBSTRATE } from './refs.ts';
+import { sharedMap } from './shared.ts';
 
 export { SUBSTRATE };
 
@@ -131,7 +132,7 @@ interface Registered extends KindSpec {
   readonly modality: string;
 }
 
-const registry = new Map<string, Registered>(
+const registry = sharedMap<string, Registered>('kinds', () =>
   Object.entries(SUBSTRATE_KINDS).map(([kind, spec]) => [kind, { modality: SUBSTRATE, ...spec }]),
 );
 

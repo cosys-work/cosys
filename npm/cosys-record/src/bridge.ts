@@ -29,6 +29,7 @@ import type { KindSpec } from './kinds';
 import { incidenceSchema, type Incidence } from './refs';
 import { isoTimestamp, ulidRef } from './schema/common';
 import { signedRowMessage, type SignedRowHeader } from './signed';
+import { sharedMap } from './shared';
 
 /**
  * The modality the `bridge:` kinds are registered under, rather than the substrate's
@@ -95,10 +96,10 @@ export const BRIDGE_KIND_SPECS: {
  * is, so it asks, as it asks the view registry what a view is. Re-registering a name under the same
  * modality replaces it (a module evaluated twice); another modality's name is an error.
  */
-const importShapes = new Map<
+const importShapes = sharedMap<
   string,
   { readonly modality: string; readonly schema: z.ZodType; readonly standsFor?: string }
->();
+>('import-shapes', () => []);
 
 /**
  * Adds a modality's `bridge:import` body shapes, by name. A name is a lowercase letter followed by

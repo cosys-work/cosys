@@ -38,7 +38,7 @@ deno add jsr:@cosys/peer      # Deno
 npm install @cosys/peer       # Node.js or Bun, from npm
 ```
 
-They run on Deno, Node.js and Bun. The npm copies are TypeScript sources, which Bun runs as they are. On Node.js, use a bundler or a loader such as [`tsx`](https://tsx.is): Node does not strip types from files in `node_modules`. On Deno, install from JSR. On Node.js and Bun, install from npm: `npx jsr add` can give `@cosys/peer` and your app separate copies of `@cosys/record`, and then nothing syncs. In a React Native or Expo app, install from npm: only the npm copy of `@cosys/crypto` carries the React Native entropy source.
+They run on Deno, Node.js and Bun. The npm copies are TypeScript sources, which Bun runs as they are. On Node.js, use a bundler or a loader such as [`tsx`](https://tsx.is): Node does not strip types from files in `node_modules`. On Deno, install from JSR. On Node.js and Bun, install from npm. In a React Native or Expo app, install from npm: only the npm copy of `@cosys/crypto` carries the React Native entropy source.
 
 ## Proofs
 

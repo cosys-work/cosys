@@ -16,7 +16,7 @@ The package ships TypeScript sources, not compiled JavaScript: every entry in th
 npm install @cosys/record
 ```
 
-It is also on JSR as [`@cosys/record`](https://jsr.io/@cosys/record): `deno add jsr:@cosys/record`. On Node.js or Bun, install from npm: `npx jsr add` can give each package its own copy of `@cosys/record`, and a kind registered in one is unknown to the other.
+It is also on JSR as [`@cosys/record`](https://jsr.io/@cosys/record): `deno add jsr:@cosys/record`. On Node.js or Bun, install from npm.
 
 The one runtime dependency is `zod` `^4.6.5`. Every schema in the package uses Zod 4 APIs (`z.strictObject`, `z.iso.datetime`, `z.int`), so Zod 3 will not work.
 
