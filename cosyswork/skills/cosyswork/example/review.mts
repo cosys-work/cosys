@@ -106,9 +106,6 @@ export async function write<K extends Kind>(
     supersedesId,
     targetId: null,
     payload: '',
-    glucoseMgdl: null, // columns the first app needed; other apps leave them null
-    aiModelId: null,
-    aiSuggestion: null,
   };
   const signature = toBase64(sign(signedBytes(row, body), device.seed));
   const signed = { ...row, payload: JSON.stringify({ body, signature }) };
