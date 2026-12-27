@@ -1,6 +1,7 @@
 /**
  * Rows that prove who wrote them. Say what kinds your app has in `defineRows`; every row is then
- * signed as it is written and checked as it arrives, so it can be believed whoever passes it on.
+ * signed as it is written and checked as it arrives, so it can be believed whoever passes it on. It also
+ * names its author's row before it, so when somebody holds one back, the next one shows it.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,8 +59,8 @@ export interface WriteOptions {
 }
 
 const kindsKnown = new Map<string, { app: string; kind: Kind }>();
-const signedBytes = (app: string, row: SyncEntry, body: unknown): Uint8Array =>
-  signedRowMessage(`${app}/1`, row, [row.supersedesId, row.targetId, body]);
+const signedBytes = (app: string, row: SyncEntry, prev: string | null | undefined, body: unknown): Uint8Array =>
+  signedRowMessage(`${app}/1`, row, [row.supersedesId, row.targetId, prev ?? null, body]);
 
 function append(
   device: Device, kind: string, input: unknown,
@@ -73,7 +74,9 @@ function append(
     throw new Error('only the author of a row can replace it or take it back');
   // Ids only move forward, even when the clock steps back: a peer asks for the rows after the last
   // id it holds, so a row with an earlier one would never be sent.
-  return device.store.append(device.key, ({ own, others }) => {
+  return device.store.append(device.key, ({ own, others, travelled }) => {
+    // A row that stays here leaves no trace in the ones that travel.
+    const prev = known.kind.travels ? travelled : undefined;
     const now = isoWithOffset();
     const row: SyncEntry = {
       id: ulid(nextRowTime({ now: clock, own, others })),
@@ -81,8 +84,8 @@ function append(
       supersedesId: replaces ?? null, targetId: takesBack ?? null, payload: '',
       glucoseMgdl: null, aiModelId: null, aiSuggestion: null, // columns the first app needed
     };
-    const signature = toBase64(sign(signedBytes(known.app, row, body), device.seed));
-    return { ...row, payload: JSON.stringify({ body, signature }) };
+    const signature = toBase64(sign(signedBytes(known.app, row, prev, body), device.seed));
+    return { ...row, payload: JSON.stringify({ body, prev, signature }) };
   });
 }
 
@@ -91,10 +94,12 @@ export function isGenuine(row: SyncEntry): boolean {
   const known = kindsKnown.get(row.kind);
   if (!known) return false;
   try {
-    const { body, signature } = JSON.parse(row.payload);
+    const { body, prev, signature } = JSON.parse(row.payload);
+    const follows = known.kind.travels ? prev === null || (typeof prev === 'string' && prev < row.id) : prev === undefined;
     return (
+      follows &&
       known.kind.body.safeParse(body).success &&
-      verifySignature(fromBase64(signature), signedBytes(known.app, row, body), hexToBytes(row.deviceId))
+      verifySignature(fromBase64(signature), signedBytes(known.app, row, prev, body), hexToBytes(row.deviceId))
     );
   } catch {
     return false;

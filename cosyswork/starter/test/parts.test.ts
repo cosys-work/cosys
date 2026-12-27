@@ -10,6 +10,7 @@ import { ulid } from '@cosys/crypto/ulid';
 import { chunksOf, type SyncEntry } from '@cosys/peer';
 
 import { papers, rows } from '../src/app.ts';
+import { live } from '../src/cosy/live.ts';
 import { mailboxAt, serveMailbox } from '../src/cosy/mailbox.ts';
 import { invite, join, stopSharing } from '../src/cosy/pairing.ts';
 import { cards, isGenuine, openDevice, retract, type Device } from '../src/cosy/rows.ts';
@@ -88,14 +89,26 @@ test('ids move forward when the clock steps back, and between two processes', ()
   assert.equal(new Set(ids).size, 3);
 });
 
-test('a listener hears of rows, and stops hearing', () => {
-  const one = open();
-  let heard = 0;
-  const stop = one.store.watch(() => (heard += 1));
-  paperBy(one);
+test('a live query answers again when its answer changes, from any process, until it is stopped', async () => {
+  const folder = home();
+  const [here, elsewhere] = [open(folder), open(folder)];
+  const seen: number[] = [];
+  const stop = live(here, () => papers(here).length, (count) => seen.push(count), 20);
+  const settle = () => new Promise((next) => setTimeout(next, 120));
+  const paper = paperBy(here);
+  paperBy(here);
+  await settle();
+  assert.deepEqual(seen, [0, 2]); // two rows, one answer
+  rows.write(here, 'review:draft', { paper: paper.id, text: 'no paper changed' });
+  await settle();
+  assert.deepEqual(seen, [0, 2]);
+  paperBy(elsewhere);
+  await settle();
+  assert.deepEqual(seen, [0, 2, 3]);
   stop();
-  paperBy(one);
-  assert.equal(heard, 1);
+  paperBy(here);
+  await settle();
+  assert.deepEqual(seen, [0, 2, 3]);
 });
 
 test('an attachment is kept only whole, and goes with its row', async () => {
@@ -150,6 +163,36 @@ test('reports reach people who never met, and drafts and addresses do not', asyn
   assert.deepEqual(texts(chen), []);
 });
 
+test('a row held back by whoever passes it on is noticed, and found', async () => {
+  const [asha, bina, chen] = [await device('Asha'), await device('Bina'), await device('Chen')];
+  await pair(asha, bina);
+  await pair(asha, chen);
+  const paper = paperBy(asha);
+  await syncAll(bina, pass);
+  reportBy(bina, paper.id, 'First.');
+  const hidden = reportBy(bina, paper.id, 'Awkward.');
+  rows.write(bina, 'review:draft', { paper: paper.id, text: 'private' });
+  await syncAll(bina, pass);
+  assert.deepEqual(asha.store.gaps(), []); // a draft that stays home is not a gap
+
+  const honest = asha.store.rowsSince;
+  asha.store.rowsSince = async (...ask) => (await honest(...ask)).filter((row) => row.id !== hidden.id);
+  await syncAll(chen, pass);
+  assert.deepEqual(chen.store.gaps(), []); // the newest row can be hidden: nothing follows it yet
+  reportBy(bina, paper.id, 'Last.');
+  await syncAll(bina, pass);
+  await syncAll(chen, pass);
+  assert.deepEqual(texts(chen), ['First.', 'Last.']);
+  assert.deepEqual(chen.store.gaps(), [bina.key]);
+  await syncAll(chen, pass);
+  assert.deepEqual(chen.store.gaps(), [bina.key]); // asking the one who hides it does not help
+
+  await pair(bina, chen);
+  await syncAll(chen, pass);
+  assert.deepEqual(texts(chen), ['Awkward.', 'First.', 'Last.']);
+  assert.deepEqual(chen.store.gaps(), []);
+});
+
 test('an app can keep to passing on only its own rows', async () => {
   const asha = await device('Asha', { passOn: false });
   const [bina, chen] = [await device('Bina'), await device('Chen')];
@@ -182,6 +225,7 @@ test('nobody can write, replace or take back in another name', async () => {
     { ...row, id: ulid(Date.now() + 5) },
     { ...row, id: ulid(Date.now() + 6), payload: row.payload.replace('Mine.', 'Fake.') },
     { ...row, id: ulid(Date.now() + 7), deviceId: chen.key },
+    { ...row, payload: JSON.stringify({ ...JSON.parse(row.payload), prev: paper.id }) },
     { ...row, id: ulid(Date.now() + 8), kind: 'review:unknown' },
     { ...row, id: ulid(Date.now() + 9), kind: 'grant', payload: '{}' },
   ];
@@ -189,7 +233,7 @@ test('nobody can write, replace or take back in another name', async () => {
   assert(!isGenuine({ ...row, targetId: paper.id }));
   await chen.store.applyRows(forged);
   await syncAll(chen, pass);
-  for (const bad of forged) assert.equal(asha.store.get(bad.id), null);
+  for (const bad of forged) if (bad.id !== row.id) assert.equal(asha.store.get(bad.id), null);
 
   // A dishonest app signs a row of its own that claims to replace or take back someone else's.
   const own = raw(chen, reportBy(chen, paper.id, 'Chen.').id);

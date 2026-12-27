@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 
 import { papers, passOn, rows } from './app.ts';
 import { serveMailbox } from './cosy/mailbox.ts';
+import { live } from './cosy/live.ts';
 import { invite, join, stopSharing } from './cosy/pairing.ts';
 import { openDevice, type Device } from './cosy/rows.ts';
 import { answer, cardOf, saveCard, syncAll } from './cosy/sync.ts';
@@ -24,6 +25,7 @@ const HELP = `npm run app -- <command>
   draft <paper> <text>              a note for yourself, which never leaves this device
   report <paper> <accept|revise|reject> <text>
   read                              the papers and their reports
+  watch                             the same, drawn again whenever something changes
 
   mailbox <key...>                  hold mail for these devices while they are off
 
@@ -64,6 +66,16 @@ function paperOf(device: Device, name: string | undefined) {
   const found = papers(device).filter((paper) => paper.id.endsWith(need(name, 'the paper').toUpperCase()));
   if (found.length !== 1) throw new Error(`${found.length} papers match ${name}`);
   return found[0]!.id;
+}
+function page(device: Device): string {
+  const nameOf = (key: string) => cardOf(device, key)?.name ?? `someone you have not met (${key.slice(0, 8)})`;
+  return [
+    ...device.store.gaps().map((key) => `Something by ${nameOf(key)} has not arrived yet.`),
+    ...papers(device).flatMap(({ id, by, body, reports }) => [
+      `${short(id)}  ${body.title}, by ${nameOf(by)}`,
+      ...reports.map((report) => `        ${nameOf(report.by)}: ${report.body.advice}. ${report.body.text}`),
+    ]),
+  ].join('\n');
 }
 async function compare(digits: string): Promise<boolean> {
   console.log(`Your number is ${digits}`);
@@ -137,12 +149,10 @@ const commands: Record<string, (device: Device) => Promise<void> | void> = {
     const old = rows.current(device, 'review:report').find((r) => r.by === device.key && r.body.paper === paper);
     rows.write(device, 'review:report', { paper, advice, text: need(args[2], 'the text') }, old ? { replaces: old.id } : {});
   },
-  read(device) {
-    const nameOf = (key: string) => cardOf(device, key)?.name ?? `someone you have not met (${key.slice(0, 8)})`;
-    for (const { id, by, body, reports } of papers(device)) {
-      console.log(`${short(id)}  ${body.title}, by ${nameOf(by)}`);
-      for (const report of reports) console.log(`        ${nameOf(report.by)}: ${report.body.advice}. ${report.body.text}`);
-    }
+  read: (device) => console.log(page(device)),
+  async watch(device) {
+    live(device, () => page(device), (text) => console.log(`${text}\n`));
+    await new Promise(() => {}); // until it is interrupted
   },
 };
 

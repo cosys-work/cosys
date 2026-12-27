@@ -71,6 +71,7 @@ test('two people review a paper, one of them while the other is off', async () =
   await inviting.ended;
 
   writeFileSync(join(root, 'paper.pdf'), 'the manuscript');
+  const screen = asha('watch');
   const paper = (await asha('paper', 'Snowmelt and spring wells', join(root, 'paper.pdf')).ended).trim();
   await ashaServes.says(/Bina: is off, so mail is waiting/);
 
@@ -80,6 +81,8 @@ test('two people review a paper, one of them while the other is off', async () =
   await bina('report', paper, 'accept', 'Units added.').ended;
   assert.match(await asha('report', 'zzzzzz', 'accept', 'x').ended.catch(String), /0 papers match/);
   await bina('sync').ended;
+  await screen.says(/Bina: accept\. Units added\./);
+  await screen.stop();
   await ashaServes.stop();
   assert.equal(
     await asha('read').ended,

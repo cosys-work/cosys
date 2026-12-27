@@ -32,13 +32,24 @@ export const cardOf = (device: Device, key: string): Card | null =>
   cards.current(device, 'cosy:card').findLast((card) => card.by === key)?.body ?? null;
 
 /** What one peer may see. A person's rows go whole or not at all, as a gap would never be filled. */
-function viewFor(device: Device, peer: string, { passOn }: SyncOptions): RowView {
+function viewFor(device: Device, peer: string, { passOn }: SyncOptions): RowView | null {
   const granted = viewForState(sharesWith(device, peer));
-  return {
-    name: granted?.name ?? 'nothing',
-    attachments: granted?.attachments ?? false,
-    project: (row) => (granted && (passOn || row.deviceId === device.key) ? granted.project(row) : null),
-  };
+  if (granted === null || passOn) return granted;
+  return { ...granted, project: (row) => (row.deviceId === device.key ? granted.project(row) : null) };
+}
+
+const ASK_AGAIN_MS = 10 * 60_000;
+const asked = new WeakMap<Device, Map<string, { gaps: string; at: number }>>();
+/** The authors to ask this peer for in full, because a row of theirs is missing. Not at every sync. */
+function toAskWhole(device: Device, peer: string): string[] {
+  const authors = device.store.gaps();
+  const gaps = authors.join();
+  const byPeer = asked.get(device) ?? new Map();
+  asked.set(device, byPeer);
+  const last = byPeer.get(peer);
+  if (last?.gaps === gaps && Date.now() - last.at < ASK_AGAIN_MS) return [];
+  byPeer.set(peer, { gaps, at: Date.now() });
+  return authors;
 }
 
 async function session(device: Device, stream: PeerStream, isInitiator: boolean, options: SyncOptions): Promise<SyncResult> {
@@ -47,6 +58,8 @@ async function session(device: Device, stream: PeerStream, isInitiator: boolean,
   const result = await runSession(stream, {
     identity: device.identity, store: device.store, view: viewFor(device, peer, options),
     authors: true, admit: isGenuine, isInitiator,
+    askWhole: toAskWhole(device, peer),
+    countHeld: false, // ids only move forward here, and `prev` shows what a count cannot
     owedRows: own, // the card goes straight to the people paired with, outside the view
   });
   if (result.status !== 'complete') throw new Error('the connection dropped; what arrived is kept');
@@ -82,7 +95,7 @@ async function mail(device: Device, peer: Peer, options: SyncOptions): Promise<b
       for (let after = peer.have[deviceId] ?? null; ; ) {
         const held = await device.store.rowsSince(deviceId, after, 200);
         if (held.length === 0) break;
-        const rows = held.map((row) => view.project(row)).filter((row): row is SyncEntry => row !== null);
+        const rows = held.map((row) => view?.project(row)).filter((row): row is SyncEntry => row != null);
         count += rows.length;
         if (rows.length > 0) yield { type: MESSAGE_TYPE.batch, body: { deviceId, after, rows } };
         after = held.at(-1)!.id;

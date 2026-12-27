@@ -44,8 +44,9 @@ npm run app -- --home .device-bina init --mailbox http://<that computer>:4180
 
 | File in `src/cosy` | What it does |
 | --- | --- |
-| `rows.ts` | Signs rows, checks the ones that arrive, and replaces or takes back your own |
-| `store.ts` | Keeps rows in SQLite and attachments as files; `watch` tells a screen when to redraw |
+| `rows.ts` | Signs rows and links each to its author's last, checks the ones that arrive, and replaces or takes back your own |
+| `store.ts` | Keeps rows in SQLite and attachments as files |
+| `live.ts` | Runs a query again when its answer changes, for a screen to draw from |
 | `pairing.ts` | Invites, the number both people compare, and stopping |
 | `net.ts` | Connections over TCP |
 | `mailbox.ts` | Holds sealed mail for devices that are off |
@@ -63,7 +64,8 @@ passing as you change things.
   internet.
 - The file `seed` in a device's folder is that person's identity. Move it to the system's keychain in a
   real app, and give people a way to back it up.
-- Someone who passes on another person's rows can leave some out, and nobody can tell from the rows alone.
-  For anything that depends on having them all, have their author or an organizer sign a row that lists them.
+- Someone who passes on another person's rows can leave some out. The author's next row shows it: `gaps`
+  names the author, and sync asks everyone for the missing row. If it was the author's newest row, nobody
+  can tell. For anything that depends on having them all, have an organizer sign a row that lists them.
 - Stopping ends what this device sends and accepts. People keep what they have, and with `passOn` they may
   hear the rest through someone else.

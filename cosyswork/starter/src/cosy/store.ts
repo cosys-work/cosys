@@ -21,9 +21,19 @@ export interface Peer {
   readonly stopped: boolean;
 }
 
+export interface Latest {
+  readonly own: string | null;
+  readonly others: string | null;
+  readonly travelled: string | null;
+}
 export interface Store extends PeerStore {
-  /** Adds one row of this device's own. `make` gets the latest ids held, inside the transaction. */
-  append(deviceId: string, make: (latest: { own: string | null; others: string | null }) => SyncEntry): SyncEntry;
+  /**
+   * Adds one row of this device's own. `make` runs inside the transaction and gets the latest ids held,
+   * and the latest of this device's rows that travel, which the new one names as its `prev`.
+   */
+  append(deviceId: string, make: (latest: Latest) => SyncEntry): SyncEntry;
+  /** The authors with a row missing: one that a later row of theirs names, and this device lacks. */
+  gaps(): string[];
   get(id: string): SyncEntry | null;
   /** The rows of one kind that no later row by the same author replaces or takes back. */
   current(kind: string): SyncEntry[];
@@ -31,6 +41,8 @@ export interface Store extends PeerStore {
   sharing(deviceId: string): SyncEntry[];
   /** Calls back after rows are added through this store. Returns the way to stop. */
   watch(listener: () => void): () => void;
+  /** A number that changes when another process writes to this store. */
+  version(): number;
   peers(): Peer[];
   savePeer(peer: Pick<Peer, 'key'> & Partial<Peer>): void;
   close(): void;
@@ -48,7 +60,7 @@ export function openStore(folder: string): Store {
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS rows (
       id TEXT PRIMARY KEY, device_id TEXT NOT NULL, kind TEXT NOT NULL,
-      supersedes_id TEXT, target_id TEXT, row TEXT NOT NULL
+      supersedes_id TEXT, target_id TEXT, travels INTEGER NOT NULL, prev TEXT, row TEXT NOT NULL
     ) STRICT;
     CREATE INDEX IF NOT EXISTS rows_by_device ON rows (device_id, id);
     CREATE INDEX IF NOT EXISTS rows_by_kind ON rows (kind, id);
@@ -63,9 +75,13 @@ export function openStore(folder: string): Store {
       have TEXT NOT NULL, mailed TEXT, stopped INTEGER NOT NULL
     ) STRICT;
   `);
-  const insert = db.prepare('INSERT OR IGNORE INTO rows VALUES (?, ?, ?, ?, ?, ?)');
-  const add = (row: SyncEntry): boolean =>
-    insert.run(row.id, row.deviceId, row.kind, row.supersedesId, row.targetId, JSON.stringify(row)).changes > 0;
+  const insert = db.prepare('INSERT OR IGNORE INTO rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const add = (row: SyncEntry): boolean => {
+    const { prev } = JSON.parse(row.payload) as { prev?: string | null };
+    const { id, deviceId, kind, supersedesId, targetId } = row;
+    const travels = prev === undefined ? 0 : 1;
+    return insert.run(id, deviceId, kind, supersedesId, targetId, travels, prev ?? null, JSON.stringify(row)).changes > 0;
+  };
   const parse = (raw: unknown): SyncEntry => JSON.parse(String((raw as Raw).row));
   const everyRow = (): SyncEntry[] => db.prepare('SELECT row FROM rows').all().map(parse);
   const fileOf = (sha256: string): string => {
@@ -95,9 +111,9 @@ export function openStore(folder: string): Store {
   return {
     append(deviceId, make) {
       const row = transaction(() => {
-        const latest = (sign: '=' | '<>') =>
-          (db.prepare(`SELECT max(id) AS id FROM rows WHERE device_id ${sign} ?`).get(deviceId) as Raw).id as string | null;
-        const made = make({ own: latest('='), others: latest('<>') });
+        const latest = (where: string) =>
+          (db.prepare(`SELECT max(id) AS id FROM rows WHERE device_id ${where}`).get(deviceId) as Raw).id as string | null;
+        const made = make({ own: latest('= ?'), others: latest('<> ?'), travelled: latest('= ? AND travels = 1') });
         if (made.deviceId !== deviceId) throw new Error('a device appends only its own rows');
         if (!add(made)) throw new Error(`row ${made.id} is already held`);
         return made;
@@ -105,6 +121,14 @@ export function openStore(folder: string): Store {
       changed();
       return row;
     },
+    gaps: () =>
+      db
+        .prepare(
+          `SELECT DISTINCT device_id AS id FROM rows r WHERE prev IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM rows p WHERE p.id = r.prev AND p.device_id = r.device_id) ORDER BY id`,
+        )
+        .all()
+        .map((raw) => String((raw as Raw).id)),
     get(id) {
       const raw = db.prepare('SELECT row FROM rows WHERE id = ?').get(id);
       return raw ? parse(raw) : null;
@@ -128,6 +152,7 @@ export function openStore(folder: string): Store {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    version: () => Number((db.prepare('PRAGMA data_version').get() as Raw).data_version),
     peers,
     savePeer(change) {
       transaction(() => {
