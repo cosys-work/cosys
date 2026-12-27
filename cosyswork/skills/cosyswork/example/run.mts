@@ -58,10 +58,9 @@ async function pair(inviter: Device, joiner: Device): Promise<string> {
   }).digits;
 }
 
-/** What one device lets another see: what it granted, or nothing. */
-const nothing: RowView = { name: 'nothing', attachments: false, project: () => null };
-const viewFor = (from: Device, to: Device): RowView =>
-  viewForState(resolveGrantState([...from.store.rows.values()], to.key, true)) ?? nothing;
+/** What one device lets another see: what it granted, or null, which sends nothing. */
+const viewFor = (from: Device, to: Device): RowView | null =>
+  viewForState(resolveGrantState([...from.store.rows.values()], to.key, true));
 
 /** Both send what they hold, reports by other people included. Each row has to prove its author. */
 async function sync(a: Device, b: Device) {
@@ -133,7 +132,7 @@ async function* mail(): AsyncIterable<Message> {
   for (const { deviceId } of await society.store.cursors()) {
     const after = chenHas.get(deviceId) ?? null;
     const held = await society.store.rowsSince(deviceId, after, 100); // an app sends batches until none are left
-    const rows = held.map((row) => viewFor(society, chen).project(row)).filter((row) => row !== null);
+    const rows = held.map((row) => viewFor(society, chen)?.project(row)).filter((row) => row != null);
     if (rows.length > 0) yield { type: MESSAGE_TYPE.batch, body: { deviceId, after, rows } };
   }
   yield { type: MESSAGE_TYPE.done };

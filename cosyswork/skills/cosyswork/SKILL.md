@@ -101,17 +101,18 @@ or a server they did not name.
 
 ## Two mistakes that lose or forge data
 
-The library does not stop either of these by default, and a sync still reports `complete`.
+A sync that makes either of these still reports `complete`.
 
 - **Rows are not signed one by one.** The session proves which device is connected, and a changed app can
-  still send a row that names someone else as its author. Pass `admit` to `runSession`, and filter mail
-  in the same way. If people send only their own rows, refuse a row whose `deviceId` is not the peer's.
-  If they pass on each other's, sign every row and check it with `verifySignature`, as `write` and
+  still send a row that names someone else as its author. `runSession` requires an `admit` that says
+  which rows may land; filter mail in the same way. If people send only their own rows, use
+  `admitDevices([peerKey])`. `admitAny` is for tests. If they pass on each other's, sign every row and check it with `verifySignature`, as `write` and
   `isGenuine` do in the example.
 - **A device's ids must only move forward.** A peer asks for rows after the last id it holds, so a row
   written after the clock steps back never leaves. Make each id with
   `ulid(nextRowTime({ now, own, others }))`, where `nextRowTime` is from `@cosys/record/timeline` and the
-  other two are the latest ids held from this device and from the rest.
+  other two are the latest ids held from this device and from the rest. When `SyncResult.behind` names a
+  log, this side is short of rows from it: pass its id in `askWhole` at the next session.
 
 ## Rules
 
@@ -123,13 +124,13 @@ The library does not stop either of these by default, and a sync still reports `
   arrive after what they wrote.
 - Nobody can see that a row is missing. For "all reports are in", have someone with the standing to say
   so sign a row that names what they read.
-- Pass on all of a person's rows or none. A peer asks for what follows the last id it holds, so a row
-  held back never arrives once a later one has.
+- Pass on all of a person's rows or none. Whoever passes them on can hold one back, and `behind` does not
+  show it, because it counts what the sender chose to send.
 - When two people correct one row apart, both corrections stand. Show both and let a person choose.
 - A row of an unregistered kind is refused or stays home. When rows do not arrive, check this first:
   the kind is registered with `travels: true`, on both devices, before the session starts.
-- `viewForState` gives `null` when nothing was granted, and `runSession` needs a view. Pass one that
-  projects every row to `null`, as `nothing` does in the example.
+- `viewForState` gives `null` when nothing was granted. Pass it on as the `view`: nothing is sent, and rows
+  still arrive.
 - Import `@cosys/crypto` for every hash, key and id. Never log or send a seed.
 - Keep one copy of `@cosys/record`. Kinds are registered in the module, so two copies do not share
   them. Install every `@cosys` package from the same registry: npm for Node, Bun and Expo, JSR for
