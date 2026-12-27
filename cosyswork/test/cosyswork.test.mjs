@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { DOCUMENTS, withTable } from '../src/catalogue-doc.mjs';
 import { LIBRARIES, find, isCrate } from '../src/catalogue.mjs';
 import { crateNames, installCommands, managerOf } from '../src/project.mjs';
+import { copyStarter } from '../src/starter.mjs';
 import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.mjs';
 
 const home = fileURLToPath(new URL('..', import.meta.url));
@@ -132,11 +133,25 @@ test('on Deno the skill comes from JSR in the version locked, siblings included'
   assert.deepEqual(without, ['@cosys/func']);
 });
 
+test('the starter is copied whole into a new folder, and never over one in use', () => {
+  const folder = join(root, 'My App');
+  copyStarter(folder);
+  assert.equal(JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')).name, 'my-app');
+  assert.match(readFileSync(join(folder, '.gitignore'), 'utf8'), /\.device/);
+  assert(!existsSync(join(folder, 'gitignore')));
+  assert(existsSync(join(folder, 'src/cosy/sync.ts')));
+  assert.throws(() => copyStarter(folder), /not empty/);
+});
+
 test('the command line lists, plans, copies and checks', () => {
   assert.match(cli(['list']).stdout, /@cosys\/peer/);
   assert.match(cli(['add', 'peer']).stderr, /no package.json/);
   assert.match(cli(['add', 'nope']).stderr, /no library called nope/);
   assert.match(cli(['--nope']).stderr, /Unknown option/);
+  assert.match(cli(['new']).stderr, /name one folder/);
+  assert.match(cli(['new', 'x', '--with', 'bun']).stderr, /runs on Node/);
+  cli(['new', 'x', '--dry-run']);
+  assert(!existsSync(join(root, 'x')));
   put('package.json', '{}');
   const plan = cli(['add', 'peer', 'qr', 'prelay', '--dry-run']);
   assert.match(plan.stdout, /\$ npm install @cosys\/peer @cosys\/crypto @cosys\/record @cosys\/qr\n/);
