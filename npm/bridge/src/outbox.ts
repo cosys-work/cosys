@@ -6,9 +6,11 @@
 
 import { ulid } from '@cosys/crypto/ulid';
 import {
+  MAX_BATCH_BYTES,
   MESSAGE_TYPE,
   sealForMailbox,
   signBridgeRow,
+  wireRowBytes,
   type DeviceIdentity,
   type Mailbox,
   type MailboxAddress,
@@ -57,7 +59,7 @@ const BATCH_MAX = 512;
 
 /**
  * Creates an outbox. Each delivery signs every draft under the bridge key, splits the rows into
- * batches of at most 512, seals them to the patient's mailbox address and deposits one frame.
+ * batches of at most 512 rows and `MAX_BATCH_BYTES`, seals them to the patient's mailbox address and deposits one frame.
  * No drafts means no deposit; a failed address lookup or deposit rejects.
  */
 export function createOutbox(options: OutboxOptions): Outbox {
@@ -93,16 +95,24 @@ export function createOutbox(options: OutboxOptions): Outbox {
 
   async function deposit(patient: string, rows: readonly SyncEntry[], at: Date): Promise<void> {
     const messages: Message[] = [];
-    for (let start = 0; start < rows.length; start += BATCH_MAX) {
+    let held: SyncEntry[] = [];
+    let heldBytes = 0;
+    const flush = () => {
+      if (held.length === 0) return;
       messages.push({
         type: MESSAGE_TYPE.batch,
-        body: {
-          deviceId: options.identity.deviceId,
-          after: null,
-          rows: rows.slice(start, start + BATCH_MAX),
-        },
+        body: { deviceId: options.identity.deviceId, after: null, rows: held },
       });
+      held = [];
+      heldBytes = 0;
+    };
+    for (const row of rows) {
+      const size = wireRowBytes(row);
+      if (held.length >= BATCH_MAX || heldBytes + size > MAX_BATCH_BYTES) flush();
+      held.push(row);
+      heldBytes += size;
     }
+    flush();
     messages.push({ type: MESSAGE_TYPE.done });
     const address = await options.addressOf(patient);
     const parts: Uint8Array[] = [];

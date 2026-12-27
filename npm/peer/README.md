@@ -16,7 +16,7 @@ The package ships TypeScript sources, not compiled JavaScript. You need a TypeSc
 npm install @cosys/peer
 ```
 
-It is also on JSR as [`@cosys/peer`](https://jsr.io/@cosys/peer): `deno add jsr:@cosys/peer`, or `npx jsr add @cosys/peer` in a Node project.
+It is also on JSR as [`@cosys/peer`](https://jsr.io/@cosys/peer): `deno add jsr:@cosys/peer`. On Node.js or Bun, install from npm: `npx jsr add` can give each package its own copy of `@cosys/record`, and a kind registered in one is unknown to the other.
 
 Dependencies:
 
@@ -65,7 +65,7 @@ Rows only parse once their kind is registered. The substrate's own kinds (`tombs
 
 - `messages` defines five message types (`MESSAGE_TYPE`: cursors, batch, attachment, chunk, done) and the `Message`, `Cursor`, `AttachmentBody` and `SyncEntry` types. `syncEntrySchema` parses one row; `VIEW_NAME_MAX_LENGTH` bounds the view name a batch declares. `ProtocolError` is thrown for malformed or unauthenticated input.
 - `wire` frames a session: `SESSION_MAGIC`, `encodeHandshake`, `readHandshake`, then `sealMessages` / `openMessages`, which seal each message as its own chunk of the `@cosys/crypto` stream format. `MAX_BATCH_BYTES` and `wireRowBytes` bound a batch.
-- `runSession(stream, options)` runs one sync over a dialled stream: handshake, exchange cursors, send each device log's rows since the peer's cursor through `options.view`, apply what arrives, and honour any revocations that arrive. It returns a `SyncResult` with counts, cursors, timings and `status: 'complete' | 'interrupted'`. A dropped connection is `interrupted`, not an exception; a failed handshake throws.
+- `runSession(stream, options)` runs one sync over a dialled stream: handshake, exchange cursors, send each device log's rows since the peer's cursor through `options.view`, apply what arrives and `options.admit` allows, and honour any revocations that arrive. It returns a `SyncResult` with counts, cursors, timings and `status: 'complete' | 'interrupted'`. A dropped connection is `interrupted`, not an exception; a failed handshake throws.
 - `PeerStore` is the seam onto your database: cursors, rows since a ULID, insert-if-new, attachments, and the one destructive call (`removeRows`) used by revocation and erasure. `createMemoryStore` is an in-memory implementation for tests. `RowApplyResult` reports inserted and skipped rows.
 
 ### Mailbox and deposits
@@ -227,10 +227,13 @@ const [fromA, atB] = await Promise.all([
     view: FULL_VIEW,
     authors: true,
     isInitiator: false,
+    admit: (row) => row.deviceId === a.deviceId, // whose rows this peer may bring
   }),
 ]);
 // fromA.status === 'complete', atB.received.inserted === 1
 ```
+
+Rows are not signed one by one, so pass `admit` in an app: without it, a session refuses only rows under this device's own id. Take the time in each new row's id from `nextRowTime` (`@cosys/record/timeline`). A row whose id is earlier than one the peer already holds from this device is never sent, and the session still says `complete`.
 
 In an app, replace the loopback with `createIrohTransport` and the memory store with a `PeerStore` over your database.
 
@@ -245,7 +248,7 @@ const peer = bytesToHex(b.publicKey);
 await store.applyRows([createGrant(a, { peer, view: 'full', attachments: false })]);
 
 const state = resolveGrantState(allRows, peer, true); // { status: 'active', grant }
-const view = viewForState(state); // pass as `view` to runSession; null means send nothing
+const view = viewForState(state); // pass as `view` to runSession; null when nothing was granted, so start no session
 
 await store.applyRows([
   createRevocation(a, { mode: 'stop_and_remove', peer, scope: { deviceIds: [a.deviceId] } }),

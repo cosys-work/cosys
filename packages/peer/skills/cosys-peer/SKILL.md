@@ -5,8 +5,9 @@ description: Pair devices, sync rows, grant and revoke sharing, and leave encryp
 
 # @cosys/peer
 
-Two people pair by scanning a code. After that their devices exchange signed rows directly, or
-through a mailbox that cannot read them. Each side sends only what a grant allows.
+Two people pair by scanning a code. After that their devices exchange rows directly, or through a
+mailbox that cannot read them. Each side sends only what a grant allows, and takes only the rows it
+admits.
 
 ## Pair
 
@@ -98,10 +99,23 @@ const [fromAsha, atBina] = await Promise.all([
     identity: bina,
     store: createMemoryStore(),
     isInitiator: false,
+    admit: (row) => row.deviceId === asha.deviceId, // whose rows this peer may bring
   }),
 ]);
 fromAsha.status; // => 'complete'
 atBina.received.inserted; // => 1
+```
+
+A device's rows are sent in the order of their ids, from the last one the peer holds. A row whose id
+is earlier than that is never sent, and the session still says `complete`. Take the time for a new id
+from `nextRowTime`, which stays ahead of the last one even when the clock is set back:
+
+```ts
+import { nextRowTime } from '@cosys/record/timeline';
+
+const clockSetBack = Date.now() - 3_600_000;
+const nextId = ulid(nextRowTime({ now: clockSetBack, own: row.id, others: null }));
+nextId > row.id; // => true
 ```
 
 ## Share, then stop
@@ -128,8 +142,12 @@ ended?.project(row) ?? null; // => null
 ## Rules
 
 - Import from the root.
-- Pass `viewForState(...)` as `view` to `runSession`. `null` means send nothing. `FULL_VIEW` is for
-  tests and a person's own devices.
+- Pass `viewForState(...)` as `view` to `runSession`. It gives `null` when nothing was ever granted, and
+  a session cannot take that: do not start one, or pass `FULL_VIEW` with `authors: false` to receive
+  and send nothing. Otherwise `FULL_VIEW` is for tests and a person's own devices.
+- Pass `admit`. Rows are not signed one by one, so it alone says whose rows a peer may bring. Without
+  it, only rows under this device's own id are refused.
+- Give every new row an id from `nextRowTime`, or it may never sync.
 - Never log or send an identity seed, a nonce before its reveal, or a pairing code.
 - Never trust a peer until the confirmation codes match.
 - Every server address is configuration. The package has none built in.

@@ -54,6 +54,12 @@ export interface BridgeState {
   /** Every patient paired with this bridge now, by key: who may deposit to it. */
   patients(): Promise<readonly string[]>;
   /**
+   * Whose mailboxes to read: every patient paired now, one who has unpaired but whose rows or items
+   * the bridge may still hold, and one owed a receipt. An erasure request sent beside a revocation,
+   * or whose receipt could not be delivered, is still found on the next run.
+   */
+  heardFrom(): Promise<readonly string[]>;
+  /**
    * Every foreign subject paired now (`fhir:Patient/<id>`, `csv:<lab>/<n>`): what a bridge that
    * asks a foreign server for results asks about (ADR-22 §8). Never logged.
    */
@@ -66,12 +72,17 @@ export interface BridgeState {
   undefer(key: string): Promise<void>;
   /**
    * An erasure (PLAN M19-5): drops everything the bridge holds about `patient` and returns what it
-   * dropped. The record of which origins it wrote for them, every subject paired with them, and
-   * every deferred item for those subjects. The bridge keeps no copy of a row it sent, so this is
-   * the whole of it.
+   * dropped. The record of which origins it wrote for them, every subject paired with them now or
+   * last, and every deferred item for those subjects. The bridge keeps no copy of a row it sent, so
+   * this is the whole of it.
+   *
+   * With `requestId`, the row ids are kept as owed to that request, in the same save as the
+   * removal, until `markAnswered`: a receipt that could not be delivered is sent again with the
+   * same list, and nothing is signed as removed before it is.
    */
   forget(
     patient: string,
+    requestId?: string,
   ): Promise<{ readonly rowIds: readonly string[]; readonly deferred: number }>;
   /** Whether a request was answered, so a re-delivered one is answered once (ADR-17 §4). */
   answered(requestId: string): Promise<boolean>;
@@ -102,6 +113,10 @@ export interface StateData {
     string,
     { readonly subject: string; readonly expiresAt: number; readonly reusable?: boolean }
   >;
+  /** The patient each unpaired subject was last paired with, so their erasure still finds it. */
+  former: Record<string, string>;
+  /** Erasure requests carried out and not yet answered, by request id: the row ids removed. */
+  owed: Record<string, { readonly patient: string; readonly rowIds: readonly string[] }>;
   /** The deferred items, by their inbox key, with their subject when the codec knew it. */
   waiting: Record<string, { readonly item: Received<unknown>; readonly subject?: string }>;
 }
@@ -115,6 +130,8 @@ export function emptyStateData(): StateData {
     subjects: {},
     byAssertion: {},
     offers: {},
+    former: {},
+    owed: {},
     waiting: {},
   };
 }
@@ -128,19 +145,22 @@ export function createMemoryState(): BridgeState {
 export function stateOver(data: StateData, saved: (data: StateData) => Promise<void>): BridgeState {
   const changed = () => saved(data);
   return {
-    forget: async (patient) => {
-      const rowIds: string[] = [];
+    forget: async (patient, requestId) => {
+      const rowIds = requestId === undefined ? [] : [...(data.owed[requestId]?.rowIds ?? [])];
       for (const [origin, entry] of Object.entries(data.written)) {
         if (entry.patient !== patient) continue;
         rowIds.push(...entry.rowIds);
         delete data.written[origin];
       }
       const theirs = new Set(
-        Object.entries(data.subjects)
+        [...Object.entries(data.subjects), ...Object.entries(data.former)]
           .filter(([, who]) => who === patient)
           .map(([subject]) => subject),
       );
-      for (const subject of theirs) delete data.subjects[subject];
+      for (const subject of theirs) {
+        delete data.subjects[subject];
+        delete data.former[subject];
+      }
       for (const [id, made] of Object.entries(data.byAssertion))
         if (made.patient === patient) delete data.byAssertion[id];
       let deferred = 0;
@@ -150,16 +170,19 @@ export function stateOver(data: StateData, saved: (data: StateData) => Promise<v
           deferred += 1;
         }
       }
+      if (requestId !== undefined) data.owed[requestId] = { patient, rowIds };
       await changed();
       return { rowIds, deferred };
     },
     answered: async (requestId) => data.answered.includes(requestId),
     markAnswered: async (requestId) => {
       if (!data.answered.includes(requestId)) data.answered.push(requestId);
+      delete data.owed[requestId];
       await changed();
     },
     pair: async (subject, patient, assertionId) => {
       data.subjects[subject] = patient;
+      delete data.former[subject];
       if (assertionId !== undefined) data.byAssertion[assertionId] = { subject, patient };
       await changed();
     },
@@ -167,7 +190,14 @@ export function stateOver(data: StateData, saved: (data: StateData) => Promise<v
       const made = data.byAssertion[assertionId];
       if (made === undefined || made.patient !== patient) return false;
       delete data.byAssertion[assertionId];
-      if (data.subjects[made.subject] === patient) delete data.subjects[made.subject];
+      // Two assertions may pair the same subject: it stays paired until the last is revoked.
+      const paired = Object.values(data.byAssertion).some(
+        (other) => other.subject === made.subject && other.patient === patient,
+      );
+      if (!paired && data.subjects[made.subject] === patient) {
+        delete data.subjects[made.subject];
+        data.former[made.subject] = patient;
+      }
       await changed();
       return true;
     },
@@ -184,6 +214,13 @@ export function stateOver(data: StateData, saved: (data: StateData) => Promise<v
             : { digest, expiresAt: offer.expiresAt },
         ),
     patients: async () => [...new Set(Object.values(data.subjects))],
+    heardFrom: async () => [
+      ...new Set([
+        ...Object.values(data.subjects),
+        ...Object.values(data.former),
+        ...Object.values(data.owed).map((owed) => owed.patient),
+      ]),
+    ],
     subjects: async () => Object.keys(data.subjects),
     claimOffer: async (subject, digest, now) => {
       const offer = data.offers[digest];
