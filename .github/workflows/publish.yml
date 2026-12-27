@@ -83,6 +83,7 @@ jobs:
       - name: Every README carries the same package list
         run: node scripts/check-readmes.mjs
 
+      # The READMEs are left out: no build reads them.
       - name: The addons were built here, from the crates as they are now
         if: ${{ inputs.addons_run != '' }}
         env:
@@ -94,7 +95,7 @@ jobs:
           [ "$(jq -r .head_repository.full_name <<< "$run")" = "$GITHUB_REPOSITORY" ] || { echo "that run is another repository's"; exit 1; }
           sha=$(jq -r .head_sha <<< "$run")
           git fetch -q --depth 1 origin "$sha"
-          git diff --exit-code --stat "$sha" HEAD -- 'crates/cosys-*' crates/piroh ':!crates/cosys-plugin-*' $(git ls-tree "$sha" crates/cosys-piroh | grep -q . || echo ':!crates/cosys-piroh')
+          git diff --exit-code --stat "$sha" HEAD -- 'crates/cosys-*' crates/piroh ':!crates/cosys-plugin-*' ':!*.md' $(git ls-tree "$sha" crates/cosys-piroh | grep -q . || echo ':!crates/cosys-piroh')
 
       - uses: actions/download-artifact@v4
         if: ${{ inputs.addons_run != '' }}
