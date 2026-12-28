@@ -12,6 +12,11 @@ For a new app:
 npx cosyswork new my-app      # a small app that already pairs, syncs and leaves mail
 ```
 
+`pnpm dlx`, `yarn dlx` and `bunx` work in place of `npx`, and the app is installed with the one you
+used. With Deno, run `deno run -A npm:cosyswork new my-app`; that app is installed with npm. The app
+itself runs on Node.js 22.13 or later, whichever you choose. Yarn 4 and Deno hold back packages
+published in the last day, so right after a release they may ask you to wait.
+
 In a project with a `package.json`, a `deno.json` or a `Cargo.toml`:
 
 ```sh

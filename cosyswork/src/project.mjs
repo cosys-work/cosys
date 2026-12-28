@@ -13,6 +13,12 @@ export function managerOf(root) {
   return 'npm';
 }
 
+/** The package manager whose `npx`, `pnpm dlx`, `yarn dlx` or `bunx` started this command, if it says so. */
+export function runnerOf(env = process.env) {
+  const name = /^(npm|pnpm|yarn|bun)\//.exec(env.npm_config_user_agent ?? '')?.[1];
+  return name ?? null;
+}
+
 /**
  * The commands that add `names`: from JSR for Deno, from npm for everything else. JSR's npm mirror is
  * not offered: npm 12 refuses its packages unless it is told to allow remote ones.

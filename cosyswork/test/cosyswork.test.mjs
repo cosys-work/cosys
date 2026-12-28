@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { DOCUMENTS, withTable } from '../src/catalogue-doc.mjs';
 import { LIBRARIES, find, isCrate } from '../src/catalogue.mjs';
-import { crateNames, installCommands, managerOf } from '../src/project.mjs';
+import { crateNames, installCommands, managerOf, runnerOf } from '../src/project.mjs';
 import { copyStarter } from '../src/starter.mjs';
 import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.mjs';
 
@@ -82,6 +82,16 @@ test('skills go where the agent in use looks', () => {
   assert.deepEqual(skillFolders(root, { dir: 'x', env: {} }), [join(root, 'x')]);
 });
 
+test('a new app is installed with whatever ran the command', () => {
+  const by = (agent) => runnerOf({ npm_config_user_agent: agent });
+  assert.equal(by('npm/12.2.2 node/v24.21.0 linux x64 workspaces/false'), 'npm');
+  assert.equal(by('pnpm/10.30.3 npm/? node/v24.21.0 linux x64'), 'pnpm');
+  assert.equal(by('yarn/4.9.1 npm/? node/v24.21.0 linux x64'), 'yarn');
+  assert.equal(by('bun/1.5.0 npm/? node/v24.3.0 linux x64'), 'bun');
+  assert.equal(by('something/1.0'), null);
+  assert.equal(runnerOf({}), null);
+});
+
 test('an installed skill is copied, updated with its package, and kept once edited', async () => {
   installQr();
   const folder = join(root, '.agents/skills');
@@ -149,7 +159,7 @@ test('the command line lists, plans, copies and checks', () => {
   assert.match(cli(['add', 'nope']).stderr, /no library called nope/);
   assert.match(cli(['--nope']).stderr, /Unknown option/);
   assert.match(cli(['new']).stderr, /name one folder/);
-  assert.match(cli(['new', 'x', '--with', 'bun']).stderr, /runs on Node/);
+  assert.match(cli(['new', 'x', '--with', 'deno']).stderr, /runs on Node/);
   cli(['new', 'x', '--dry-run']);
   assert(!existsSync(join(root, 'x')));
   put('package.json', '{}');

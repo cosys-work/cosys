@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { GROUPS, find, isCrate } from '../src/catalogue.mjs';
-import { installCommands, managerOf } from '../src/project.mjs';
+import { installCommands, managerOf, runnerOf } from '../src/project.mjs';
 import { copyStarter } from '../src/starter.mjs';
 import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.mjs';
 
@@ -17,7 +17,7 @@ const HELP = `cosyswork: build peer-to-peer, local-first apps with the @cosys li
   cosyswork skills [--force]      copy the skills of every installed library again
   cosyswork check                 fail if a skill is missing, out of date or edited
 
-  --with <npm|pnpm|yarn|bun|deno>  the package manager, when the lockfile does not say
+  --with <npm|pnpm|yarn|bun|deno>  the package manager, when the lockfile, or how you ran this, does not say
   --dir <folder>                   where skills go, when it is not .claude/skills or .agents/skills
   --dry-run                        with new and add: print the commands and run nothing
 `;
@@ -82,16 +82,18 @@ async function check() {
 
 async function create() {
   if (names.length !== 1) fail('name one folder, for example: cosyswork new my-app');
-  const manager = values.with ?? 'npm';
-  if (!['npm', 'pnpm', 'yarn'].includes(manager)) fail('the starter runs on Node: use --with npm, pnpm or yarn');
+  const manager = values.with ?? runnerOf() ?? 'npm';
+  if (!['npm', 'pnpm', 'yarn', 'bun'].includes(manager)) fail('the starter runs on Node: use --with npm, pnpm, yarn or bun');
   const folder = resolve(root, names[0]);
   if (values['dry-run']) return console.log(`copy the starter to ${folder}\n$ ${manager} install`);
   copyStarter(folder);
+  // Without a node_modules folder the libraries' skills could not be found. Yarn 1 ignores this file.
+  if (manager === 'yarn') writeFileSync(join(folder, '.yarnrc.yml'), 'nodeLinker: node-modules\n');
   console.log(`$ ${manager} install`);
   const { status, error } = spawnSync(manager, ['install'], { stdio: 'inherit', cwd: folder });
   if (status !== 0) fail(error ? `${manager}: ${error.message}` : `${manager} exited with ${status}`);
   await skills(folder);
-  console.log(`\nYour app is in ${names[0]}. Read its README, then run "${manager} test" there.`);
+  console.log(`\nYour app is in ${names[0]}. Read its README, then run "${manager} run test" there.`);
 }
 
 async function add() {
