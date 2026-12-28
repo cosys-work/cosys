@@ -1,7 +1,7 @@
 {
   "name": "@cosys/qr",
-  "version": "0.6.2",
-  "description": "A QR symbol encoder in repo, byte mode at level M, versions 1 to 20 (ADR-01 §4's precedent, ADR-18). Moved from TApp's src/lib/qr so the clinic app draws its desk code with it (PLAN M13-D3).",
+  "version": "0.6.3",
+  "description": "A QR code encoder with no dependencies: byte mode, level M, versions 1 to 20.",
   "ring": [
     "surface"
   ],

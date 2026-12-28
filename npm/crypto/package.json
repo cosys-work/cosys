@@ -1,7 +1,7 @@
 {
   "name": "@cosys/crypto",
-  "version": "0.6.2",
-  "description": "The one @noble seam (ADR-03): every primitive both apps use, the entropy source, and the byte, base64 and ULID helpers built on it. PLAN M12-B2.",
+  "version": "0.6.3",
+  "description": "Hashing, signing, encryption, key agreement, PIN checks, base64 and ULIDs over the @noble libraries.",
   "ring": [
     "transport"
   ],

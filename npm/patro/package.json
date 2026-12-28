@@ -1,7 +1,7 @@
 {
   "name": "@cosys/patro",
-  "version": "0.6.2",
-  "description": "Bikram Sambat dates in TypeScript with no dependencies: AD to BS and back for BS 1970 to 2090, month and year lengths with each year's evidence, the fiscal year from 1 Shrawan, and month names in English and Nepali (ADR-09 §B item 10, PLAN M39).",
+  "version": "0.6.3",
+  "description": "Bikram Sambat dates: AD to BS and back for BS 1970 to 2090, the fiscal year, and month names in English and Nepali.",
   "ring": [
     "surface"
   ],

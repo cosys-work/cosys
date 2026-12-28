@@ -6,7 +6,7 @@ For a coding agent: [`skills/cosys-crypto/SKILL.md`](skills/cosys-crypto/SKILL.m
 
 ## Status
 
-This is version 0.1.0. It is early, and the API may change before 1.0.
+This is an early release, and the API may change before 1.0.
 
 The npm package has compiled JavaScript with type declarations, so Node.js, Bun, Deno and any bundler run it as it is. The TypeScript sources are in `src/`, and React Native and Expo read those. On JSR the package is TypeScript. It is an ES module.
 
