@@ -145,7 +145,7 @@ jobs:
           npm_config_prefer_online: 'true'
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          set -e
+          set -eo pipefail
           [ -f cosyswork/package.json ] || { echo "no cosyswork here"; exit 0; }
           cd cosyswork
           version=$(node -p "require('./package.json').version")
@@ -156,7 +156,11 @@ jobs:
           npm test
           npm run test:example
           npm run test:starter
-          npm publish --provenance --access public
+          # As for the libraries: npm can hold a version it took minutes ago without listing it yet.
+          if ! npm publish --provenance --access public 2>&1 | tee publish.log; then
+            grep -qi "cannot publish over" publish.log || exit 1
+            echo "skip cosyswork@$version (npm already has it)"
+          fi
 
   crates:
     name: 'crates (crates.io)'
