@@ -2,7 +2,7 @@
 name = "cosys-plugin-pdf"
 version = "0.1.1"
 edition = "2021"
-description = "The PDF renderer (ADR-21 §7, ADR-24 §7, PLAN M22-6): reads each page's text from a PDF in a post, for the app to show beside the pages its own rasteriser draws. A WebAssembly module."
+description = "A WebAssembly plugin that reads the text of each page of a PDF, for an app to show beside the pages it draws."
 license = "Apache-2.0"
 repository = "https://github.com/cosys-work/cosys"
 readme = "README.md"

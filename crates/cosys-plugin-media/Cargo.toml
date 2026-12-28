@@ -2,7 +2,7 @@
 name = "cosys-plugin-media"
 version = "0.1.1"
 edition = "2021"
-description = "The media renderer (ADR-21 §7, ADR-24 §7, PLAN M22-6): reads a sound's or a video's container, refuses one that is malformed, and says how long it is, how large and in which codec, for the app to play with its own player. A WebAssembly module."
+description = "A WebAssembly plugin that reads a sound or video file's container, refuses a malformed one, and reports its length, size and codec. It decodes nothing."
 license = "Apache-2.0"
 repository = "https://github.com/cosys-work/cosys"
 readme = "README.md"
