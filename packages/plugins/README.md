@@ -1,6 +1,6 @@
 # @cosys/plugins
 
-The marketplace's module host (ADR-21 §7, PLAN Milestone 22) and the core plugins built into the apps.
+A host for WebAssembly plugins, and the core plugins built into the cosys apps.
 
 For a coding agent: [`skills/cosys-plugins/SKILL.md`](skills/cosys-plugins/SKILL.md) has short examples and the rules to keep.
 

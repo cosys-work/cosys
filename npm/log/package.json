@@ -1,7 +1,7 @@
 {
   "name": "@cosys/log",
-  "version": "0.6.2",
-  "description": "The typed logger (ADR-12): a closed code catalogue each app declares, primitive fields only, a buffered queue and an injected sink. PLAN M12-B2.",
+  "version": "0.6.3",
+  "description": "A typed logger: declared codes, primitive fields only, a queue that never blocks, and a sink you supply.",
   "ring": [
     "surface"
   ],
@@ -14,8 +14,8 @@
     }
   },
   "dependencies": {
-    "@cosys/crypto": "0.6.2",
-    "@cosys/record": "0.6.2"
+    "@cosys/crypto": "0.6.3",
+    "@cosys/record": "0.6.3"
   },
   "license": "Apache-2.0",
   "files": [

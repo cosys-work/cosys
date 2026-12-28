@@ -1,7 +1,7 @@
 {
   "name": "@cosys/plugins",
-  "version": "0.6.2",
-  "description": "The marketplace's module host (ADR-21 §7; PLAN M22): a WebAssembly plugin is refused unless its SHA-256 is the one its manifest pins and it imports only the host functions its manifest grants, then runs one event at a time against the projections the patient chose. The core plugins and their Rust sources live here too.",
+  "version": "0.6.3",
+  "description": "Runs WebAssembly plugins that match a pinned SHA-256 and import only the host functions their manifest grants.",
   "ring": [
     "CIC"
   ],
@@ -14,7 +14,7 @@
     }
   },
   "dependencies": {
-    "@cosys/crypto": "0.6.2",
+    "@cosys/crypto": "0.6.3",
     "zod": "^4.6.6"
   },
   "license": "Apache-2.0",

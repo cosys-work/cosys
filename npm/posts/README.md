@@ -1,12 +1,12 @@
 # @cosys/posts
 
-`@cosys/posts` is the social modality of the cosys record: posts, reactions, reshares, votes and view receipts, written as rows in their author's own append-only log and addressed to an audience by key. It was built for TApp, a diabetes app, where a patient's family and the units in their trust circle (a clinic, a lab, a gym, a doctor, once paired) post to the patient's feed in date order. Nothing in it is specific to diabetes or to health. It gives you the payload schemas, the functions that write each row, a gate that keeps a post from citing or carrying anything that is not itself a post, audience routing for sending, a rule for whether an arriving row lands, a feed query over an incidence index, vote totals and a small set of Markdown and file-format helpers. It has no screen, no storage and no transport of its own: those come from your app and from [`@cosys/record`](https://www.npmjs.com/package/@cosys/record) and [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer).
+`@cosys/posts` is the social modality of the cosys record: posts, reactions, reshares, votes and view receipts, written as rows in their author's own append-only log and addressed to an audience by key. It was built for an app where a person's family, and the organisations they have paired with, post to that person's feed in date order. Nothing in it is specific to that app. It gives you the payload schemas, the functions that write each row, a gate that keeps a post from citing or carrying anything that is not itself a post, audience routing for sending, a rule for whether an arriving row lands, a feed query over an incidence index, vote totals and a small set of Markdown and file-format helpers. It has no screen, no storage and no transport of its own: those come from your app and from [`@cosys/record`](https://www.npmjs.com/package/@cosys/record) and [`@cosys/peer`](https://www.npmjs.com/package/@cosys/peer).
 
 For a coding agent: [`skills/cosys-posts/SKILL.md`](skills/cosys-posts/SKILL.md) has short examples and the rules to keep.
 
 ## Status
 
-Version 0.1.0. This is an early release and the API may change before 1.0.
+This is an early release and the API may change before 1.0.
 
 The npm package has compiled JavaScript with type declarations, so Node.js, Bun, Deno and any bundler run it as it is. The TypeScript sources are in `src/`, and React Native and Expo read those. On JSR the package is TypeScript. It is an ES module.
 

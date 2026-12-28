@@ -1,13 +1,14 @@
 # @cosys/meta
 
-The SDK for MACER and MAVEN (CoSys ADR-42).
+The SDK for MACER, our formal model of records, and MAVEN, its behaviour side: models, actions and
+views over those records.
 No dependencies.
 
 For a coding agent: [`skills/cosys-meta/SKILL.md`](skills/cosys-meta/SKILL.md) has short examples and the rules to keep.
 
-- **MACER** (ADR-37): `Concept`, `Rec`, `Registry`; `PenLog` and `penGuard` (pen only, §15);
+- **MACER**: `Concept`, `Rec`, `Registry`; `PenLog` and `penGuard` (pen only);
   archetype merges and `needsSeal`; time-based MACER in `time` (strike-outs, windows, private drafts).
-- **MAVEN** (ADR-41): `Model`, `View`, `read`, `readAsOf`; the kernel signature `KERNEL` with its 21
+- **MAVEN**: `Model`, `View`, `read`, `readAsOf`; the kernel signature `KERNEL` with its 21
   operations; seals (`sealCounts`); natural transformations in `nat`.
 - **Laws**: `forAll` with a seed and shrinking, and `mergeLaws`, `orderFree`, `penLaw`,
   `monotoneView`, `naturality`, `doors`. Small generators are in `src/testing.ts`.
