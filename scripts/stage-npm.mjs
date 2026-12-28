@@ -25,6 +25,14 @@ import { ADDONS, PLATFORMS } from './platforms.mjs';
 const HOMEPAGE = 'https://cosys.work';
 const REPOSITORY = 'https://github.com/cosys-work/cosys.git';
 
+/** What npm shows under each package's name, by its folder in `packages/`. */
+const DESCRIPTIONS = {
+  parquet: 'Reads local Parquet files as read-only SQL tables in Quereus, fetching only the columns and rows a query asks for.',
+  'arrow-flight': 'Serves a folder of Parquet files to other programs on the same machine as an Arrow Flight SQL server, behind a token.',
+  datafusion: 'Runs SQL and Substrait queries over tables you pass in from TypeScript, with Apache DataFusion. Queries only.',
+  piroh: 'Direct, encrypted connections between two devices for @cosys/peer in Node.js, Bun and Deno, through one relay you name.',
+};
+
 const { values } = parseArgs({ options: { out: { type: 'string' }, addons: { type: 'string' } } });
 const root = resolve(import.meta.dirname, '..');
 const out = resolve(values.out ?? join(root, '.stage'));
@@ -84,6 +92,7 @@ rmSync(join(out, 'platforms'), { recursive: true, force: true });
 for (const [folder, addon] of Object.entries(ADDONS)) {
   const builtFor = ({ os, cpu }) => join(addons, `${os}-${cpu}`, `${addon}.node`);
   if (addons && !PLATFORMS.some((platform) => existsSync(builtFor(platform)))) continue;
+  if (!DESCRIPTIONS[folder]) throw new Error(`stage-npm: no description for ${folder}`);
   const from = join(root, 'packages', folder);
   const deno = JSON.parse(readFileSync(join(from, 'deno.json'), 'utf8'));
   const shared = {
@@ -134,6 +143,7 @@ for (const [folder, addon] of Object.entries(ADDONS)) {
   );
   write(to, {
     name: deno.name,
+    description: DESCRIPTIONS[folder],
     ...shared,
     type: 'module',
     main: exports['.'].default,
