@@ -6,7 +6,7 @@ The phones that use it run [`piroh`](https://crates.io/crates/piroh), driven by 
 
 ## Status
 
-Version 0.1.2. This is an early release and the configuration and the library API may change before 1.0.
+Version 0.1.3. This is an early release and the configuration and the library API may change before 1.0.
 
 The crate is a binary, `prelay`, with a library of the same name beside it.
 
@@ -106,9 +106,9 @@ The Play Console must be set to self-managed response encryption for this to wor
 | `verdict_max_age_secs`, `verdict_clock_skew_secs`                      |                                         | 300 and 60.                                                                                                                                                        |
 | `nonce_validity_secs`                                                  |                                         | 600.                                                                                                                                                               |
 | `pass_lifetime_secs`, `pass_max_lifetime_secs`, `pass_clock_skew_secs` |                                         | 86400 (a day), 604800, and 60.                                                                                                                                     |
-| `challenges_per_endpoint_per_hour`                                     |                                         | 6. Past it the routes answer 429.                                                                                                                                  |
+| `challenges_per_endpoint_per_hour`                                     |                                         | 6 from one client. Past it the routes answer 429.                                                                                                                  |
 | `challenges_per_client_per_hour`                                       |                                         | 120 across both routes, per IPv4 address or IPv6 /64, generous for carrier NAT.                                                                                    |
-| `challenges_max_tracked`                                               |                                         | 100000 keys. Past it the routes answer 503 until the next sweep.                                                                                                   |
+| `challenges_max_tracked`                                               |                                         | 100000 clients. Past it the ones heard from longest ago are forgotten.                                                                                             |
 
 Each kind of token the relay accepts needs its keys, and passes also need the Play Integrity keys and the listener; anything missing or malformed stops the start. A timing of 0, or more than an hour (ten minutes for the clock skews), also stops it. The routes need `cert_mode` set to `"Manual"` or `"Reloading"`, because under `"LetsEncrypt"` the certificate stays inside `iroh-relay`. Under `--dev` they serve plain HTTP.
 

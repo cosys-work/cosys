@@ -5,8 +5,8 @@
 //! (`[access] listen_addr`, 8443 by default), with the relay's own certificate files:
 //!
 //! - `POST /access/challenge {"endpoint"}` answers `{"nonce"}`, a stateless signed-time nonce
-//!   bound to the endpoint id (`PassKeys::nonce`). Rate-limited per endpoint id and per client
-//!   address, 429 past either, before anything else is done.
+//!   bound to the endpoint id (`PassKeys::nonce`). Rate-limited per client address, and for each
+//!   endpoint id a client names, 429 past either, before anything else is done.
 //! - `POST /access/pass {"endpoint","nonce","token"}` checks the nonce is this relay's, for this
 //!   endpoint, and fresh; opens and verifies the Play Integrity token (`crate::integrity`); checks
 //!   the verdict carries that same nonce and meets the thresholds; and answers
@@ -18,6 +18,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
+use std::hash::{BuildHasher, RandomState};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -43,14 +44,14 @@ const HOUR_SECS: u64 = 60 * 60;
 /// Requests per hour on the access routes before 429. Tunables in `[access]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChallengeLimits {
-    /// Challenges per endpoint id. A phone needs one pass a day and asks again after a restart:
+    /// Challenges per endpoint id from one client. A phone needs one pass a day and asks again after a restart:
     /// six an hour is a bug.
     pub per_endpoint_per_hour: usize,
     /// Requests to either route per client (an IPv4 address, or an IPv6 /64). Generous: Nepali
     /// carriers put many phones behind one NAT address.
     pub per_client_per_hour: usize,
-    /// Endpoint ids and clients tracked at once, in all. Past it the routes answer 503 until the
-    /// minute's sweep drops what is an hour old, so a flood cannot grow the relay's memory.
+    /// Clients tracked at once. Past it the ones heard from longest ago are forgotten, so a flood can
+    /// neither grow the relay's memory nor shut anybody out.
     pub max_tracked: usize,
 }
 
@@ -58,15 +59,6 @@ impl Default for ChallengeLimits {
     fn default() -> Self {
         Self { per_endpoint_per_hour: 6, per_client_per_hour: 120, max_tracked: 100_000 }
     }
-}
-
-/// Why the limiter said no.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refused {
-    /// A window is full: 429.
-    Rate,
-    /// Too many keys tracked: 503, until the sweep.
-    Full,
 }
 
 /// The rate key for a caller: an IPv4 address, or the /64 an IPv6 address sits in, because one
@@ -84,62 +76,88 @@ pub fn client_key(ip: IpAddr) -> String {
     }
 }
 
-/// Sliding windows of request times, in memory only. Not a list of installs: a key is dropped by
-/// the minute's sweep an hour after its last request and never written anywhere.
-#[derive(Debug, Default)]
-pub struct Limiter {
-    endpoints: HashMap<String, VecDeque<u64>>,
-    clients: HashMap<String, VecDeque<u64>>,
+/// The network a caller sits in, for the connection cap alone: an IPv6 /48, which one host can be
+/// delegated whole and step through by /64. An IPv4 address is a network of its own.
+pub fn network_key(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V6(v6) if v6.to_ipv4_mapped().is_none() => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}::/48", s[0], s[1], s[2])
+        }
+        _ => format!("{}/32", client_key(ip)),
+    }
 }
 
-fn trim(times: &mut VecDeque<u64>, since: u64) {
-    while times.front().is_some_and(|&t| t <= since) {
+/// One request in a client's window: when, and a tag for the endpoint it named (0 for none).
+#[derive(Debug, Clone, Copy)]
+struct Asked {
+    at: u32,
+    endpoint: u32,
+}
+
+/// Each client's requests in the last hour, in memory only. Not a list of installs: a key is dropped
+/// by the minute's sweep an hour after its last request and never written anywhere.
+///
+/// An endpoint's requests are counted **within the client that made them**: endpoint ids are public,
+/// so a count shared by everyone would let a stranger use up a phone's. Past `max_tracked` the
+/// clients heard from longest ago are forgotten, and nobody is refused: a flood from many addresses
+/// loosens the limit, where refusing would shut every phone out for as long as it lasts.
+#[derive(Debug, Default)]
+pub struct Limiter {
+    /// The clients heard from since the last turn, at most half of `max_tracked`.
+    recent: HashMap<String, VecDeque<Asked>>,
+    /// The half before them. Forgotten when `recent` fills and takes its place.
+    older: HashMap<String, VecDeque<Asked>>,
+    /// Seeds the endpoint tags, so nobody can choose two ids that share one.
+    tags: RandomState,
+}
+
+fn trim(times: &mut VecDeque<Asked>, since: u32) {
+    while times.front().is_some_and(|asked| asked.at <= since) {
         times.pop_front();
     }
 }
 
+fn since(now: u64) -> u32 {
+    now.saturating_sub(HOUR_SECS) as u32
+}
+
 impl Limiter {
-    /// Admits one request, counting it, or says why not. The client's window is checked before the
-    /// endpoint map is touched; `endpoint` is `None` for the pass route, which counts per client.
-    pub fn admit(&mut self, limits: ChallengeLimits, endpoint: Option<&str>, client: &str, now: u64) -> Result<(), Refused> {
-        let since = now.saturating_sub(HOUR_SECS);
-        let tracked = self.endpoints.len() + self.clients.len();
-        if !self.clients.contains_key(client) && tracked >= limits.max_tracked {
-            return Err(Refused::Full);
+    /// Whether to serve one request, counting it if so. `endpoint` is `None` for the pass route,
+    /// which counts per client alone.
+    pub fn admit(&mut self, limits: ChallengeLimits, endpoint: Option<&str>, client: &str, now: u64) -> bool {
+        if !self.recent.contains_key(client) {
+            if self.recent.len() >= (limits.max_tracked / 2).max(1) {
+                self.older = std::mem::take(&mut self.recent);
+            }
+            let times = self.older.remove(client).unwrap_or_default();
+            self.recent.insert(client.to_string(), times);
         }
-        let times = self.clients.entry(client.to_string()).or_default();
-        trim(times, since);
+        let tag = endpoint.map_or(0, |endpoint| self.tags.hash_one(endpoint) as u32 | 1);
+        let times = self.recent.get_mut(client).expect("inserted");
+        trim(times, since(now));
         if times.len() >= limits.per_client_per_hour {
-            return Err(Refused::Rate);
+            return false;
         }
-        if let Some(endpoint) = endpoint {
-            if !self.endpoints.contains_key(endpoint) && tracked + 1 >= limits.max_tracked {
-                return Err(Refused::Full);
-            }
-            let times = self.endpoints.entry(endpoint.to_string()).or_default();
-            trim(times, since);
-            if times.len() >= limits.per_endpoint_per_hour {
-                return Err(Refused::Rate);
-            }
-            times.push_back(now);
+        if tag != 0 && times.iter().filter(|asked| asked.endpoint == tag).count() >= limits.per_endpoint_per_hour {
+            return false;
         }
-        self.clients.get_mut(client).expect("inserted").push_back(now);
-        Ok(())
+        times.push_back(Asked { at: now as u32, endpoint: tag });
+        true
     }
 
-    /// Drops every key with nothing in the last hour. Run on a timer, not per request.
+    /// Drops every client with nothing in the last hour. Run on a timer, not per request.
     pub fn sweep(&mut self, now: u64) {
-        let since = now.saturating_sub(HOUR_SECS);
-        for map in [&mut self.endpoints, &mut self.clients] {
+        for map in [&mut self.recent, &mut self.older] {
             map.retain(|_, times| {
-                trim(times, since);
+                trim(times, since(now));
                 !times.is_empty()
             });
         }
     }
 
     pub fn tracked(&self) -> usize {
-        self.endpoints.len() + self.clients.len()
+        self.recent.len() + self.older.len()
     }
 }
 
@@ -205,17 +223,13 @@ impl AccessService {
         (StatusCode::OK, serde_json::json!({ "nonce": self.passes.nonce(&endpoint, now, random) }))
     }
 
-    /// The limiter's answer, if it says no: 429 for a full window, 503 when too much is tracked.
+    /// 429 when the caller's window is full. A panic while the limiter was held leaves it usable.
     fn limit(&self, endpoint: Option<&str>, client: &str, now: u64) -> Option<Answer> {
-        let verdict = match self.limiter.lock() {
-            Ok(mut limiter) => limiter.admit(self.limits, endpoint, client, now),
-            Err(_) => Err(Refused::Full),
-        };
-        match verdict {
-            Ok(()) => None,
-            Err(Refused::Rate) => Some(refused(StatusCode::TOO_MANY_REQUESTS, "rate", "too many requests; try later")),
-            Err(Refused::Full) => Some(refused(StatusCode::SERVICE_UNAVAILABLE, "full", "try later")),
+        let mut limiter = self.limiter.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if limiter.admit(self.limits, endpoint, client, now) {
+            return None;
         }
+        Some(refused(StatusCode::TOO_MANY_REQUESTS, "rate", "too many requests; try later"))
     }
 
     /// `POST /access/pass`. The per-client window is checked first: 429 before any work.
@@ -271,20 +285,30 @@ impl AccessService {
     }
 }
 
-async fn respond(service: Arc<AccessService>, request: Request<Incoming>, client: IpAddr) -> Response<Full<Bytes>> {
+async fn respond(
+    service: Arc<AccessService>,
+    request: Request<Incoming>,
+    client: IpAddr,
+    within: Duration,
+) -> Response<Full<Bytes>> {
     let (parts, body) = request.into_parts();
-    let (status, answer) = match Limited::new(body, MAX_BODY).collect().await {
-        Ok(collected) => service.handle(&parts.method, parts.uri.path(), &client_key(client), &collected.to_bytes()),
-        Err(_) => (StatusCode::PAYLOAD_TOO_LARGE, serde_json::json!({ "error": "too large" })),
+    let read = tokio::time::timeout(within, Limited::new(body, MAX_BODY).collect()).await;
+    let whole = matches!(read, Ok(Ok(_)));
+    let (status, answer) = match read {
+        Ok(Ok(collected)) => service.handle(&parts.method, parts.uri.path(), &client_key(client), &collected.to_bytes()),
+        Ok(Err(_)) => (StatusCode::PAYLOAD_TOO_LARGE, serde_json::json!({ "error": "too large" })),
+        Err(_) => (StatusCode::REQUEST_TIMEOUT, serde_json::json!({ "error": "too slow" })),
     };
-    Response::builder()
-        .status(status)
-        .header("content-type", "application/json")
+    let mut response = Response::builder().status(status).header("content-type", "application/json");
+    if !whole {
+        // The rest of the body is not waited for.
+        response = response.header("connection", "close");
+    }
+    response
         .body(Full::new(Bytes::from(answer.to_string())))
         .expect("a valid response")
 }
 
-/// Serves the two routes until the process ends. `tls` is `None` only under `--dev`.
 /// How connections are bounded. The defaults are what `serve` uses; tests shrink them.
 #[derive(Debug, Clone, Copy)]
 pub struct ConnectionLimits {
@@ -293,8 +317,12 @@ pub struct ConnectionLimits {
     /// Connections served at once per client key (an IPv4 address or an IPv6 /64). Extras are
     /// dropped at once, so one host cannot hold the listener's permits.
     pub per_client: usize,
+    /// Connections served at once per network (`network_key`: an IPv6 /48), so a host that was given
+    /// one cannot hold them all by stepping through its /64s.
+    pub per_network: usize,
     /// How long a connection has to finish its TLS handshake (or, without TLS, send a first
-    /// byte), and then to send a request's headers. A silent or slow client is cut off here.
+    /// byte), then to send a request's headers, and then its body. A silent or slow client is cut
+    /// off here.
     pub handshake: Duration,
     /// The whole connection's bound.
     pub total: Duration,
@@ -305,6 +333,7 @@ impl Default for ConnectionLimits {
         Self {
             max: MAX_CONNECTIONS,
             per_client: PER_CLIENT_CONNECTIONS,
+            per_network: PER_NETWORK_CONNECTIONS,
             handshake: Duration::from_secs(5),
             total: Duration::from_secs(30),
         }
@@ -313,6 +342,8 @@ impl Default for ConnectionLimits {
 
 /// Connections at once from one client key. A phone makes one at a time; a carrier NAT a few.
 pub const PER_CLIENT_CONNECTIONS: usize = 8;
+/// Connections at once from one network. A carrier's phones share a few, each for under a second.
+pub const PER_NETWORK_CONNECTIONS: usize = 32;
 
 /// One connection counted against its client key, uncounted when dropped.
 struct ClientSlot {
@@ -368,7 +399,8 @@ pub async fn serve_with(
         }
     });
     let slots = Arc::new(Semaphore::new(limits.max));
-    let per_client: Arc<Mutex<HashMap<String, usize>>> = Arc::default();
+    // Clients and networks in one map; their keys never read alike.
+    let held: Arc<Mutex<HashMap<String, usize>>> = Arc::default();
     loop {
         let Ok(permit) = slots.clone().acquire_owned().await else { return };
         let (stream, peer) = match listener.accept().await {
@@ -381,7 +413,10 @@ pub async fn serve_with(
             }
         };
         // Past its share, a client's extra connection is dropped at once, and its permit with it.
-        let Some(slot) = ClientSlot::take(&per_client, client_key(peer.ip()), limits.per_client) else {
+        let slots_of = |key, cap| ClientSlot::take(&held, key, cap);
+        let Some(slot) = slots_of(client_key(peer.ip()), limits.per_client)
+            .and_then(|client| Some((client, slots_of(network_key(peer.ip()), limits.per_network)?)))
+        else {
             tracing::info!(reason = "connections", "relay pass refused");
             drop(stream);
             continue;
@@ -391,7 +426,7 @@ pub async fn serve_with(
             let (_permit, _slot) = (permit, slot);
             let handler = hyper::service::service_fn(move |request| {
                 let service = service.clone();
-                async move { Ok::<_, Infallible>(respond(service, request, peer.ip()).await) }
+                async move { Ok::<_, Infallible>(respond(service, request, peer.ip(), limits.handshake).await) }
             });
             let mut builder = hyper::server::conn::http1::Builder::new();
             // Headers must arrive within the handshake bound too: a slow sender is cut off.
@@ -508,8 +543,9 @@ mod tests {
             s.challenge(format!(r#"{{"endpoint":"{endpoint}"}}"#).as_bytes(), client, now, [1; 17]).0
         };
         assert_eq!(ask(ENDPOINT, "a", NOW), StatusCode::OK);
-        assert_eq!(ask(ENDPOINT, "b", NOW), StatusCode::OK);
-        assert_eq!(ask(ENDPOINT, "c", NOW), StatusCode::TOO_MANY_REQUESTS, "per endpoint");
+        assert_eq!(ask(ENDPOINT, "a", NOW), StatusCode::OK);
+        assert_eq!(ask(ENDPOINT, "a", NOW), StatusCode::TOO_MANY_REQUESTS, "per endpoint");
+        assert_eq!(ask(ENDPOINT, "b", NOW), StatusCode::OK, "a stranger's requests are not the phone's");
         let (e2, e3, e4) = ("cd".repeat(32), "ef".repeat(32), "01".repeat(32));
         assert_eq!(ask(&e2, "z", NOW), StatusCode::OK);
         assert_eq!(ask(&e3, "z", NOW), StatusCode::OK);
@@ -556,6 +592,9 @@ mod tests {
         assert_ne!(client_key(a), client_key(c));
         assert_eq!(client_key("::ffff:203.0.113.7".parse().unwrap()), "203.0.113.7");
         assert_eq!(client_key("203.0.113.7".parse().unwrap()), "203.0.113.7");
+        assert_eq!(network_key(a), network_key(c), "one /48");
+        assert_ne!(network_key(a), network_key("2001:db8:2::1".parse().unwrap()));
+        assert_eq!(network_key("::ffff:203.0.113.7".parse().unwrap()), "203.0.113.7/32");
     }
 
     #[test]
@@ -569,29 +608,29 @@ mod tests {
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "429 before the nonce or the token is looked at");
         let (status, _) = s.pass(&pass_body(ENDPOINT, "junk", "junk"), "c", NOW * 1000);
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
-        // A refused client leaves no endpoint entry behind.
-        let mut limiter = Limiter::default();
-        let limits = ChallengeLimits { per_endpoint_per_hour: 6, per_client_per_hour: 0, max_tracked: 1_000 };
-        assert_eq!(limiter.admit(limits, Some(ENDPOINT), "x", NOW), Err(Refused::Rate));
-        assert!(!limiter.endpoints.contains_key(ENDPOINT));
     }
 
     #[test]
-    fn past_the_cap_the_routes_answer_503_until_the_sweep_frees_room() {
+    fn a_flood_of_clients_shuts_nobody_out_and_grows_nothing() {
         let google = FakeGoogle::new();
-        let s = service(&google, ChallengeLimits { per_endpoint_per_hour: 6, per_client_per_hour: 100, max_tracked: 4 });
-        let ask = |endpoint: String, client: &str, now: u64| {
-            s.challenge(format!(r#"{{"endpoint":"{endpoint}"}}"#).as_bytes(), client, now, [1; 17]).0
+        let s = service(&google, ChallengeLimits { per_endpoint_per_hour: 6, per_client_per_hour: 3, max_tracked: 100 });
+        let ask = |client: &str, now: u64| {
+            s.challenge(format!(r#"{{"endpoint":"{ENDPOINT}"}}"#).as_bytes(), client, now, [1; 17]).0
         };
-        assert_eq!(ask("01".repeat(32), "a", NOW), StatusCode::OK);
-        assert_eq!(ask("02".repeat(32), "b", NOW), StatusCode::OK);
-        assert_eq!(ask("03".repeat(32), "c", NOW), StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(s.limiter.lock().unwrap().tracked(), 4);
-        s.limiter.lock().unwrap().sweep(NOW + 30);
-        assert_eq!(s.limiter.lock().unwrap().tracked(), 4, "nothing is an hour old yet");
+        for n in 0..10_000 {
+            assert_eq!(ask(&format!("flood-{n}"), NOW), StatusCode::OK);
+            assert!(s.limiter.lock().unwrap().tracked() <= 100);
+        }
+        assert_eq!(ask("phone", NOW), StatusCode::OK, "a phone is served in the middle of it");
+        // Its own window survives one turn of the halves.
+        assert_eq!(ask("phone", NOW), StatusCode::OK);
+        assert_eq!(ask("phone", NOW), StatusCode::OK);
+        for n in 0..50 {
+            ask(&format!("more-{n}"), NOW);
+        }
+        assert_eq!(ask("phone", NOW), StatusCode::TOO_MANY_REQUESTS);
         s.limiter.lock().unwrap().sweep(NOW + HOUR_SECS + 1);
         assert_eq!(s.limiter.lock().unwrap().tracked(), 0);
-        assert_eq!(ask("03".repeat(32), "c", NOW + HOUR_SECS + 1), StatusCode::OK);
     }
 
     async fn listening(limits: ConnectionLimits) -> std::net::SocketAddr {
@@ -614,7 +653,7 @@ mod tests {
     }
 
     fn short(per_client: usize) -> ConnectionLimits {
-        ConnectionLimits { max: 64, per_client, handshake: Duration::from_millis(200), total: Duration::from_secs(5) }
+        ConnectionLimits { max: 64, per_client, per_network: 64, handshake: Duration::from_millis(200), total: Duration::from_secs(5) }
     }
 
     #[tokio::test]
@@ -632,6 +671,34 @@ mod tests {
         let mut slow = tokio::net::TcpStream::connect(addr).await.unwrap();
         slow.write_all(b"POST /access/challenge HTTP/1.1\r\n").await.unwrap();
         assert!(closed_within(&mut slow, Duration::from_secs(2)).await);
+    }
+
+    #[tokio::test]
+    async fn a_client_that_trickles_its_body_is_cut_off_long_before_the_whole_bound() {
+        use tokio::io::AsyncWriteExt;
+        let addr = listening(short(8)).await;
+        let mut slow = tokio::net::TcpStream::connect(addr).await.unwrap();
+        slow.write_all(b"POST /access/challenge HTTP/1.1\r\nhost: relay\r\ncontent-length: 80\r\n\r\n{").await.unwrap();
+        let started = std::time::Instant::now();
+        let mut answer = String::new();
+        let read = tokio::io::AsyncReadExt::read_to_string(&mut slow, &mut answer);
+        tokio::time::timeout(Duration::from_secs(2), read).await.expect("closed").unwrap();
+        assert!(answer.starts_with("HTTP/1.1 408"), "{answer}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn one_network_cannot_hold_more_than_its_share() {
+        let addr = listening(ConnectionLimits { per_network: 2, ..short(8) }).await;
+        let mut held = Vec::new();
+        for _ in 0..2 {
+            held.push(tokio::net::TcpStream::connect(addr).await.unwrap());
+        }
+        let mut extra = tokio::net::TcpStream::connect(addr).await.unwrap();
+        assert!(closed_within(&mut extra, Duration::from_millis(150)).await);
+        for stream in &mut held {
+            assert!(!closed_within(stream, Duration::from_millis(20)).await);
+        }
     }
 
     #[tokio::test]
