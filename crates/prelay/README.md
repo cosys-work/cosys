@@ -26,6 +26,8 @@ These versions of `prelay` and [`piroh`](https://crates.io/crates/piroh) have be
 | ------- | --------- | -------- | --------------- |
 | 0.1.2   | 1.2.0     | 0.1.2    | 1.2.0           |
 | 0.1.2   | 1.7.0     | 0.1.2    | 1.2.0           |
+| 0.1.2   | 1.2.0     | 0.1.3    | 1.2.0           |
+| 0.1.2   | 1.7.0     | 0.1.3    | 1.2.0           |
 
 In each pair, a device with its own token gets through the relay to another device, and one with a wrong token or none is refused. [CI](https://github.com/cosys-work/cosys/actions/workflows/relay-agreement.yml) runs that test when either crate changes, and every week against the newest iroh 1.x. Versions of iroh between these two have not been tested.
 
