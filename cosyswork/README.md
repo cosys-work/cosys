@@ -10,6 +10,7 @@ For a new app:
 
 ```sh
 npx cosyswork new my-app      # a small app that already pairs, syncs and leaves mail
+npx cosyswork new my-app --ui # an app with screens, for a computer and a phone, that does not sync yet
 ```
 
 `pnpm dlx`, `yarn dlx` and `bunx` work in place of `npx`, and the app is installed with the one you
@@ -35,6 +36,7 @@ the project does not show which you use. Name another folder with `--dir`.
 | Command | What it does |
 | --- | --- |
 | `cosyswork new <folder>` | Copies the starter app, installs it and gives your agent the skills. |
+| `cosyswork new <folder> --ui` | The same with the starter that has screens. |
 | `cosyswork list [--json]` | Shows the catalogue. |
 | `cosyswork add <library...>` | Installs with your package manager and copies the skills. `--dry-run` prints the commands and runs nothing. |
 | `cosyswork skills` | Copies the skills again, in the versions installed. Run it after an upgrade. |
@@ -113,6 +115,14 @@ copy of `@cosys/record` and sent none of your app's rows. npm 12 also refuses th
 [`starter`](starter) is a working app for Node 22.13 or later, with a process for each device. It keeps rows
 in SQLite, connects over TCP, and leaves sealed mail on a mailbox you run. The code is copied into your
 project for you to change. Its [README](starter/README.md) says what it leaves to you.
+
+## The starter with screens
+
+[`starter-ui`](starter-ui) is one app in two shells: Tauri 2 on a computer and NativeScript 9 on a phone. The model
+and the screens are written once, in TypeScript and Solid 2. The screens use a small set of components, which
+are drawn once for a page and once with the phone's own views. It keeps signed rows on the device, and does not
+sync yet. Its tests use both sets of screens in the same way and compare them after every step. Its
+[README](starter-ui/README.md) says how to run it and what each app needs.
 
 ## An example
 

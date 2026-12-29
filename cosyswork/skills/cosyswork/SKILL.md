@@ -71,7 +71,13 @@ you write code against it.
 
 For a new app on Node, run `npx cosyswork new my-app`. It has every step below already working, over
 SQLite, TCP and a mailbox on disk, with tests. Change `src/app.ts` first, keep `npm test` passing, and
-read its README for what it leaves to the app. In an existing project, or for a phone or a browser, copy
+read its README for what it leaves to the app.
+
+For an app with screens, on a computer and a phone, run `npx cosyswork new my-app --ui`. It keeps signed rows
+in the same format under a Tauri and a NativeScript app that share one model and one set of screens. It does
+not pair or sync yet: its README says where to add them. Change `packages/model/src/app.ts` first.
+
+In an existing project, or for a phone or a browser, copy
 what fits from its `src/cosy` and replace the store and the connection.
 
 ## Build in this order

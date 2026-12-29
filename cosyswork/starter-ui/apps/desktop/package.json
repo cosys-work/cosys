@@ -1,0 +1,15 @@
+{
+  "name": "desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@app/model": "0.0.0",
+    "@app/host-memory": "0.0.0",
+    "@app/host-tauri": "0.0.0",
+    "@app/ui": "0.0.0",
+    "@solidjs/web": "2.0.6",
+    "solid-js": "2.0.6"
+  },
+  "devDependencies": { "@tauri-apps/cli": "^2.13.1" }
+}

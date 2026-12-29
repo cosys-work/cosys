@@ -1,0 +1,12 @@
+{
+  "name": "@app/host-nativescript",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@app/contract": "0.0.0",
+    "@nativescript-community/sqlite": "4.1.2",
+    "@nativescript/secure-storage": "4.0.2"
+  }
+}

@@ -12,6 +12,7 @@ import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.
 const HELP = `cosyswork: build peer-to-peer, local-first apps with the @cosys libraries and your agent
 
   cosyswork new <folder>          start an app: two devices that pair, sync and leave each other mail
+  cosyswork new <folder> --ui     the same rows with screens: a Tauri and a NativeScript app over one core
   cosyswork list [--json]         the libraries, and what each helps with
   cosyswork add <library...>      install libraries and give your agent their skills
   cosyswork skills [--force]      copy the skills of every installed library again
@@ -29,6 +30,7 @@ const fail = (message) => {
 
 const options = {
   json: { type: 'boolean' },
+  ui: { type: 'boolean' },
   force: { type: 'boolean' },
   'dry-run': { type: 'boolean' },
   with: { type: 'string' },
@@ -85,8 +87,8 @@ async function create() {
   const manager = values.with ?? runnerOf() ?? 'npm';
   if (!['npm', 'pnpm', 'yarn', 'bun'].includes(manager)) fail('the starter runs on Node: use --with npm, pnpm, yarn or bun');
   const folder = resolve(root, names[0]);
-  if (values['dry-run']) return console.log(`copy the starter to ${folder}\n$ ${manager} install`);
-  copyStarter(folder);
+  if (values['dry-run']) return console.log(`copy the ${values.ui ? 'starter with screens' : 'starter'} to ${folder}\n$ ${manager} install`);
+  copyStarter(folder, values);
   // Without a node_modules folder the libraries' skills could not be found. Yarn 1 ignores this file.
   if (manager === 'yarn') writeFileSync(join(folder, '.yarnrc.yml'), 'nodeLinker: node-modules\n');
   console.log(`$ ${manager} install`);

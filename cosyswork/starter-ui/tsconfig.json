@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "jsx": "preserve",
+    "jsxImportSource": "@app/ui",
+    "types": ["node"]
+  },
+  "include": ["packages/*/src", "apps/*/src", "apps/*/*.ts", "apps/*/*.mts", "test", "*.mts"]
+}

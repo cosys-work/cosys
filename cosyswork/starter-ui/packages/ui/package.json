@@ -1,0 +1,16 @@
+{
+  "name": "@app/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./kit": "./src/kit.ts",
+    "./screens": "./src/screens/app.tsx",
+    "./dom": "./src/dom/kit.tsx",
+    "./dom.css": "./src/dom/kit.css",
+    "./phone": "./src/phone/kit.tsx",
+    "./jsx-runtime": "./src/jsx-runtime.d.ts",
+    "./phone-elements/jsx-runtime": "./src/phone/elements.d.ts"
+  },
+  "dependencies": { "@app/model": "0.0.0", "solid-js": "2.0.6" }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "phone",
+  "version": "0.0.0",
+  "private": true,
+  "main": "src/main.tsx",
+  "dependencies": {
+    "@app/model": "0.0.0",
+    "@app/host-nativescript": "0.0.0",
+    "@app/ui": "0.0.0",
+    "@nativescript-community/solid-js": "2.0.1",
+    "@nativescript-community/sqlite": "4.1.2",
+    "@nativescript/core": "~9.2.2",
+    "@nativescript/secure-storage": "4.0.2",
+    "@solidjs/universal": "2.0.6",
+    "dominative": "0.1.4",
+    "solid-js": "2.0.6",
+    "undom-ng": "^1.1.2"
+  },
+  "devDependencies": {
+    "@babel/preset-typescript": "^7.23.3",
+    "@nativescript/android": "~9.2.0",
+    "@nativescript/ios": "~9.2.0",
+    "@nativescript/vite": "8.4.1",
+    "@solidjs/babel-plugin": "^2.0.0",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@valor/nativescript-websockets": "*",
+    "nativescript": "~9.2.2",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.3"
+  }
+}

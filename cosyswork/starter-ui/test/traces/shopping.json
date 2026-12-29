@@ -1,0 +1,12 @@
+[
+  { "do": "add", "title": "Milk" },
+  { "do": "add", "title": "Rice" },
+  { "do": "add", "title": "   " },
+  { "do": "toggle", "nth": 0 },
+  { "do": "filter", "to": "Done" },
+  { "do": "add", "title": "Tea" },
+  { "do": "toggle", "nth": 0 },
+  { "do": "filter", "to": "All" },
+  { "do": "remove", "nth": 1 },
+  { "do": "enter", "title": "Milk" }
+]

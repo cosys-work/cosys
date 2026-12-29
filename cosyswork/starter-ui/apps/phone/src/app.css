@@ -1,0 +1,8 @@
+.screen { padding: 16; }
+.row { flex-wrap: wrap; align-items: center; margin-bottom: 8; }
+.field, .check { flex-grow: 1; flex-shrink: 1; }
+.check { align-items: center; }
+.button { min-height: 48; }
+.chosen { font-weight: bold; }
+.done { text-decoration: line-through; }
+.problem { color: #b00020; }
