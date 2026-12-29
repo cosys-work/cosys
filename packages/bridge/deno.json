@@ -15,7 +15,9 @@
     "./service/tick": "./src/service/tick.ts",
     "./state": "./src/state.ts"
   },
-  "imports": {},
+  "imports": {
+    "zod": "npm:zod@^4.6.6"
+  },
   "publish": {
     "include": [
       "src/**/*.ts",

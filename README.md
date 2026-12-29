@@ -60,11 +60,11 @@ which adds `CosysSocial`, under the DOI
 the results for parties on different versions and for bounded storage, under the DOI
 [10.5281/zenodo.24626245](https://doi.org/10.5281/zenodo.24626245).
 
-## How this repository is made
+## Contributing
 
-The packages are developed in a private repository, `cosys-work/tda`, next to the apps that use them. Each sync commit here brings one release from there, and its message names the source commit: the JSR copy of each package under `packages/`, and the npm copy under `npm/`. The workflow in `.github/workflows/publish.yml` publishes that release to JSR and npm with provenance, so each version links back to the commit that built it.
+The packages are developed here, in the open. Issues and pull requests are welcome for the packages, the crates, `cosyswork` and the proofs.
 
-Changes to `packages/` or `npm/` made here would be overwritten by the next sync, so please do not open pull requests against them. Issues are welcome, for the packages and for the proofs.
+Make changes to a package in `packages/`. The copies in `npm/` are written from it by `node scripts/build-npm.mjs`, so run that after a change and commit both; never edit `npm/` by hand. The workflow in `.github/workflows/publish.yml` publishes each release to JSR and npm with provenance, so every version links back to the commit that built it.
 
 ## Licence
 

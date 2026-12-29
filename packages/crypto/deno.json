@@ -42,6 +42,9 @@
       "skills/**/*.md",
       "README.md",
       "LICENSE"
+    ],
+    "exclude": [
+      "src/**/*.native.ts"
     ]
   }
 }
