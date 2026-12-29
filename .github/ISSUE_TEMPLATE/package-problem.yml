@@ -1,0 +1,30 @@
+name: A problem in a package
+description: Something in a @cosys package, a crate, cosyswork or a proof does not do what it says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This repository is public. Leave out keys, tokens, and anything about a person or their health.
+  - type: input
+    id: package
+    attributes:
+      label: Package and version
+      placeholder: '@cosys/peer 0.6.4'
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Where it runs
+      placeholder: Node.js 24, Deno 2.9, Bun, React Native, a browser
+  - type: textarea
+    id: happens
+    attributes:
+      label: What happens, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: The smallest code that shows it
+      render: ts

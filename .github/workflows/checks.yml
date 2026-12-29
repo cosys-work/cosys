@@ -1,0 +1,46 @@
+name: Checks
+
+# On every pull request: the npm copies are what `packages/` gives, every README lists the same
+# packages, JSR would take the workspace, and the package tests pass.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: npm copies, READMEs, JSR, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Every README carries the same package list
+        run: node scripts/check-readmes.mjs
+
+      - name: Tests
+        run: deno test --no-lock --allow-all packages/bridge/tests packages/log/tests packages/peer/tests
+
+      - name: JSR would take the workspace
+        run: deno publish --dry-run --no-lock
+
+      # Last: it makes a node_modules, which Deno would otherwise read.
+      - name: npm/ is what packages/ gives
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts typescript@6.0.3 @types/node@24 zod@4 @noble/ciphers@2.4.0 @noble/curves@2.4.0 @noble/hashes@2.4.0 shamir-secret-sharing@0.0.4
+          node scripts/build-npm.mjs --check
