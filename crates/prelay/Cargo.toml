@@ -1,6 +1,6 @@
 [package]
 name = "prelay"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "iroh-relay 1.2.0 with an access check, so only the application's own builds can use the relay."
 license = "Apache-2.0"

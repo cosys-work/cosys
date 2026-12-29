@@ -39,9 +39,9 @@
 //!     `pass_clock_skew_secs` (60), `pass_max_lifetime_secs` (604800, and at least the lifetime).
 //!   - The access routes' rate: `challenges_per_endpoint_per_hour` (6),
 //!     `challenges_per_client_per_hour` (120 across both routes, per IPv4 address or IPv6 /64,
-//!     generous for carrier NAT), and `challenges_max_tracked` (100000 keys, 503 past it until the
-//!     minute's sweep). The timings are bounded: a 0 or more than an hour (the skews, ten minutes)
-//!     stops the start.
+//!     generous for carrier NAT), and `challenges_max_tracked` (100000 clients; past it the ones
+//!     heard from longest ago are forgotten). The timings are bounded: a 0 or more than an hour
+//!     (the skews, ten minutes) stops the start.
 //! - `[limits]`: the bandwidth cap per client (`client.rx.bytes_per_second`, `max_burst_bytes`)
 //!   and the new-connection rate (`accept_conn_limit`, `accept_conn_burst`). Try 64 KiB/s per
 //!   client first: a session is rows and the odd photograph, not video.
@@ -87,6 +87,8 @@ pub struct Config {
     pub tls: Option<TlsConfig>,
     #[serde(default)]
     pub enable_quic_addr_discovery: bool,
+    /// Accepted only as `true`, the stock default: a relay is all this program is.
+    pub enable_relay: Option<bool>,
     /// Accepted only as `false`: the relay exports no metrics (nothing reads them).
     #[serde(default)]
     pub enable_metrics: bool,
@@ -259,6 +261,9 @@ pub struct RateLimit {
 impl Config {
     pub fn parse(text: &str) -> Result<Self, Error> {
         let config: Config = toml::from_str(text).map_err(|e| format!("the config is not valid: {e}"))?;
+        if config.enable_relay == Some(false) {
+            return Err("enable_relay must be true: this program is only a relay".into());
+        }
         if config.enable_metrics {
             return Err("enable_metrics must be false: this relay exports no metrics".into());
         }
@@ -592,6 +597,7 @@ mod tests {
         let config = Config::parse(
             r#"
             http_bind_addr = "[::]:80"
+            enable_relay = true
             enable_quic_addr_discovery = true
             enable_metrics = false
 
@@ -620,6 +626,7 @@ mod tests {
     fn a_key_it_does_not_know_stops_the_start() {
         assert!(Config::parse("access.shared_token = [\"a\"]").is_err());
         assert!(Config::parse("enable_metrics = true").is_err());
+        assert!(Config::parse("enable_relay = false").is_err());
         assert!(Config::parse("[access]\nmode = \"allowlist\"").is_err());
     }
 

@@ -1,0 +1,501 @@
+{
+  "about": "The bridge loop's contract as vectors (ADR-22 call 5 as reversed 2026-11-01): packages/bridge/src/loop-vectors.test.ts runs them against @cosys/bridge's runOnce and packages/bridge/rust/src/tests.rs against cosys-bridge's run_once. Each item's decode says what the scripted codec returns for it; an outbox writes each row under '<account>/<origin>'.",
+  "scenarios": [
+    {
+      "name": "writes an item's rows to its subject's account",
+      "runs": [
+        {
+          "now": "2026-11-01T00:00:00Z",
+          "pair": {
+            "s1": "p1"
+          },
+          "arrive": [
+            {
+              "key": "k1",
+              "receivedAt": "2026-11-01T00:00:00Z",
+              "decode": {
+                "outcome": "write",
+                "subject": "s1",
+                "origins": [
+                  "o1",
+                  "o2"
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 1,
+              "rows": 2,
+              "duplicate": 0,
+              "deferred": 0,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "written",
+                null
+              ]
+            ],
+            "delivered": [
+              [
+                "p1",
+                [
+                  "o1",
+                  "o2"
+                ]
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "writes nothing twice: the same item again is a duplicate, by origin",
+      "runs": [
+        {
+          "now": "2026-11-01T00:00:00Z",
+          "pair": {
+            "s1": "p1"
+          },
+          "arrive": [
+            {
+              "key": "k1",
+              "receivedAt": "2026-11-01T00:00:00Z",
+              "decode": {
+                "outcome": "write",
+                "subject": "s1",
+                "origins": [
+                  "o1"
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 1,
+              "rows": 1,
+              "duplicate": 0,
+              "deferred": 0,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "written",
+                null
+              ]
+            ],
+            "delivered": [
+              [
+                "p1",
+                [
+                  "o1"
+                ]
+              ]
+            ]
+          }
+        },
+        {
+          "now": "2026-11-02T00:00:00Z",
+          "arrive": [
+            {
+              "key": "k1",
+              "receivedAt": "2026-11-02T00:00:00Z",
+              "decode": {
+                "outcome": "write",
+                "subject": "s1",
+                "origins": [
+                  "o1"
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 0,
+              "rows": 0,
+              "duplicate": 1,
+              "deferred": 0,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "duplicate",
+                null
+              ]
+            ],
+            "delivered": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "delivers only the rows whose origin is new",
+      "runs": [
+        {
+          "now": "2026-11-01T00:00:00Z",
+          "pair": {
+            "s1": "p1"
+          },
+          "arrive": [
+            {
+              "key": "k1",
+              "receivedAt": "2026-11-01T00:00:00Z",
+              "decode": {
+                "outcome": "write",
+                "subject": "s1",
+                "origins": [
+                  "o1"
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 1,
+              "rows": 1,
+              "duplicate": 0,
+              "deferred": 0,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "written",
+                null
+              ]
+            ],
+            "delivered": [
+              [
+                "p1",
+                [
+                  "o1"
+                ]
+              ]
+            ]
+          }
+        },
+        {
+          "now": "2026-11-02T00:00:00Z",
+          "arrive": [
+            {
+              "key": "k2",
+              "receivedAt": "2026-11-02T00:00:00Z",
+              "decode": {
+                "outcome": "write",
+                "subject": "s1",
+                "origins": [
+                  "o1",
+                  "o3"
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 1,
+              "rows": 1,
+              "duplicate": 0,
+              "deferred": 0,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k2",
+                "written",
+                null
+              ]
+            ],
+            "delivered": [
+              [
+                "p1",
+                [
+                  "o3"
+                ]
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "refuses what the codec refuses, and what it cannot read",
+      "runs": [
+        {
+          "now": "2026-11-01T00:00:00Z",
+          "pair": {
+            "s1": "p1"
+          },
+          "arrive": [
+            {
+              "key": "k1",
+              "receivedAt": "2026-11-01T00:00:00Z",
+              "decode": {
+                "outcome": "refuse",
+                "reason": "not a result"
+              }
+            },
+            {
+              "key": "k2",
+              "receivedAt": "2026-11-01T00:00:00Z",
+              "decode": {
+                "outcome": "throw"
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 0,
+              "rows": 0,
+              "duplicate": 0,
+              "deferred": 0,
+              "refused": 2
+            },
+            "settled": [
+              [
+                "k1",
+                "refused",
+                "not a result"
+              ],
+              [
+                "k2",
+                "refused",
+                "the codec could not read it"
+              ]
+            ],
+            "delivered": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "holds an item for a subject not yet paired, and writes it once paired",
+      "runs": [
+        {
+          "now": "2026-11-01T00:00:00Z",
+          "arrive": [
+            {
+              "key": "k1",
+              "receivedAt": "2026-11-01T00:00:00Z",
+              "decode": {
+                "outcome": "write",
+                "subject": "s2",
+                "origins": [
+                  "o5"
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 0,
+              "rows": 0,
+              "duplicate": 0,
+              "deferred": 1,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "deferred",
+                "no paired patient for that subject yet"
+              ]
+            ],
+            "delivered": []
+          }
+        },
+        {
+          "now": "2026-11-02T00:00:00Z",
+          "pair": {
+            "s2": "p2"
+          },
+          "arrive": [],
+          "expect": {
+            "report": {
+              "written": 1,
+              "rows": 1,
+              "duplicate": 0,
+              "deferred": 0,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "written",
+                null
+              ]
+            ],
+            "delivered": [
+              [
+                "p2",
+                [
+                  "o5"
+                ]
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "holds what the codec defers, and refuses it once it has waited past thirty days",
+      "runs": [
+        {
+          "now": "2026-11-01T00:00:00Z",
+          "arrive": [
+            {
+              "key": "k1",
+              "receivedAt": "2026-11-01T00:00:00Z",
+              "decode": {
+                "outcome": "defer",
+                "reason": "the report is preliminary",
+                "subject": "s1"
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 0,
+              "rows": 0,
+              "duplicate": 0,
+              "deferred": 1,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "deferred",
+                "the report is preliminary"
+              ]
+            ],
+            "delivered": []
+          }
+        },
+        {
+          "now": "2026-11-02T00:00:00Z",
+          "arrive": [],
+          "expect": {
+            "report": {
+              "written": 0,
+              "rows": 0,
+              "duplicate": 0,
+              "deferred": 1,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "deferred",
+                "the report is preliminary"
+              ]
+            ],
+            "delivered": []
+          }
+        },
+        {
+          "now": "2026-12-03T00:00:00Z",
+          "arrive": [],
+          "expect": {
+            "report": {
+              "written": 0,
+              "rows": 0,
+              "duplicate": 0,
+              "deferred": 0,
+              "refused": 1
+            },
+            "settled": [
+              [
+                "k1",
+                "refused",
+                "waited more than 30 days: the report is preliminary"
+              ]
+            ],
+            "delivered": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "takes an item held and arrived again once, as it newly arrived",
+      "runs": [
+        {
+          "now": "2026-11-01T00:00:00Z",
+          "arrive": [
+            {
+              "key": "k1",
+              "receivedAt": "2026-11-01T00:00:00Z",
+              "decode": {
+                "outcome": "defer",
+                "reason": "not yet",
+                "subject": "s1"
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 0,
+              "rows": 0,
+              "duplicate": 0,
+              "deferred": 1,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "deferred",
+                "not yet"
+              ]
+            ],
+            "delivered": []
+          }
+        },
+        {
+          "now": "2026-11-02T00:00:00Z",
+          "pair": {
+            "s1": "p1"
+          },
+          "arrive": [
+            {
+              "key": "k1",
+              "receivedAt": "2026-11-02T00:00:00Z",
+              "decode": {
+                "outcome": "write",
+                "subject": "s1",
+                "origins": [
+                  "o9"
+                ]
+              }
+            }
+          ],
+          "expect": {
+            "report": {
+              "written": 1,
+              "rows": 1,
+              "duplicate": 0,
+              "deferred": 0,
+              "refused": 0
+            },
+            "settled": [
+              [
+                "k1",
+                "written",
+                null
+              ]
+            ],
+            "delivered": [
+              [
+                "p1",
+                [
+                  "o9"
+                ]
+              ]
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
