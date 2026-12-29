@@ -1,0 +1,96 @@
+// The same screens as `../screens/app.tsx`, in ReactiveScript. The components are the same kit, and the model
+// is the same TypeScript, so only what is on this page differs.
+import { Screen, Section, Row, Words, Field, Button, Code, Check } from "./kit.rx"
+import { useApp, Intent } from "./model"
+
+fn reached(how: string) => how == "live" ? "up to date" : how == "mail" ? "a letter is waiting for them" : "not reached yet"
+
+component List() {
+  { ready, problem, filter, shown, left, send } = useApp()
+  items key id = shown
+  source title := ""
+  action add() {
+    let text = title
+    let kept = await send({ type: "add", title: text }) catch (e) => false
+    // What could not be kept stays in the field, and so does anything typed since.
+    if (kept) { title := now => now == text ? "" : now }
+  }
+
+  <Row>
+    <Field label="What needs doing?" value={title} onInput={(value) => { title := value }} onDone={() => { add() }} />
+    <Button label="Add" onPress={() => { add() }} />
+  </Row>
+  {if problem != null { <Words tone="problem" text={problem} /> }}
+  <Row>
+    <Button label="All" chosen={filter == "all"} onPress={() => { send({ type: "filter", filter: "all" }) }} />
+    <Button label="To do" chosen={filter == "open"} onPress={() => { send({ type: "filter", filter: "open" }) }} />
+    <Button label="Done" chosen={filter == "done"} onPress={() => { send({ type: "filter", filter: "done" }) }} />
+  </Row>
+  {for item in items {
+    <Row>
+      <Check label={item.title} on={item.done} onChange={() => { send({ type: "toggle", id: item.id }) }} />
+      {if item.mine {
+        <Button label="Remove" about={item.title} onPress={() => { send({ type: "remove", id: item.id }) }} />
+      }}
+    </Row>
+  }}
+  {if ready { <Words tone="quiet" text={left == 0 ? "Nothing left to do." : `${left} left to do.`} /> }}
+}
+
+component People() {
+  { key, name, relay, people, pairing, send } = useApp()
+  everyone key key = people
+  // Each starts as what is kept, and starts again when that changes.
+  source newName = name
+  source newRelay = relay
+  source invite := ""
+  action join() {
+    let text = invite
+    let done = await send({ type: "join", invite: text }) catch (e) => false
+    if (done) { invite := now => now == text ? "" : now }
+  }
+
+  <Section title="People">
+    {for person in everyone {
+      <Row>
+        <Words text={`${person.name}: ${reached(person.how)}`} />
+        <Button label="Stop sharing" about={person.name} onPress={() => { send({ type: "stop", person: person.key }) }} />
+      </Row>
+    }}
+    {if pairing.at == "nothing" {
+      <Row>
+        <Button label="Invite someone" onPress={() => { send({ type: "invite" }) }} />
+      </Row>
+      <Row>
+        <Field label="An invite you were given" value={invite} onInput={(value) => { invite := value }} onDone={() => { join() }} />
+        <Button label="Join" onPress={() => { join() }} />
+      </Row>
+    } else if pairing.at == "invited" {
+      <Words text="Give this to one person, and keep the app open until they have used it." />
+      <Code label="Your invite" text={pairing.invite ?? ""} />
+      <Button label="Cancel" onPress={() => { send({ type: "compared", same: false }) }} />
+    } else {
+      <Words text={`Ask them which number they see. Yours is ${pairing.digits ?? ""}.`} />
+      <Row>
+        <Button label="It is the same" onPress={() => { send({ type: "compared", same: true }) }} />
+        <Button label="It is different" onPress={() => { send({ type: "compared", same: false }) }} />
+      </Row>
+    }}
+    <Row>
+      <Field label="Your name" value={newName} onInput={(value) => { newName := value }} onDone={() => { send({ type: "introduce", name: newName, relay: newRelay }) }} />
+      <Field label="Relay, if you use one" value={newRelay} onInput={(value) => { newRelay := value }} onDone={() => { send({ type: "introduce", name: newName, relay: newRelay }) }} />
+      <Button label="Save" onPress={() => { send({ type: "introduce", name: newName, relay: newRelay }) }} />
+    </Row>
+    {if key != "" {
+      <Words tone="quiet" text="Whoever runs your relay may ask for this device's key." />
+      <Code label="This device's key" text={key} />
+    }}
+  </Section>
+}
+
+export default component Main() {
+  <Screen title="Shared list">
+    <List />
+    <People />
+  </Screen>
+}

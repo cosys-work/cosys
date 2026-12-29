@@ -24,6 +24,7 @@ export namespace JSX {
       'on:textChange': (event: Event) => void;
       'on:returnPress': () => void;
     };
+    textview: View & { text: string; editable: boolean };
     switch: View & { checked: boolean; 'on:checkedChange': (event: Event) => void };
   }
 }

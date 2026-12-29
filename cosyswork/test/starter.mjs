@@ -22,9 +22,11 @@ try {
   run(root, process.execPath, cli, 'new', 'my-app');
   run(join(root, 'my-app'), 'npm', 'run', 'typecheck');
   run(join(root, 'my-app'), 'npm', 'test');
-  run(root, process.execPath, cli, 'new', 'my-screens', '--ui');
-  for (const script of ['typecheck', 'test', 'build:web', 'bundle:android', 'bundle:ios'])
-    run(join(root, 'my-screens'), 'npm', 'run', script);
+  for (const [name, ...options] of [['my-screens', '--ui'], ['my-rx-screens', '--ui', '--rx']]) {
+    run(root, process.execPath, cli, 'new', name, ...options);
+    for (const script of ['typecheck', 'test', 'build:web', 'bundle:android', 'bundle:ios'])
+      run(join(root, name), 'npm', 'run', script);
+  }
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

@@ -1,7 +1,7 @@
-//! The device's rows in SQLite. Rows are only ever added.
+//! The device's rows in SQLite, which are only ever added, and its notes, which can change.
 use std::path::Path;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 pub struct Rows(Connection);
@@ -10,7 +10,10 @@ impl Rows {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         let db = Connection::open(path)?;
         db.pragma_update(None, "journal_mode", "WAL")?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS rows (id TEXT PRIMARY KEY, row TEXT NOT NULL) STRICT")?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS rows (id TEXT PRIMARY KEY, row TEXT NOT NULL) STRICT;
+             CREATE TABLE IF NOT EXISTS notes (name TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT;",
+        )?;
         Ok(Self(db))
     }
 
@@ -30,6 +33,15 @@ impl Rows {
                 .map_err(text)?;
         }
         change.commit().map_err(text)
+    }
+
+    pub fn note(&self, name: &str) -> Result<Option<String>, String> {
+        let found = self.0.query_row("SELECT text FROM notes WHERE name = ?1", [name], |row| row.get(0));
+        found.optional().map_err(text)
+    }
+
+    pub fn keep_note(&self, name: &str, note: &str) -> Result<(), String> {
+        self.0.execute("INSERT OR REPLACE INTO notes VALUES (?1, ?2)", [name, note]).map(|_| ()).map_err(text)
     }
 }
 
@@ -54,6 +66,9 @@ mod tests {
         rows.add(&[b.clone(), a.clone()]).unwrap();
         rows.add(&[json!({"id": "a", "payload": "changed"})]).unwrap();
         assert!(rows.add(&[json!({"id": "c"}), json!({"no": "id"})]).is_err());
+        rows.keep_note("port", "1").unwrap();
+        rows.keep_note("port", "2").unwrap();
+        assert_eq!((rows.note("port").unwrap(), rows.note("none").unwrap()), (Some("2".into()), None));
         drop(rows);
 
         assert_eq!(Rows::open(&file).unwrap().all().unwrap(), [a, b]);

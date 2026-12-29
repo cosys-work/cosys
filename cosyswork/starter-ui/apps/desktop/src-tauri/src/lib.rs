@@ -1,5 +1,6 @@
-//! The window, and the four commands behind `packages/host-tauri`.
+//! The window, and the commands behind `packages/host-tauri`.
 mod rows;
+mod wire;
 
 use std::sync::Mutex;
 
@@ -7,6 +8,7 @@ use keyring::Entry;
 use rows::Rows;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
+use wire::Wires;
 
 type Answer<T> = Result<T, String>;
 
@@ -42,6 +44,16 @@ fn add_rows(state: State<'_, Mutex<Rows>>, rows: Vec<Value>) -> Answer<()> {
     state.lock().map_err(|error| error.to_string())?.add(&rows)
 }
 
+#[tauri::command(async)]
+fn read_note(rows: State<'_, Mutex<Rows>>, name: String) -> Answer<Option<String>> {
+    rows.lock().map_err(|error| error.to_string())?.note(&name)
+}
+
+#[tauri::command(async)]
+fn keep_note(rows: State<'_, Mutex<Rows>>, name: String, text: String) -> Answer<()> {
+    rows.lock().map_err(|error| error.to_string())?.keep_note(&name, &text)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -49,9 +61,13 @@ pub fn run() {
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
             app.manage(Mutex::new(Rows::open(&folder.join("rows.db"))?));
+            app.manage(Wires::default());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![read_seed, keep_seed, read_rows, add_rows])
+        .invoke_handler(tauri::generate_handler![
+            read_seed, keep_seed, read_rows, add_rows, read_note, keep_note,
+            wire::wire_dial, wire::wire_listen, wire::wire_take, wire::wire_send, wire::wire_close,
+        ])
         .run(tauri::generate_context!())
         .expect("the window could not open");
 }

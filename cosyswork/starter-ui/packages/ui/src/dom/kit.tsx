@@ -12,6 +12,12 @@ export const kit: Kit = {
     </main>
   ),
   Row: (props) => <div class="row">{props.children as any}</div>,
+  Section: (props) => (
+    <section>
+      <h2>{props.title}</h2>
+      {props.children as any}
+    </section>
+  ),
   Words: (props) => (
     <p class={props.tone} role={props.tone === 'problem' ? 'alert' : undefined}>{props.text}</p>
   ),
@@ -38,6 +44,9 @@ export const kit: Kit = {
     >
       {props.label}
     </button>
+  ),
+  Code: (props) => (
+    <textarea readonly rows="3" aria-label={props.label} value={props.text} onFocus={(event) => event.currentTarget.select()} />
   ),
   Check: (props) => (
     <label class="check">

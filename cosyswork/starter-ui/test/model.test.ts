@@ -1,5 +1,6 @@
-import { createApp, defineRows, rows as listRows } from '@app/model';
-import { createMemoryHost } from '@app/host-memory';
+import { createApp as openApp, rows as listRows } from '@app/model';
+import { createMemoryHost, type MemoryHost } from '@app/host-memory';
+import { defineRows, isGenuine, retract } from '@app/sync';
 import { bytesToHex, generateSigningKey, signingPublicKey } from '@cosys/crypto';
 import { expect, test } from 'vitest';
 
@@ -7,6 +8,7 @@ const person = () => {
   const seed = generateSigningKey();
   return { seed, key: bytesToHex(signingPublicKey(seed)) };
 };
+const createApp = (host: MemoryHost) => openApp(host, { auto: false });
 const titles = (app: ReturnType<typeof createApp>) => app.items().map(({ title, done }) => `${title}${done ? ' (done)' : ''}`);
 
 test('what a person writes is there when the app opens again, under the same key', async () => {
@@ -20,10 +22,10 @@ test('what a person writes is there when the app opens again, under the same key
   await app.send({ type: 'remove', id: app.items()[1]!.id });
   app.dispose();
 
-  const again = createApp(createMemoryHost(await host.readSeed(), await host.readRows()));
+  const again = createApp(createMemoryHost({ seed: (await host.readSeed())!, rows: await host.readRows() }));
   await again.settled();
   expect(titles(again)).toEqual(['Milk (done)']);
-  // Nothing was changed or deleted to get there: two added, one replaced, one taken back.
+  // Nothing was changed or deleted to get there: two added, one ticked, one taken back.
   expect(host.rows.size).toBe(4);
   expect(new Set([...host.rows.values()].map(({ deviceId }) => deviceId)).size).toBe(1);
 });
@@ -55,7 +57,7 @@ test('what could not be kept is not shown as if it were, and the next thing stil
 });
 
 test('a device whose key cannot be read makes no new one', async () => {
-  const host = createMemoryHost('00'.repeat(32));
+  const host = createMemoryHost({ seed: '00'.repeat(32) });
   host.fail = 'The keychain is locked.';
   const app = createApp(host);
   await app.settled();
@@ -71,13 +73,13 @@ test('a device whose key cannot be read makes no new one', async () => {
 
 test('only the author of a row can replace it or take it back', () => {
   const [asha, bina] = [person(), person()];
-  const milk = listRows.make(asha, [], 'list:item', { title: 'Milk', done: false });
-  expect(() => listRows.make(bina, [milk], 'list:item', { title: 'Tea', done: false }, { replaces: milk.id })).toThrow(/only the author/);
+  const milk = listRows.make(asha, [], 'list:item', { title: 'Milk' });
+  expect(() => listRows.make(bina, [milk], 'list:item', { title: 'Tea' }, { replaces: milk.id })).toThrow(/only the author/);
   // Someone with a changed app can still write such a row, and sign it. It takes nothing away.
-  const own = listRows.make(bina, [milk], 'list:item', { title: 'Tea', done: false });
-  const forged = listRows.retract(bina, [milk, own], own.id);
+  const own = listRows.make(bina, [milk], 'list:item', { title: 'Tea' });
+  const forged = retract(bina, [milk, own], own.id);
   expect(listRows.current([milk, own, { ...forged, targetId: milk.id }], 'list:item').map(({ body }) => body.title)).toEqual(['Milk', 'Tea']);
-  expect(listRows.isGenuine(milk)).toBe(true);
-  expect(listRows.isGenuine({ ...milk, deviceId: bina.key })).toBe(false);
+  expect(isGenuine(milk)).toBe(true);
+  expect(isGenuine({ ...milk, deviceId: bina.key })).toBe(false);
   expect(() => defineRows('x', {}).make(asha, [], 'x:none' as never, {} as never)).toThrow(/no kind/);
 });

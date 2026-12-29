@@ -10,7 +10,7 @@ For a new app:
 
 ```sh
 npx cosyswork new my-app      # a small app that already pairs, syncs and leaves mail
-npx cosyswork new my-app --ui # an app with screens, for a computer and a phone, that does not sync yet
+npx cosyswork new my-app --ui # the same with screens, for a computer and a phone
 ```
 
 `pnpm dlx`, `yarn dlx` and `bunx` work in place of `npx`, and the app is installed with the one you
@@ -36,7 +36,8 @@ the project does not show which you use. Name another folder with `--dir`.
 | Command | What it does |
 | --- | --- |
 | `cosyswork new <folder>` | Copies the starter app, installs it and gives your agent the skills. |
-| `cosyswork new <folder> --ui` | The same with the starter that has screens. |
+| `cosyswork new <folder> --ui` | The same with the starter that has screens, in TypeScript. |
+| `cosyswork new <folder> --ui --rx` | The same with the screens in ReactiveScript, which is experimental. |
 | `cosyswork list [--json]` | Shows the catalogue. |
 | `cosyswork add <library...>` | Installs with your package manager and copies the skills. `--dry-run` prints the commands and runs nothing. |
 | `cosyswork skills` | Copies the skills again, in the versions installed. Run it after an upgrade. |

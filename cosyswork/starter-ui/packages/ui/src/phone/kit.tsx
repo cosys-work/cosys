@@ -12,6 +12,12 @@ export const kit: Kit = {
     </>
   ),
   Row: (props) => <flexboxlayout class="row">{props.children}</flexboxlayout>,
+  Section: (props) => (
+    <stacklayout class="section">
+      <label class="heading" text={props.title} textWrap={true} />
+      {props.children}
+    </stacklayout>
+  ),
   Words: (props) => <label class={props.tone ?? ''} text={props.text} textWrap={true} />,
   Field: (props) => (
     <textfield
@@ -33,6 +39,7 @@ export const kit: Kit = {
       on:tap={() => props.onPress()}
     />
   ),
+  Code: (props) => <textview class="code" editable={false} accessibilityLabel={props.label} text={props.text} />,
   Check: (props) => (
     <flexboxlayout class="check">
       <switch

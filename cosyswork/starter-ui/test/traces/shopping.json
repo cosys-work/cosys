@@ -1,12 +1,17 @@
 [
-  { "do": "add", "title": "Milk" },
-  { "do": "add", "title": "Rice" },
-  { "do": "add", "title": "   " },
-  { "do": "toggle", "nth": 0 },
-  { "do": "filter", "to": "Done" },
-  { "do": "add", "title": "Tea" },
-  { "do": "toggle", "nth": 0 },
-  { "do": "filter", "to": "All" },
-  { "do": "remove", "nth": 1 },
-  { "do": "enter", "title": "Milk" }
+  { "who": 0, "do": "add", "title": "Milk" },
+  { "who": 1, "do": "add", "title": "Rice" },
+  { "who": 1, "do": "add", "title": "   " },
+  { "do": "sync" },
+  { "who": 0, "do": "toggle", "nth": 1 },
+  { "who": 1, "do": "toggle", "nth": 0 },
+  { "who": 1, "do": "remove", "nth": 0 },
+  { "who": 0, "do": "filter", "to": "Done" },
+  { "who": 1, "do": "remove", "nth": 1 },
+  { "do": "sync" },
+  { "who": 0, "do": "filter", "to": "All" },
+  { "who": 0, "do": "toggle", "nth": 0 },
+  { "who": 1, "do": "toggle", "nth": 0 },
+  { "do": "sync" },
+  { "who": 1, "do": "enter", "title": "Milk" }
 ]

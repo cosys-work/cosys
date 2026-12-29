@@ -1,0 +1,6 @@
+export type Filter = "all" | "open" | "done"
+export type ListItem = { id: string; title: string; done: boolean; mine: boolean }
+export type Person = { key: string; name: string; how: "live" | "mail" | "waiting" }
+export type Step = { at: "nothing" | "invited" | "comparing"; invite?: string; digits?: string }
+export type Intent = { type: string; id?: string; title?: string; filter?: Filter; name?: string; relay?: string; invite?: string; same?: boolean; person?: string }
+export pure fn useApp(): { ready: ref boolean; problem: ref string | null; filter: ref Filter; shown: ref ListItem[]; left: ref number; key: ref string; name: ref string; relay: ref string; people: ref Person[]; pairing: ref Step; send: (intent: Intent) => Promise<boolean> }

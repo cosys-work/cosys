@@ -1,12 +1,17 @@
 /** The phone: SQLite for the rows, and the system's own protection for the key. */
-import type { Host, Row } from '@app/contract';
+import { dialWebSocket, type Host, type Row } from '@app/contract';
 import { openOrCreate } from '@nativescript-community/sqlite';
+// Gives the phone the WebSocket a browser has.
+import '@valor/nativescript-websockets';
 
 import { seedStore } from './seed.ts';
 
 export function createNativeScriptHost(): Host {
   const db = openOrCreate('rows.db', { wal: true });
-  const ready = db.execute('CREATE TABLE IF NOT EXISTS rows (id TEXT PRIMARY KEY, row TEXT NOT NULL)');
+  const ready = (async () => {
+    await db.execute('CREATE TABLE IF NOT EXISTS rows (id TEXT PRIMARY KEY, row TEXT NOT NULL)');
+    await db.execute('CREATE TABLE IF NOT EXISTS notes (name TEXT PRIMARY KEY, text TEXT NOT NULL)');
+  })();
   return {
     name: 'nativescript',
     readSeed: async () => seedStore.read(),
@@ -22,5 +27,16 @@ export function createNativeScriptHost(): Host {
       await ready;
       await db.batch(rows.map((row) => ['INSERT OR IGNORE INTO rows VALUES (?, ?)', [row.id, JSON.stringify(row)]]));
     },
+    async readNote(name) {
+      await ready;
+      const [found] = await db.select('SELECT text FROM notes WHERE name = ?', [name]);
+      return found ? String(found.text) : null;
+    },
+    async keepNote(name, text) {
+      await ready;
+      await db.execute('INSERT OR REPLACE INTO notes VALUES (?, ?)', [name, text]);
+    },
+    // A phone does not listen: it is seldom on a network where others can reach it, or awake to answer.
+    dial: dialWebSocket,
   };
 }
