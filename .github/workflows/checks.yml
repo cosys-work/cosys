@@ -33,14 +33,27 @@ jobs:
       - name: Every README carries the same package list
         run: node scripts/check-readmes.mjs
 
-      - name: Tests
-        run: deno test --no-lock --allow-all packages/bridge/tests packages/log/tests packages/peer/tests
+      # The suites written for node:test. The rest run in Vitest below.
+      - name: Tests on Deno
+        run: >-
+          deno test --no-lock --allow-all
+          packages/bridge/tests/loop-delivery-and-file-state.test.ts
+          packages/bridge/tests/tick-erasure-durability.test.ts
+          packages/log/tests/logger-sink-failure-recovery.test.ts
+          packages/peer/tests/honour-erasure-post-request-rows.test.ts
 
       - name: JSR would take the workspace
         run: deno publish --dry-run --no-lock
 
-      # Last: it makes a node_modules, which Deno would otherwise read.
+      # From here on there is a node_modules, which Deno would otherwise read.
+      - name: Install what the packages and their suites need
+        run: >-
+          npm install --no-save --no-package-lock --ignore-scripts --legacy-peer-deps
+          typescript@6.0.3 @types/node@24 zod@4 @noble/ciphers@2.4.0 @noble/curves@2.4.0
+          @noble/hashes@2.4.0 shamir-secret-sharing@0.0.4 vitest@5.0.5 vite@8.3.8 fast-check@4.10.2
+
+      - name: Tests
+        run: npx vitest run
+
       - name: npm/ is what packages/ gives
-        run: |
-          npm install --no-save --no-package-lock --ignore-scripts typescript@6.0.3 @types/node@24 zod@4 @noble/ciphers@2.4.0 @noble/curves@2.4.0 @noble/hashes@2.4.0 shamir-secret-sharing@0.0.4
-          node scripts/build-npm.mjs --check
+        run: node scripts/build-npm.mjs --check

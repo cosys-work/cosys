@@ -1,0 +1,29 @@
+{
+  "about": "When a seal falls inside a window by witnessed time (ADR-27 §10.4 and ADR-37 §15 as amended 2026-12-11; PLAN M63-2; spec/Macer/Kernel/SealRule.lean, witnessedWithin, which takes the same parties and keeper). A case names how many witnesses the rule appoints (witnesses, numbered from 0), how many it needs, the window from given until lapses (null: it never lapses), and the stamps, each [witness, ms]; a witness numbered at or past `witnesses` is one the rule did not appoint. `keeper`, when present, is the witness rule's own window [given, lapses]: a stamp outside it counts for nothing (absent: from 0, never lapsing). `parties`, when present, are the parties the sealed quorum names, numbered as witnesses are, the first of them the seal's signer (absent: the quorum is three parties outside these numbers, and its first signs): no stamp by the seal's signer or a party counts, even when the parties appointed it a witness, and who co-signs the cut later never changes that (ADR-37 §15, call T4; reviews of PR 728 and PR 732). `within` is the answer: at least `need` appointed witnesses, each counted once, stamped inside the window. nep-seal's tests and @cosys/meta's both run every case.",
+  "cases": [
+    { "name": "one of one, inside", "need": 1, "witnesses": 1, "given": 1000, "lapses": 2000, "stamps": [[0, 1500]], "within": true },
+    { "name": "a backdated seal: the witness stamped it after the rule lapsed", "need": 1, "witnesses": 1, "given": 1000, "lapses": 2000, "stamps": [[0, 2500]], "within": false },
+    { "name": "a stamp at the lapse is outside", "need": 1, "witnesses": 1, "given": 1000, "lapses": 2000, "stamps": [[0, 2000]], "within": false },
+    { "name": "a stamp at given is inside", "need": 1, "witnesses": 1, "given": 1000, "lapses": 2000, "stamps": [[0, 1000]], "within": true },
+    { "name": "a stamp before given only", "need": 1, "witnesses": 1, "given": 1000, "lapses": 2000, "stamps": [[0, 999]], "within": false },
+    { "name": "no stamp", "need": 1, "witnesses": 1, "given": 1000, "lapses": 2000, "stamps": [], "within": false },
+    { "name": "two of three: one witness alone does not decide (rejected: any one witness)", "need": 2, "witnesses": 3, "given": 1000, "lapses": 2000, "stamps": [[0, 1500]], "within": false },
+    { "name": "two of three, two inside", "need": 2, "witnesses": 3, "given": 1000, "lapses": 2000, "stamps": [[0, 1500], [2, 1900]], "within": true },
+    { "name": "two of three: one witness stamping twice counts once", "need": 2, "witnesses": 3, "given": 1000, "lapses": 2000, "stamps": [[1, 1500], [1, 1600]], "within": false },
+    { "name": "two of three: a stamper the rule did not appoint counts for nothing", "need": 2, "witnesses": 3, "given": 1000, "lapses": 2000, "stamps": [[0, 1500], [3, 1500]], "within": false },
+    { "name": "two of three, one inside and one after the lapse", "need": 2, "witnesses": 3, "given": 1000, "lapses": 2000, "stamps": [[0, 1500], [1, 2100]], "within": false },
+    { "name": "the same, and a third inside arrives: stamps only add", "need": 2, "witnesses": 3, "given": 1000, "lapses": 2000, "stamps": [[0, 1500], [1, 2100], [2, 1700]], "within": true },
+    { "name": "one of two: a stamp before given beside one inside (rejected: the need-th earliest stamp, which reads 999)", "need": 1, "witnesses": 2, "given": 1000, "lapses": 2000, "stamps": [[0, 999], [1, 1500]], "within": true },
+    { "name": "a window that never lapses", "need": 1, "witnesses": 1, "given": 1000, "lapses": null, "stamps": [[0, 900000]], "within": true },
+    { "name": "a window that never lapses, stamped before it opens", "need": 1, "witnesses": 1, "given": 1000, "lapses": null, "stamps": [[0, 900]], "within": false },
+    { "name": "inside both windows", "need": 1, "witnesses": 1, "given": 1000, "lapses": 2000, "keeper": [1200, 1800], "stamps": [[0, 1500]], "within": true },
+    { "name": "inside the seal's window, before the witness rule's opens", "need": 1, "witnesses": 1, "given": 1000, "lapses": 2000, "keeper": [1200, 1800], "stamps": [[0, 1100]], "within": false },
+    { "name": "inside the seal's window, after the witness rule lapsed", "need": 1, "witnesses": 1, "given": 1000, "lapses": 2000, "keeper": [1200, 1800], "stamps": [[0, 1800]], "within": false },
+    { "name": "the seal's signer is a witness: its own stamp is the writer's clock", "need": 1, "witnesses": 2, "given": 1000, "lapses": 2000, "parties": [0], "stamps": [[0, 1500]], "within": false },
+    { "name": "the seal's signer is a witness, and another witness stamps it", "need": 1, "witnesses": 2, "given": 1000, "lapses": 2000, "parties": [0], "stamps": [[0, 1500], [1, 1500]], "within": true },
+    { "name": "two parties of the quorum, each a witness, stamp each other's seal: neither counts", "need": 1, "witnesses": 3, "given": 1000, "lapses": 2000, "parties": [0, 1], "stamps": [[1, 1500], [0, 1500]], "within": false },
+    { "name": "two parties of the quorum, and the third witness stamps it", "need": 1, "witnesses": 3, "given": 1000, "lapses": 2000, "parties": [0, 1], "stamps": [[1, 1500], [2, 1500]], "within": true },
+    { "name": "a party of the quorum the parties also appointed a timekeeper (C) stamps a seal by another (A): never counts, whoever co-signs", "need": 1, "witnesses": 2, "given": 1000, "lapses": 2000, "parties": [2, 3, 0], "stamps": [[0, 1500]], "within": false },
+    { "name": "the same, and the other timekeeper (T) stamps it", "need": 1, "witnesses": 2, "given": 1000, "lapses": 2000, "parties": [2, 3, 0], "stamps": [[0, 1500], [1, 1500]], "within": true }
+  ]
+}
