@@ -35,6 +35,11 @@ export declare const MAX_BODY_BYTES: number;
 export declare const MAILBOXES_PER_ADDRESS_PER_DAY = 200;
 /** Addresses the count above holds at once. */
 export declare const MAX_TRACKED_ADDRESSES = 100000;
+/**
+ * How far ahead of the service's clock a record may be dated: what `createDirectoryClient` reads one
+ * to. Dated further, it would outrank every record its owner publishes after it.
+ */
+export declare const RECORD_AHEAD_MS: number;
 /** The most ids CouchDB purges in one request (`max_document_id_number`). */
 export declare const PURGE_CHUNK = 100;
 /**

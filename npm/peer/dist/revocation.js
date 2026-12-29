@@ -191,6 +191,11 @@ const parseJson = (text) => {
         return undefined;
     }
 };
+/** Whom a revocation is addressed to, as identity key hex, or null when it does not say. */
+export function revokedPeer(row) {
+    const parsed = revocationPayloadSchema.safeParse(parseJson(row.payload));
+    return parsed.success ? (parsed.data.peer ?? null) : null;
+}
 function removalPredicate(revocation, scope, holderDeviceId) {
     const authors = new Set(scope.deviceIds);
     if (holderDeviceId !== undefined)

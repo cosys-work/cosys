@@ -156,6 +156,9 @@ ended?.project(row) ?? null; // => null
 - `admit` is required: rows are not signed one by one, so it alone says whose rows a peer may bring.
   Use `admitDevices` with the device ids you know are that person's. `admitAny` is for tests and a
   person's own devices.
+- With `authors: true`, only a revocation addressed to this identity removes rows here. A device that
+  holds someone else's rows and also sends rows of its own passes `honourRevocations: true`.
+- Look at `tooLarge` after a session: it counts rows too big for one message, which were not sent.
 - Give every new row an id from `nextRowTime`, and look at `behind` after a session. Rows you refused
   or erased count in it too, so a log still named after `askWhole` is short on purpose.
 - `askWhole` asks for erased rows again as well. Send through `erasureRoute` so they stay gone.

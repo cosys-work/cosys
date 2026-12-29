@@ -56,7 +56,7 @@ export interface DirectoryRecord {
     /**
      * A bridge's one-time intake (ADR-22 §4, decided 2026-10-22): the pairing codes it offered, as
      * their digests (`pairingCodeDigest`), and the group mailbox a code opens. Whoever presents one
-     * of these codes is given one deposit token into that group, once, without being in `deposits`:
+     * of these codes may leave one frame in that group, once, without being in `deposits`:
      * a bridge does not know a patient before the patient's first message. Absent on every record
      * but a bridge's, and then the record's bytes are what they were before it existed.
      */

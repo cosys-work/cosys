@@ -58,6 +58,7 @@ export declare const cursorsBodySchema: z.ZodObject<{
         wantModules: z.ZodArray<z.ZodString>;
     }, z.core.$strip>>;
     payloadVersions: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodInt>>;
+    relayOffer: z.ZodOptional<z.ZodUnknown>;
 }, z.core.$strip>;
 /** Statements per `statements` message, at most. */
 export declare const MAX_STATEMENTS = 64;

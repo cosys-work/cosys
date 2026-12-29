@@ -132,6 +132,8 @@ export { atOrBefore };
 export declare function applyRevocation(store: PeerStore, revocation: SyncEntry, options?: {
     readonly holderDeviceId?: string;
 }): Promise<RevocationReport>;
+/** Whom a revocation is addressed to, as identity key hex, or null when it does not say. */
+export declare function revokedPeer(row: SyncEntry): string | null;
 /**
  * Every `stop_and_remove` among `rows`, honoured in one removal, for a receiver to run over the
  * revocations it holds (the fold `pendingErasures` already is for erasure).

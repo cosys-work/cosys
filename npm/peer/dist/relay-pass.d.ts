@@ -65,19 +65,23 @@ export type RelayAccessEvent = {
     readonly error: unknown;
 };
 /**
- * What is kept per endpoint id: the pass and when to renew it, or none and until when not to ask
- * Google again. Times are this phone's clock, in ms.
+ * What is kept per endpoint id: the pass, when to renew it and when it ends, and until when not to
+ * ask for another. Times are this phone's clock, in ms.
  */
 export interface HeldPass {
-    /** The held pass, or null while backing off after a failure. */
+    /** The held pass, or null when a failure left none. */
     readonly pass: string | null;
+    /** The relay that minted it (`RelayTokenSourceOptions.relayName`). Read at another, it is no pass. */
+    readonly relay: string;
+    /** When the pass stops working. Good until then, whatever becomes of its renewal. 0 with no pass. */
+    readonly expiresAt: number;
     /**
      * When to buy the next pass, in ms on this phone's clock: the pass's lifetime less the renew
-     * margin. 0 when there is no pass.
+     * margin, or half its lifetime when that is shorter. 0 when there is no pass.
      */
     readonly renewAt: number;
     /**
-     * Until when not to ask Google again, in ms on this phone's clock. 0 when there is no backoff.
+     * Until when not to ask for another, in ms on this phone's clock. 0 when there is no backoff.
      */
     readonly backoffUntil: number;
 }
@@ -105,6 +109,11 @@ export declare const RELAY_PASS_RENEW_MARGIN_MS: number;
 export declare const RELAY_PASS_REFUSED_BACKOFF_MS: number;
 /** How long not to ask Google again after Google Play itself failed or stalled. */
 export declare const RELAY_PASS_INTEGRITY_BACKOFF_MS: number;
+/**
+ * How long not to try again after the relay failed with anything but a refusal (busy, down, slow)
+ * once Google Play had answered, or while a held pass still works: the request it spent is gone.
+ */
+export declare const RELAY_PASS_RELAY_BACKOFF_MS: number;
 /**
  * How long each step of buying a pass may take: the relay's nonce, Google Play's token, the
  * relay's pass. A Tasks callback that never fires would otherwise hold the bind, and with it the
@@ -142,6 +151,11 @@ export interface RelayTokenSourceOptions {
     readonly integrity: IntegrityProvider | null;
     /** Null where the build names no relay. */
     readonly relay: RelayAccessRoutes | null;
+    /**
+     * Which relay these passes are for, as a name of the caller's (its URL). A pass kept under another
+     * name is not presented here. Default empty: one relay, never changed.
+     */
+    readonly relayName?: string;
     /** Held passes to share with other sources. Default: a fresh cache of its own. */
     readonly cache?: RelayPassCache;
     /** Where held passes survive a restart. Default: none, so a pass lasts as long as the process. */
@@ -164,14 +178,21 @@ export interface RelayTokenSourceOptions {
      * `RELAY_PASS_INTEGRITY_BACKOFF_MS`.
      */
     readonly integrityBackoffMs?: number;
+    /** How long not to try again after the relay itself failed, in ms. Default `RELAY_PASS_RELAY_BACKOFF_MS`. */
+    readonly relayBackoffMs?: number;
     /** Called with each `RelayAccessEvent`, for the app's log. */
     readonly onEvent?: (event: RelayAccessEvent) => void;
 }
 /** The source: a token per endpoint id, and when that endpoint's pass should be renewed. */
 export interface RelayTokenSource {
     (endpointId: string): Promise<string | null>;
-    /** When the held pass for this endpoint should be renewed, or null when it has none. */
+    /**
+     * When to ask for this endpoint's token again: when its pass should be renewed, later while a
+     * failed renewal backs off, and never past the pass's end. Null when it has no pass.
+     */
     renewAt(endpointId: string): number | null;
+    /** Drops the held pass and any backoff, for a caller that learns the relay no longer takes it. */
+    forget(endpointId: string): Promise<void>;
 }
 /**
  * The token one endpoint presents to the relay, or null for none. The rule, as ADR-15 states it:
@@ -185,8 +206,9 @@ export interface RelayTokenSource {
  *   half-configured build is never worse off than the current path.
  *
  * Google is asked at most once per endpoint at a time (concurrent binds share one request), not
- * again while a held pass is good, and not for 24 hours after the relay refused a verdict or 6
- * after Google Play failed: every request spends the project's daily quota.
+ * again while a held pass is good, and not for 24 hours after the relay refused a verdict, 6 after
+ * Google Play failed or a quarter of one after the relay did: every request spends the project's
+ * daily quota. **A renewal that fails costs nothing until the pass ends**: the held one is presented.
  */
 export declare function createRelayTokenSource(options: RelayTokenSourceOptions): RelayTokenSource;
 /** A refusal from the relay's access routes. `status` is logged as `HTTP_<status>`. */

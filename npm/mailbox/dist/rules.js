@@ -31,6 +31,13 @@ export const VALIDATE_DOC_UPDATE = `function (newDoc, oldDoc, userCtx, secObj) {
   // Frames never change: an editable frame is one an operator could alter before it is collected.
   if (oldDoc) { throw ({ forbidden: 'a frame cannot be changed once deposited' }); }
 
+  // Nothing beside the frame: a field nobody bounds, or a file attached, is room without limit.
+  var known = { _id: 1, _rev: 1, _revisions: 1, from: 1, frame: 1, at: 1 };
+  for (var field in newDoc) {
+    if (!known.hasOwnProperty(field)) { throw ({ forbidden: 'a frame carries nothing else' }); }
+  }
+  if (String(newDoc._id).length > 128) { throw ({ forbidden: 'that name is too long' }); }
+
   if (typeof newDoc.from !== 'string' || !/^[0-9a-f]{64}$/.test(newDoc.from)) {
     throw ({ forbidden: 'a frame names its sender in hex' });
   }

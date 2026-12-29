@@ -28,11 +28,14 @@ export interface Invitation {
 
 /** An invitation read back, or null when the text is not one or has expired. */
 export function readInvitation(text: string, now: number = environment().now()): Invitation | null {
-  const trimmed = text.trim();
+  // A chat app may wrap it over lines, and a sender may write base64 for a URL.
+  const trimmed = text.replace(/\s+/g, '');
   if (!trimmed.startsWith(INVITATION_PREFIX)) return null;
   try {
     const value = JSON.parse(
-      new TextDecoder().decode(fromBase64(trimmed.slice(INVITATION_PREFIX.length))),
+      new TextDecoder().decode(
+        fromBase64(trimmed.slice(INVITATION_PREFIX.length).replace(/-/g, '+').replace(/_/g, '/')),
+      ),
     ) as Partial<Invitation>;
     if (!/^[0-9a-f]{64}$/.test(value.operator ?? '') || !/^[0-9a-f]{32}$/.test(value.code ?? '')) return null;
     const until = Date.parse(value.until ?? '');

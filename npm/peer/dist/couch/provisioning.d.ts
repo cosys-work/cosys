@@ -88,12 +88,15 @@ export interface MailboxTarget {
     readonly recipient: Uint8Array;
     /** Which of that recipient's mailboxes (ADR-16 §2: one per relationship by default). */
     readonly scope: MailboxScope;
-    /**
-     * A one-time pairing code a bridge offered (ADR-22 §4), for a deposit into its intake group
-     * by someone it does not know yet. The service checks it against the bridge's signed record and
-     * spends it; the code travels to the service once, and to nobody else.
-     */
-    readonly code?: string;
+}
+/** The intake a pairing code opens (ADR-22 §4), and the code. */
+export interface IntakeTarget {
+    /** Whose intake: the bridge's identity key. */
+    readonly recipient: Uint8Array;
+    /** The group the bridge's record offers the code into. */
+    readonly scope: MailboxScope;
+    /** The one-time pairing code. It travels to the service once, and to nobody else. */
+    readonly code: string;
 }
 /**
  * What signing a challenge needs, and nothing more: a key pair of any role. The service's own
@@ -141,6 +144,12 @@ export interface ProvisioningClient {
     token(identity: DeviceIdentity, target: MailboxTarget): Promise<string>;
     /** A token source for `target` that mints once and reuses the token until it is nearly spent. */
     tokenSource(identity: DeviceIdentity, target: MailboxTarget): TokenSource;
+    /**
+     * Leaves one sealed frame in a bridge's intake, by a one-time pairing code the bridge offered. The
+     * service writes it and spends the code; no token is given out. A refusal, or a frame that was not
+     * stored, leaves the code good.
+     */
+    depositWithCode(identity: DeviceIdentity, target: IntakeTarget, blob: Uint8Array): Promise<void>;
     /** Tells the service where this phone's poke goes, or that it goes nowhere (`null`). */
     registerPushToken(identity: IdentityKey, token: string | null): Promise<void>;
     /** Asks the service to wake one recipient's phone; resolves to whether a poke was sent. */

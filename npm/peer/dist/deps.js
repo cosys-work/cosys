@@ -102,4 +102,4 @@ export { adoptPayloadSchema } from '@cosys/record/schema/adopt';
  * hand (ADR-15 §4). The package keeps the *acts* (`createGrant`, `applyRevocation`,
  * `honourErasure`); the shapes are the substrate's record (2026-10-22).
  */
-export { BEYOND_REACH, ERASURE_HOLDERS, ERASURE_OUTCOMES, erasureHeldPayloadSchema, erasureReceiptPayloadSchema, erasureRequestPayloadSchema, grantPayloadSchema, REVOCATION_MODES, revocationPayloadSchema, revocationScopeSchema, } from '@cosys/record/schema/sharing';
+export { BEYOND_REACH, ERASURE_HOLDERS, ERASURE_OUTCOMES, erasureHeldPayloadSchema, erasureReceiptPayloadSchema, MAX_DERIVED_ANSWERS, erasureRequestPayloadSchema, grantPayloadSchema, REVOCATION_MODES, revocationPayloadSchema, revocationScopeSchema, } from '@cosys/record/schema/sharing';

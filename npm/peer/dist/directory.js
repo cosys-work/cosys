@@ -156,10 +156,14 @@ export function createDirectoryClient(options) {
                 throw new DirectoryError('that record is not signed by the identity it describes');
             }
             // A stale record is how a withholding directory pins a peer to a rotated key.
+            // One dated ahead would outlive every newer record, so the clock is bounded both ways, as
+            // widely: a phone whose clock runs fast is met as one whose clock runs slow is.
             const age = now() - Date.parse(signed.record.updatedAt);
             if (!Number.isFinite(age) || age > maxAgeMs) {
                 throw new DirectoryError('that record is too old to act on');
             }
+            if (age < -maxAgeMs)
+                throw new DirectoryError('that record is dated too far ahead');
             const beside = payload.entries;
             return {
                 record: withoutLegacy(signed.record),

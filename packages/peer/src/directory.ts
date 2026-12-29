@@ -59,7 +59,7 @@ export interface DirectoryRecord {
   /**
    * A bridge's one-time intake (ADR-22 §4, decided 2026-10-22): the pairing codes it offered, as
    * their digests (`pairingCodeDigest`), and the group mailbox a code opens. Whoever presents one
-   * of these codes is given one deposit token into that group, once, without being in `deposits`:
+   * of these codes may leave one frame in that group, once, without being in `deposits`:
    * a bridge does not know a patient before the patient's first message. Absent on every record
    * but a bridge's, and then the record's bytes are what they were before it existed.
    */
@@ -344,10 +344,13 @@ export function createDirectoryClient(options: DirectoryClientOptions): Director
         throw new DirectoryError('that record is not signed by the identity it describes');
       }
       // A stale record is how a withholding directory pins a peer to a rotated key.
+      // One dated ahead would outlive every newer record, so the clock is bounded both ways, as
+      // widely: a phone whose clock runs fast is met as one whose clock runs slow is.
       const age = now() - Date.parse(signed.record.updatedAt);
       if (!Number.isFinite(age) || age > maxAgeMs) {
         throw new DirectoryError('that record is too old to act on');
       }
+      if (age < -maxAgeMs) throw new DirectoryError('that record is dated too far ahead');
       const beside = (payload as { entries?: unknown }).entries;
       return {
         record: withoutLegacy(signed.record),

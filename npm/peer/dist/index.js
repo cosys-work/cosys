@@ -40,6 +40,8 @@ export { BRIDGE_ENTRY_MAX_DAYS, BRIDGE_INVITE_PREFIX, decodeBridgeInvite, encode
 export { OPERATOR_ENTRY_MAX_DAYS, OPERATOR_KINDS, operatorEntryBytes, operatorEntryProblem, operatorRevokedBytes, operatorRelayUrls, siteRelayUrl, operatorRevokedProblem, siteEntriesOf, verifiedOperators, verifiedOperatorsAsOf, verifiedSignedOperators, } from './operator-directory.js';
 // The order of hosts, and ours per country (ADR-38 §5, call O2; PLAN M58-6).
 export { countryMode, dialRelays, listening, ownOperators, phoneCountry, siteRelays, } from './relay-order.js';
+// Which of our relays a device uses, when there are several (ADR-15 §9 as amended 2026-12-28).
+export { poolDial, poolHomes, relayPoolProblem } from './relay-pool.js';
 export { checkForwardedImport, labForwardRoute } from './lab-forward.js';
 export { MAX_BATCH_ENTRIES } from './messages.js';
 export { grantsRedistribution, licensedClinicAssertion, signAssertion, vettedAssertion, verifyAssertion, } from './assertions.js';
@@ -50,9 +52,9 @@ export { createIrohPairingCarrier, createIrohTransport, dialTarget, IROH_TRANSPO
 export { NEP_DESK_LABEL, NEP_PHONE_LABEL, nepDeskAuthor, nepDeskSeed, nepPhoneAuthor, nepPhoneSeed, nepShareTopic, } from './nep-keys.js';
 export { RELAY_DESK_VERSION, relayDeskBytes, relayDeskToken } from './relay-desk.js';
 export { parseRelayAccessKey, RELAY_ACCESS_VERSION, RELAY_TOKEN_PARAM, relayAccessToken, withRelayAccess, } from './relay-access.js';
-export { createRelayAccessClient, createRelayPassCache, createRelayTokenSource, DEFAULT_RELAY_ACCESS_MODE, parseRelayAccessMode, parseRelayPass, RELAY_ACCESS_MODES, RELAY_PASS_INTEGRITY_BACKOFF_MS, RELAY_PASS_REFUSED_BACKOFF_MS, RELAY_PASS_RENEW_MARGIN_MS, RELAY_PASS_STEP_TIMEOUT_MS, RelayPassTimeoutError, RelayPassUnavailableError, RELAY_PASS_VERSION, RelayAccessError, } from './relay-pass.js';
+export { createRelayAccessClient, createRelayPassCache, createRelayTokenSource, DEFAULT_RELAY_ACCESS_MODE, parseRelayAccessMode, parseRelayPass, RELAY_ACCESS_MODES, RELAY_PASS_INTEGRITY_BACKOFF_MS, RELAY_PASS_REFUSED_BACKOFF_MS, RELAY_PASS_RELAY_BACKOFF_MS, RELAY_PASS_RENEW_MARGIN_MS, RELAY_PASS_STEP_TIMEOUT_MS, RelayPassTimeoutError, RelayPassUnavailableError, RELAY_PASS_VERSION, RelayAccessError, } from './relay-pass.js';
 export { createLoopbackNetwork } from './loopback.js';
-export { encodeHandshake, MAX_BATCH_BYTES, openMessages, readHandshake, sealMessages, SESSION_MAGIC, wireRowBytes, } from './wire.js';
+export { encodeHandshake, MAX_BATCH_BYTES, openMessages, packBatch, readHandshake, sealMessages, SESSION_MAGIC, wireRowBytes, } from './wire.js';
 export { capabilityCommitment, erasureCapability, requestDigest, signedHolderReceiptSchema, verifyHolderReceipt, } from './holder.js';
 // QR triggers (ADR-21 §7; PLAN M22-5): a signed request to open a form, a plugin or a record.
 export { decodeTrigger, encodeTrigger, signTrigger, triggerProblem, TRIGGER_MAX_DAYS, TRIGGER_OPENS, TRIGGER_PREFIX, } from './trigger.js';
@@ -86,3 +88,4 @@ export { downgradeView } from './versions.js';
 // A derived artifact's inputs, and the erasure lookup (ADR-27 §3, rule 2; PLAN M28-2).
 export { inclusionProof, manifestRoot, verifyInclusion, wasInput } from './manifest.js';
 export { openCohortKey, sealCohortKey } from './cohort-key.js';
+export { MAX_RELAY_OFFERS, offeredRelays, offeredRelayUrl, RELAY_OFFER_MAX_MS, relayOfferBytes, relayOfferProblem, signRelayOffer, } from './relay-offer.js';

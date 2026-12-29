@@ -19,13 +19,16 @@ import {
   attachmentBodySchema,
   batchBodySchema,
   cursorsBodySchema,
+  MAX_BATCH_ENTRIES,
   MESSAGE_TYPE,
   moduleBodySchema,
   ProtocolError,
   renditionBodySchema,
   statementsBodySchema,
   toWireRow,
+  type BatchBody,
   type Message,
+  type SyncEntry,
 } from './messages';
 
 /**
@@ -66,7 +69,7 @@ const MAX_HELLO_BYTES = 4 * 1024;
  * `STREAM_CHUNK_BYTES` is 64 KiB and `openStream` refuses a frame larger than that plus a
  * tag, which is the container's defence against a file that claims a 4 GB chunk. Sync inherits
  * the bound rather than arguing with it: `session.ts` fills batches up to `MAX_BATCH_BYTES`
- * and reads attachments in pieces that fit, so nothing ever reaches this ceiling in practice.
+ * and reads attachments in pieces that fit, and `packBatch` splits what still comes out larger.
  */
 export const MAX_MESSAGE_BYTES = STREAM_CHUNK_BYTES - 5;
 /** Leaves room for a row that turns out larger than the estimate that admitted it. */
@@ -189,21 +192,71 @@ export async function readHandshake(reader: ByteReader): Promise<Handshake> {
   };
 }
 
+/** A message's body as it is sealed. */
+function messageBody(message: Message): Uint8Array {
+  return message.type === MESSAGE_TYPE.chunk
+    ? message.bytes
+    : message.type === MESSAGE_TYPE.done
+      ? new Uint8Array(0)
+      : utf8(
+          JSON.stringify(
+            // A batch's rows lose their local-only fields here and nowhere else (`toWireRow`).
+            message.type === MESSAGE_TYPE.batch
+              ? { ...message.body, rows: message.body.rows.map(toWireRow) }
+              : message.body,
+          ),
+        );
+}
+
+/** Whether a message is small enough to send: one that is not would end the session it is in. */
+export function fitsMessage(message: Message): boolean {
+  return messageBody(message).length <= MAX_MESSAGE_BYTES;
+}
+
+/**
+ * A batch as the messages that carry it, each small enough to send. What the rows need beside them
+ * (`needs`, asked of the rows each message ends up with) always goes; what merely travels along
+ * (`beside`) goes as room allows. A batch still too large is halved, and a row that does not fit a
+ * message by itself can never be sent: it is named in `tooLarge` and the others go without it.
+ */
+export function packBatch(
+  body: Omit<BatchBody, 'rows' | 'entries'> & { readonly rows: readonly SyncEntry[] },
+  needs: (rows: readonly SyncEntry[]) => readonly unknown[] = () => [],
+  beside: readonly unknown[] = [],
+): { readonly messages: readonly BatchMessage[]; readonly tooLarge: readonly string[] } {
+  const { rows } = body;
+  if (rows.length === 0) return { messages: [], tooLarge: [] };
+  const needed = needs(rows).slice(0, MAX_BATCH_ENTRIES);
+  const entries = [...needed, ...beside].slice(0, MAX_BATCH_ENTRIES);
+  for (;;) {
+    const message: BatchMessage = {
+      type: MESSAGE_TYPE.batch,
+      body: {
+        ...body,
+        rows: [...rows],
+        ...(entries.length === 0 ? {} : { entries: [...entries] }),
+      },
+    };
+    if (fitsMessage(message)) return { messages: [message], tooLarge: [] };
+    if (entries.length <= needed.length) break;
+    entries.pop();
+  }
+  if (rows.length === 1) return { messages: [], tooLarge: [rows[0]!.id] };
+  const half = rows.length >> 1;
+  const first = packBatch({ ...body, rows: rows.slice(0, half) }, needs, beside);
+  const rest = { ...body, after: rows[half - 1]!.id, rows: rows.slice(half) };
+  const second = packBatch(rest, needs, beside);
+  return {
+    messages: [...first.messages, ...second.messages],
+    tooLarge: [...first.tooLarge, ...second.tooLarge],
+  };
+}
+
+type BatchMessage = Extract<Message, { readonly type: typeof MESSAGE_TYPE.batch }>;
+
 /** `uint8 type | uint32be length | body`, inside the sealed stream. */
 export function encodeMessage(message: Message): Uint8Array {
-  const body =
-    message.type === MESSAGE_TYPE.chunk
-      ? message.bytes
-      : message.type === MESSAGE_TYPE.done
-        ? new Uint8Array(0)
-        : utf8(
-            JSON.stringify(
-              // A batch's rows lose their local-only fields here and nowhere else (`toWireRow`).
-              message.type === MESSAGE_TYPE.batch
-                ? { ...message.body, rows: message.body.rows.map(toWireRow) }
-                : message.body,
-            ),
-          );
+  const body = messageBody(message);
   if (body.length > MAX_MESSAGE_BYTES) throw new ProtocolError('a message is too large to send');
   return concatBytes([Uint8Array.of(message.type), writeUint32(body.length), body]);
 }

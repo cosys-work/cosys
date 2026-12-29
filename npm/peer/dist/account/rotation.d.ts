@@ -22,6 +22,8 @@ export interface RotationChain {
     readonly current: string;
     /** Whether the chain stopped at a key that named two successors. */
     readonly forked: boolean;
+    /** When it did: the earlier date of the records that disagree. Null when it did not. */
+    readonly forkedAt: string | null;
 }
 /** A rotation record, signed by the old key's seed and the new key's. */
 export declare function signRotation(fromSeed: Uint8Array, toSeed: Uint8Array, fields: {
@@ -38,7 +40,8 @@ export declare function verifyRotation(row: RotationRow): boolean;
 export declare function foldRotations(rows: readonly RotationRow[], paired: string): RotationChain;
 /**
  * Whether a row signed by `signer` and stamped `at` is hers under the chain: signed by the key in
- * force, or by an earlier key no later than the rotation that retired it. A row an old key signed
+ * force, or by an earlier key no later than the rotation that retired it, or by the key a fork
+ * stopped at no later than the fork. A row an old key signed
  * after it was retired is not, since anyone holding the old key could still sign.
  */
 export declare function signedInChain(chain: RotationChain, signer: string, at: string): boolean;

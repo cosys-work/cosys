@@ -3,7 +3,7 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
-## Unreleased: the next minor release (breaking, while 0.x)
+## 0.3.0 (2026-12-26): breaking, while 0.x
 
 - **The condenser** (`cond`), MA's first operator: a view as a fold whose values combine by a
   `Merge`. `coordination` reads `free` (a join), `once` (a sum: each record counted once) or
