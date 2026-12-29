@@ -28,52 +28,49 @@ permissions:
   contents: read
 
 jobs:
+  # Without the token (not set yet, or a pull request from a fork or from Dependabot, which cannot
+  # read it) the scan is skipped and a notice says so.
+  token:
+    name: Is the Snyk token set
+    runs-on: ubuntu-latest
+    outputs:
+      set: ${{ steps.token.outputs.set }}
+    steps:
+      - id: token
+        env:
+          SET: ${{ secrets.SNYK_TOKEN != '' }}
+        run: |
+          echo "set=$SET" >> "$GITHUB_OUTPUT"
+          [ "$SET" = true ] || echo "::notice title=Snyk did not run::This run has no SNYK_TOKEN secret, so nothing was scanned."
+
   snyk:
+    needs: token
+    if: needs.token.outputs.set == 'true'
     permissions:
       contents: read # for actions/checkout to fetch code
       security-events: write # for github/codeql-action/upload-sarif to upload SARIF results
       actions: read # only required for a private repository by github/codeql-action/upload-sarif to get the Action run status
     runs-on: ubuntu-latest
+    env:
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Snyk CLI to check for security issues
-        # Snyk can be used to break the build when it detects security issues.
-        # In this case we want to upload the SAST issues to GitHub Code Scanning
+
+      - name: Set up the Snyk CLI
         uses: snyk/actions/setup@806182742461562b67788a64410098c9d9b96adb
 
-        # For Snyk Open Source you must first set up the development environment for your application's dependencies
-        # For example for Node
-        #- uses: actions/setup-node@v4
-        #  with:
-        #    node-version: 20
-
-        env:
-          # This is where you will need to introduce the Snyk API token created with your Snyk account
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-
-        # Runs Snyk Code (SAST) analysis and uploads result into GitHub.
-        # Use || true to not fail the pipeline
+      # Snyk exits with 1 when it finds something, 2 when it fails and 3 when there is nothing it can
+      # scan. Findings go to code scanning and to Snyk; only a failure fails the run.
       - name: Snyk Code test
-        run: snyk code test --sarif > snyk-code.sarif # || true
+        run: snyk code test --sarif > snyk-code.sarif || [ $? -eq 1 ]
 
-        # Runs Snyk Open Source (SCA) analysis and uploads result to Snyk.
-      - name: Snyk Open Source monitor
-        run: snyk monitor --all-projects
-
-        # Runs Snyk Infrastructure as Code (IaC) analysis and uploads result to Snyk.
-        # Use || true to not fail the pipeline.
-      - name: Snyk IaC test and report
-        run: snyk iac test --report # || true
-
-        # Build the docker image for testing
-      - name: Build a Docker image
-        run: docker build -t your/image-to-test .
-        # Runs Snyk Container (Container and SCA) analysis and uploads result to Snyk.
-      - name: Snyk Container monitor
-        run: snyk container monitor your/image-to-test --file=Dockerfile
-
-        # Push the Snyk Code results into GitHub Code Scanning tab
       - name: Upload result to GitHub Code Scanning
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: snyk-code.sarif
+
+      - name: Snyk Open Source monitor
+        run: snyk monitor --all-projects || [ $? -eq 3 ]
+
+      - name: Snyk IaC test and report
+        run: snyk iac test --report || case $? in 1 | 3) ;; *) exit 2 ;; esac
