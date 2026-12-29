@@ -5,6 +5,8 @@
   --chosen: light-dark(#1d4ed8, #93b4ff);
 }
 main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem; }
+section { margin-top: 2rem; border-top: 1px solid var(--line); }
+h2 { font-size: 1.125rem; margin: 1rem 0 0.5rem; }
 h1 { font-size: 1.5rem; margin: 0 0 1rem; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block: 0.5rem; }
 input[type='text'], .check { flex: 1 1 12rem; min-width: 0; }
@@ -13,6 +15,7 @@ input[type='text'], button {
   border: 1px solid var(--line); border-radius: 0.5rem; background: Canvas; color: CanvasText;
 }
 button[aria-pressed='true'] { border-color: var(--chosen); color: var(--chosen); font-weight: 600; }
+textarea { width: 100%; box-sizing: border-box; font: 0.875rem/1.4 ui-monospace, monospace; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.5rem; }
 .check { display: flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; overflow-wrap: anywhere; }
 .check input { width: 1.25rem; height: 1.25rem; flex: none; }
 .quiet { color: light-dark(#595959, #b0b0b0); }

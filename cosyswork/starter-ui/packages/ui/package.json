@@ -6,6 +6,7 @@
   "exports": {
     "./kit": "./src/kit.ts",
     "./screens": "./src/screens/app.tsx",
+    "./screens-rx": "./src/screens-rx/app.ts",
     "./dom": "./src/dom/kit.tsx",
     "./dom.css": "./src/dom/kit.css",
     "./phone": "./src/phone/kit.tsx",

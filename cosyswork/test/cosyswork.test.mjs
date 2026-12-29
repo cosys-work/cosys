@@ -166,6 +166,19 @@ test('the starter with screens is copied without build leftovers, and takes a na
     assert(!existsSync(join(folder, left)), left);
 });
 
+test('only --rx brings ReactiveScript, and then both apps show those screens', () => {
+  for (const rx of [false, true]) {
+    const folder = join(root, `rx-${rx}`);
+    copyStarter(folder, { ui: true, rx });
+    const read = (path) => readFileSync(join(folder, path), 'utf8');
+    assert.equal(existsSync(join(folder, 'packages/ui/src/screens-rx/app.rx')), rx);
+    assert(existsSync(join(folder, 'packages/ui/src/screens/app.tsx')));
+    for (const app of ['desktop', 'phone']) assert.equal(read(`apps/${app}/src/main.tsx`).includes('@app/ui/screens-rx'), rx);
+    for (const file of ['package.json', 'packages/ui/package.json', 'test/candidates.ts', 'test/boundaries.test.ts', 'vitest.config.mts'])
+      assert.equal(/reactivescript|screens-rx/i.test(read(file)), rx, file);
+  }
+});
+
 test('the command line lists, plans, copies and checks', () => {
   assert.match(cli(['list']).stdout, /@cosys\/peer/);
   assert.match(cli(['add', 'peer']).stderr, /no package.json/);
@@ -175,6 +188,8 @@ test('the command line lists, plans, copies and checks', () => {
   assert.match(cli(['new', 'x', '--with', 'deno']).stderr, /runs on Node/);
   cli(['new', 'x', '--dry-run']);
   assert.match(cli(['new', 'x', '--ui', '--dry-run']).stdout, /starter with screens/);
+  assert.match(cli(['new', 'x', '--ui', '--rx', '--dry-run']).stdout, /in ReactiveScript/);
+  assert.match(cli(['new', 'x', '--rx']).stderr, /needs --ui/);
   assert(!existsSync(join(root, 'x')));
   put('package.json', '{}');
   const plan = cli(['add', 'peer', 'qr', 'prelay', '--dry-run']);

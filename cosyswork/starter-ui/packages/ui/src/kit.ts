@@ -9,6 +9,8 @@ export interface Kit {
   readonly Screen: Component<{ readonly title: string; readonly children: unknown }>;
   /** Things side by side, going onto a new line when there is no room. */
   readonly Row: Component<{ readonly children: unknown }>;
+  /** A part of the screen with a title of its own. */
+  readonly Section: Component<{ readonly title: string; readonly children: unknown }>;
   readonly Words: Component<{ readonly text: string; readonly tone?: 'quiet' | 'problem' }>;
   readonly Field: Component<{
     readonly label: string;
@@ -25,5 +27,7 @@ export interface Kit {
     readonly chosen?: boolean;
     readonly onPress: () => void;
   }>;
+  /** Text to copy and give to someone. */
+  readonly Code: Component<{ readonly label: string; readonly text: string }>;
   readonly Check: Component<{ readonly label: string; readonly on: boolean; readonly onChange: () => void }>;
 }

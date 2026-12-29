@@ -6,3 +6,6 @@
 .chosen { font-weight: bold; }
 .done { text-decoration: line-through; }
 .problem { color: #b00020; }
+.section { margin-top: 24; }
+.heading { font-size: 18; font-weight: bold; margin-bottom: 8; }
+.code { font-family: monospace; font-size: 13; }

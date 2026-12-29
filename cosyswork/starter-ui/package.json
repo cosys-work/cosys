@@ -12,17 +12,24 @@
     "build:web": "cd apps/desktop && vite build",
     "desktop": "cd apps/desktop && tauri dev",
     "build:desktop": "cd apps/desktop && tauri build",
+    "relay": "tsx apps/relay/src/main.ts",
     "android": "cd apps/phone && ns run android",
     "ios": "cd apps/phone && ns run ios",
     "bundle:android": "cd apps/phone && vite build --mode production -- --env.android",
     "bundle:ios": "cd apps/phone && vite build --mode production -- --env.ios"
   },
   "devDependencies": {
+    "@app/bisim": "0.0.0",
+    "@app/contract": "0.0.0",
     "@app/host-memory": "0.0.0",
     "@app/model": "0.0.0",
+    "@app/relay": "0.0.0",
+    "@app/sync": "0.0.0",
     "@app/ui": "0.0.0",
     "@cosys/crypto": "^0.6.0",
     "@nativescript-community/solid-js": "2.0.1",
+    "@reactivescript/compiler": "0.4.0",
+    "@reactivescript/runtime": "0.4.0",
     "@solidjs/vite-plugin": "3.0.1",
     "@solidjs/web": "2.0.6",
     "@tauri-apps/cli": "^2.13.1",
@@ -33,6 +40,7 @@
     "typescript": "^5.9.0",
     "undom-ng": "^1.1.2",
     "vite": "^8.4.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.18.0"
   }
 }

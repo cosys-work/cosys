@@ -12,12 +12,13 @@ import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.
 const HELP = `cosyswork: build peer-to-peer, local-first apps with the @cosys libraries and your agent
 
   cosyswork new <folder>          start an app: two devices that pair, sync and leave each other mail
-  cosyswork new <folder> --ui     the same rows with screens: a Tauri and a NativeScript app over one core
+  cosyswork new <folder> --ui     the same with screens: a Tauri and a NativeScript app over one core
   cosyswork list [--json]         the libraries, and what each helps with
   cosyswork add <library...>      install libraries and give your agent their skills
   cosyswork skills [--force]      copy the skills of every installed library again
   cosyswork check                 fail if a skill is missing, out of date or edited
 
+  --rx                             with --ui: the screens in ReactiveScript, which is experimental
   --with <npm|pnpm|yarn|bun|deno>  the package manager, when the lockfile, or how you ran this, does not say
   --dir <folder>                   where skills go, when it is not .claude/skills or .agents/skills
   --dry-run                        with new and add: print the commands and run nothing
@@ -31,6 +32,7 @@ const fail = (message) => {
 const options = {
   json: { type: 'boolean' },
   ui: { type: 'boolean' },
+  rx: { type: 'boolean' },
   force: { type: 'boolean' },
   'dry-run': { type: 'boolean' },
   with: { type: 'string' },
@@ -84,10 +86,11 @@ async function check() {
 
 async function create() {
   if (names.length !== 1) fail('name one folder, for example: cosyswork new my-app');
+  if (values.rx && !values.ui) fail('--rx chooses the language of the screens, so it needs --ui');
   const manager = values.with ?? runnerOf() ?? 'npm';
   if (!['npm', 'pnpm', 'yarn', 'bun'].includes(manager)) fail('the starter runs on Node: use --with npm, pnpm, yarn or bun');
   const folder = resolve(root, names[0]);
-  if (values['dry-run']) return console.log(`copy the ${values.ui ? 'starter with screens' : 'starter'} to ${folder}\n$ ${manager} install`);
+  if (values['dry-run']) return console.log(`copy the ${values.ui ? `starter with screens${values.rx ? ' in ReactiveScript' : ''}` : 'starter'} to ${folder}\n$ ${manager} install`);
   copyStarter(folder, values);
   // Without a node_modules folder the libraries' skills could not be found. Yarn 1 ignores this file.
   if (manager === 'yarn') writeFileSync(join(folder, '.yarnrc.yml'), 'nodeLinker: node-modules\n');
