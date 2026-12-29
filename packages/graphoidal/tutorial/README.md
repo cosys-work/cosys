@@ -8,4 +8,4 @@ Five chapters that follow on from the [`@cosys/func` tutorial](../../func/tutori
 4. [Going back](04-going-back.md)
 5. [Edges with many ends](05-hypergraphs.md)
 
-A comment that starts with `// =>` shows what the line above it gives. In the CoSys repository, `npm run skills:check` compiles and runs every example here and compares the answers.
+A comment that starts with `// =>` shows what the line above it gives. In the CoSys repository, `npx vitest run --project skills` compiles and runs every example here and compares the answers.

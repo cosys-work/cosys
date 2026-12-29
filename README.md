@@ -2,7 +2,7 @@
 
 The source of the `@cosys` TypeScript packages, exactly as they are published to JSR and npm. Most are the shared layer under the apps we build at [cosys.work](https://cosys.work): cryptography, an append-only record, logging, QR codes, peer-to-peer sync, posts, and bridges to other systems. `@cosys/func` and `@cosys/graphoidal` stand on their own, as a small standard library and a course. `@cosys/parquet`, `@cosys/arrow-flight` and `@cosys/datafusion` open Apache Arrow's tools to TypeScript, through Rust addons in `crates/`. None of them is tied to one domain.
 
-<!-- cosys-packages:start (written by scripts/check-package-list.mjs in cosys-work/tda) -->
+<!-- cosys-packages:start (edit the root README, then node scripts/check-readmes.mjs --write) -->
 
 | Package               | What it is                                                                                                                                                                                                                                     | JSR                                       | npm                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
@@ -64,7 +64,7 @@ the results for parties on different versions and for bounded storage, under the
 
 The packages are developed here, in the open. Issues and pull requests are welcome for the packages, the crates, `cosyswork` and the proofs.
 
-Make changes to a package in `packages/`. The copies in `npm/` are written from it by `node scripts/build-npm.mjs`, so run that after a change and commit both; never edit `npm/` by hand. Each package's tests are in `packages/<name>/tests/`, and `npx vitest run` runs them all; `.github/workflows/checks.yml` has the install line they need. The workflow in `.github/workflows/publish.yml` publishes each release to JSR and npm with provenance, so every version links back to the commit that built it.
+Make changes to a package in `packages/`. The copies in `npm/` are written from it by `node scripts/build-npm.mjs`, so run that after a change and commit both; never edit `npm/` by hand. Each package's tests are in `packages/<name>/tests/`, and `npx vitest run` runs them all, with the examples in the skills and tutorials; `.github/workflows/checks.yml` has the install line they need. The workflow in `.github/workflows/publish.yml` publishes each release to JSR and npm with provenance, so every version links back to the commit that built it.
 
 ## Licence
 

@@ -312,7 +312,7 @@ await provisioning.poke(me, peerKey); // optional wake-up; carries no content
 
 ## The cosys packages
 
-<!-- cosys-packages:start (written by scripts/check-package-list.mjs in cosys-work/tda) -->
+<!-- cosys-packages:start (edit the root README, then node scripts/check-readmes.mjs --write) -->
 
 | Package               | What it is                                                                                                                                                                                                                                     | JSR                                       | npm                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
