@@ -237,6 +237,8 @@ export const derivedAnswerSchema = z
     .refine((answer) => (answer.action === 'retired') === (answer.retrainBy !== undefined), {
     message: 'a retired model names the day it is retrained by, and a rebuilt artifact names none',
 });
+/** The most derived artifacts one receipt names; it counts the rest (`derivedMore`). */
+export const MAX_DERIVED_ANSWERS = 64;
 /**
  * A holder's signed answer to an erasure request. An archive states its backup window and an
  * install has none to state; only an archive may carry `blind` or `kept`; and the outcome is
@@ -300,11 +302,16 @@ export const erasureReceiptPayloadSchema = z
      * derived artifact a removed row was an input to, as the holder found from the artifact's
      * input manifest. Absent, a receipt's bytes are what they were before the field existed.
      */
-    derived: z.array(derivedAnswerSchema).min(1).max(64).optional(),
+    derived: z.array(derivedAnswerSchema).min(1).max(MAX_DERIVED_ANSWERS).optional(),
+    /** How many more there were than `derived` has room to name. Absent when it names them all. */
+    derivedMore: z.int().min(1).optional(),
     signature: signatureHex,
 })
     .refine((receipt) => (receipt.holder === 'archive') === (receipt.backups !== undefined), {
     message: 'an archive states its backup window, and an install has none to state',
+})
+    .refine((receipt) => receipt.derivedMore === undefined || receipt.derived !== undefined, {
+    message: 'a receipt that counts more derived artifacts names the first of them',
 })
     .refine((receipt) => receipt.blind === undefined || receipt.holder === 'archive', {
     message: 'only an archive logs a receipt, so only an archive blinds one',

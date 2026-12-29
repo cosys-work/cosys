@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.4
+
+- **Breaking: `POST /deposit` takes a pairing code, and `POST /token` no longer does.** The service writes
+  the code's one frame itself. A token made its holder a member of the intake, who could read what others
+  left there and write without end. The code is spent only when the frame is stored.
+- **A frame carries only its sender, its bytes and its date.** Another field, an attached file or a name over
+  128 characters is refused, since nothing bounded their size. Set `max_document_size` in CouchDB too: the
+  README says why.
+- A directory record dated over a week ahead is refused. One already held gives way to the next right one,
+  so a device whose clock was fast can publish again.
+
 ## 0.6.2
 
 - The first release npm accepts from the public repository's workflow itself, with no stored token. No

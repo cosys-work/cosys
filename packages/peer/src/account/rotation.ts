@@ -16,7 +16,7 @@ import { bytesToHex, ed25519, hexToBytes } from '../deps.ts';
  *
  * **A fork stops the chain.** Two records from one key naming two different keys mean the key was
  * used by two people. The chain then ends at that key and is marked `forked`: the receiver takes
- * neither, and the old key's rows before the fork still verify.
+ * neither, and only the old key's rows from before the fork still verify: someone else holds it too.
  *
  * The case where the old key is gone and no backup brings it back, her guardians co-signing a new
  * key she makes in their presence after a waiting window, is S11b's second part.
@@ -53,6 +53,8 @@ export interface RotationChain {
   readonly current: string;
   /** Whether the chain stopped at a key that named two successors. */
   readonly forked: boolean;
+  /** When it did: the earlier date of the records that disagree. Null when it did not. */
+  readonly forkedAt: string | null;
 }
 
 function message(fields: RotationFields): Uint8Array {
@@ -82,7 +84,8 @@ export function verifyRotation(row: RotationRow): boolean {
   if (typeof row !== 'object' || row === null) return false;
   if (!HEX_64.test(row.from) || !HEX_64.test(row.to) || row.from === row.to) return false;
   if (!HEX_128.test(row.fromSignature) || !HEX_128.test(row.toSignature)) return false;
-  if (typeof row.id !== 'string' || row.id === '' || typeof row.at !== 'string' || row.at === '') return false;
+  if (typeof row.id !== 'string' || row.id === '' || typeof row.at !== 'string') return false;
+  if (!Number.isFinite(Date.parse(row.at))) return false;
   try {
     const bytes = message(row);
     return (
@@ -103,34 +106,40 @@ export function foldRotations(rows: readonly RotationRow[], paired: string): Rot
   const valid = rows.filter(verifyRotation);
   const keys = [paired];
   const since = new Map<string, string>();
-  let forked = false;
+  let forkedAt: string | null = null;
   for (;;) {
     const at = keys[keys.length - 1]!;
+    // Of two records to one key the earlier counts, whichever arrived first.
     const next = new Map<string, RotationRow>();
-    for (const row of valid) if (row.from === at && !keys.includes(row.to)) next.set(row.to, row);
+    for (const row of valid) {
+      if (row.from !== at || keys.includes(row.to)) continue;
+      const held = next.get(row.to);
+      if (held === undefined || Date.parse(row.at) < Date.parse(held.at)) next.set(row.to, row);
+    }
     if (next.size === 0) break;
     if (next.size > 1) {
-      forked = true;
+      forkedAt = [...next.values()].reduce((a, b) => (Date.parse(b.at) < Date.parse(a.at) ? b : a)).at;
       break;
     }
     const [row] = [...next.values()];
     keys.push(row!.to);
     since.set(row!.to, row!.at);
   }
-  return { keys, since, current: keys[keys.length - 1]!, forked };
+  return { keys, since, current: keys[keys.length - 1]!, forked: forkedAt !== null, forkedAt };
 }
 
 /**
  * Whether a row signed by `signer` and stamped `at` is hers under the chain: signed by the key in
- * force, or by an earlier key no later than the rotation that retired it. A row an old key signed
+ * force, or by an earlier key no later than the rotation that retired it, or by the key a fork
+ * stopped at no later than the fork. A row an old key signed
  * after it was retired is not, since anyone holding the old key could still sign.
  */
 export function signedInChain(chain: RotationChain, signer: string, at: string): boolean {
   const index = chain.keys.indexOf(signer);
   if (index === -1) return false;
-  // The key in force, or the key a fork stopped at, which signed its rows before the fork.
-  if (index === chain.keys.length - 1) return true;
-  const retiredAt = Date.parse(chain.since.get(chain.keys[index + 1]!)!);
+  const last = index === chain.keys.length - 1;
+  if (last && chain.forkedAt === null) return true;
+  const retiredAt = Date.parse(last ? chain.forkedAt! : chain.since.get(chain.keys[index + 1]!)!);
   const stamped = Date.parse(at);
   return Number.isFinite(stamped) && Number.isFinite(retiredAt) && stamped <= retiredAt;
 }

@@ -134,6 +134,7 @@ export { createCouchMailbox, mailboxDatabaseName, MAX_DEPOSIT_BYTES } from './co
 export type {
   ErasureAnswer,
   MailboxRole,
+  IntakeTarget,
   MailboxTarget,
   ProvisioningClient,
   ProvisioningOptions,
@@ -335,6 +336,9 @@ export {
   siteRelays,
 } from './relay-order.ts';
 export type { CountryMode, CountryModes, Listening } from './relay-order.ts';
+// Which of our relays a device uses, when there are several (ADR-15 §9 as amended 2026-12-28).
+export { poolDial, poolHomes, relayPoolProblem } from './relay-pool.ts';
+export type { PoolRelay } from './relay-pool.ts';
 // Lab results through the patient (ADR-15 §4, ADR-22 §3 as amended 2026-11-02; PLAN M27-2): the
 // phone forwards a lab's import whole to a clinic, and the clinic checks it against the entry beside it.
 export type { ForwardCheck, ForwardRefusal, LabForwardOptions } from './lab-forward.ts';
@@ -432,6 +436,7 @@ export {
   RELAY_ACCESS_MODES,
   RELAY_PASS_INTEGRITY_BACKOFF_MS,
   RELAY_PASS_REFUSED_BACKOFF_MS,
+  RELAY_PASS_RELAY_BACKOFF_MS,
   RELAY_PASS_RENEW_MARGIN_MS,
   RELAY_PASS_STEP_TIMEOUT_MS,
   RelayPassTimeoutError,
@@ -447,6 +452,7 @@ export {
   encodeHandshake,
   MAX_BATCH_BYTES,
   openMessages,
+  packBatch,
   readHandshake,
   sealMessages,
   SESSION_MAGIC,
@@ -611,3 +617,13 @@ export { downgradeView } from './versions.ts';
 export { inclusionProof, manifestRoot, verifyInclusion, wasInput } from './manifest.ts';
 export type { ProofStep } from './manifest.ts';
 export { openCohortKey, sealCohortKey, type SealedCohortKey } from './cohort-key.ts';
+export {
+  MAX_RELAY_OFFERS,
+  offeredRelays,
+  offeredRelayUrl,
+  RELAY_OFFER_MAX_MS,
+  relayOfferBytes,
+  relayOfferProblem,
+  signRelayOffer,
+} from './relay-offer.ts';
+export type { RelayOffer, RelayOfferProblem, SignedRelayOffer } from './relay-offer.ts';

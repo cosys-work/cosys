@@ -1,6 +1,6 @@
 import { type ByteReader } from './deps.js';
 import type { HandshakeHalf } from './identity.js';
-import { type Message } from './messages.js';
+import { MESSAGE_TYPE, type BatchBody, type Message, type SyncEntry } from './messages.js';
 /**
  * The session on the wire: `.tappbak`, made appendable.
  *
@@ -35,7 +35,7 @@ export declare const SESSION_FORMAT = 1;
  * `STREAM_CHUNK_BYTES` is 64 KiB and `openStream` refuses a frame larger than that plus a
  * tag, which is the container's defence against a file that claims a 4 GB chunk. Sync inherits
  * the bound rather than arguing with it: `session.ts` fills batches up to `MAX_BATCH_BYTES`
- * and reads attachments in pieces that fit, so nothing ever reaches this ceiling in practice.
+ * and reads attachments in pieces that fit, and `packBatch` splits what still comes out larger.
  */
 export declare const MAX_MESSAGE_BYTES: number;
 /** Leaves room for a row that turns out larger than the estimate that admitted it. */
@@ -69,6 +69,23 @@ export declare function encodeHandshake(options: {
 export declare function frameHandshake(helloBytes: Uint8Array): Uint8Array;
 /** Reads one side's header off a stream and leaves the sealed frames unread. */
 export declare function readHandshake(reader: ByteReader): Promise<Handshake>;
+/** Whether a message is small enough to send: one that is not would end the session it is in. */
+export declare function fitsMessage(message: Message): boolean;
+/**
+ * A batch as the messages that carry it, each small enough to send. What the rows need beside them
+ * (`needs`, asked of the rows each message ends up with) always goes; what merely travels along
+ * (`beside`) goes as room allows. A batch still too large is halved, and a row that does not fit a
+ * message by itself can never be sent: it is named in `tooLarge` and the others go without it.
+ */
+export declare function packBatch(body: Omit<BatchBody, 'rows' | 'entries'> & {
+    readonly rows: readonly SyncEntry[];
+}, needs?: (rows: readonly SyncEntry[]) => readonly unknown[], beside?: readonly unknown[]): {
+    readonly messages: readonly BatchMessage[];
+    readonly tooLarge: readonly string[];
+};
+type BatchMessage = Extract<Message, {
+    readonly type: typeof MESSAGE_TYPE.batch;
+}>;
 /** `uint8 type | uint32be length | body`, inside the sealed stream. */
 export declare function encodeMessage(message: Message): Uint8Array;
 /**
@@ -97,3 +114,4 @@ export declare function sealMessages(key: Uint8Array, nonceBase: Uint8Array, ass
  * note at the top of this file: the caller keeps what it has applied.
  */
 export declare function openMessages(key: Uint8Array, nonceBase: Uint8Array, associatedData: Uint8Array, frames: AsyncIterable<Uint8Array>): AsyncIterable<Message>;
+export {};

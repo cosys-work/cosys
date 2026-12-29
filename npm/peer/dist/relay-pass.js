@@ -48,6 +48,11 @@ export const RELAY_PASS_REFUSED_BACKOFF_MS = 24 * 60 * 60 * 1000;
 /** How long not to ask Google again after Google Play itself failed or stalled. */
 export const RELAY_PASS_INTEGRITY_BACKOFF_MS = 6 * 60 * 60 * 1000;
 /**
+ * How long not to try again after the relay failed with anything but a refusal (busy, down, slow)
+ * once Google Play had answered, or while a held pass still works: the request it spent is gone.
+ */
+export const RELAY_PASS_RELAY_BACKOFF_MS = 15 * 60 * 1000;
+/**
  * How long each step of buying a pass may take: the relay's nonce, Google Play's token, the
  * relay's pass. A Tasks callback that never fires would otherwise hold the bind, and with it the
  * sync run and its mailbox deposit, until the app restarts. Ten seconds covers a Classic request
@@ -111,8 +116,9 @@ async function withTimeout(work, ms, what) {
  *   half-configured build is never worse off than the current path.
  *
  * Google is asked at most once per endpoint at a time (concurrent binds share one request), not
- * again while a held pass is good, and not for 24 hours after the relay refused a verdict or 6
- * after Google Play failed: every request spends the project's daily quota.
+ * again while a held pass is good, and not for 24 hours after the relay refused a verdict, 6 after
+ * Google Play failed or a quarter of one after the relay did: every request spends the project's
+ * daily quota. **A renewal that fails costs nothing until the pass ends**: the held one is presented.
  */
 export function createRelayTokenSource(options) {
     const cache = options.cache ?? createRelayPassCache();
@@ -121,6 +127,8 @@ export function createRelayTokenSource(options) {
     const margin = options.renewMarginMs ?? RELAY_PASS_RENEW_MARGIN_MS;
     const stepMs = options.stepTimeoutMs ?? RELAY_PASS_STEP_TIMEOUT_MS;
     const refusedBackoff = options.refusedBackoffMs ?? RELAY_PASS_REFUSED_BACKOFF_MS;
+    const relayBackoff = options.relayBackoffMs ?? RELAY_PASS_RELAY_BACKOFF_MS;
+    const relayName = options.relayName ?? '';
     const integrityBackoff = options.integrityBackoffMs ?? RELAY_PASS_INTEGRITY_BACKOFF_MS;
     const emit = options.onEvent ?? (() => { });
     const { integrity, relay, releaseKey } = options;
@@ -141,7 +149,12 @@ export function createRelayTokenSource(options) {
             // Best effort: the next launch asks again, which is what happened before there was a store.
         }
     };
+    /** What is kept for this endpoint at this relay. */
     const recall = async (endpointId) => {
+        const held = await kept(endpointId);
+        return held?.relay === relayName ? held : undefined;
+    };
+    const kept = async (endpointId) => {
         const inMemory = cache.get(endpointId);
         if (inMemory !== undefined || store === null)
             return inMemory;
@@ -161,17 +174,33 @@ export function createRelayTokenSource(options) {
             emit({ kind: 'pass-reused' });
             return held.pass;
         }
+        /** The held pass while it still works, else what a bind with none gets. */
+        const fallBack = () => {
+            if (held?.pass == null || held.expiresAt <= now())
+                return without(endpointId);
+            emit({ kind: 'pass-reused' });
+            return held.pass;
+        };
         if (held !== undefined && held.backoffUntil > now()) {
             emit({ kind: 'pass-backoff' });
-            return without(endpointId);
+            return fallBack();
         }
         const failed = async (stage, error) => {
             emit({ kind: 'pass-failed', stage, error });
             const refused = stage === 'relay' && error?.status === 403;
-            const wait = stage === 'integrity' ? integrityBackoff : refused ? refusedBackoff : 0;
-            if (wait > 0)
-                await remember(endpointId, { pass: null, renewAt: 0, backoffUntil: now() + wait });
-            return without(endpointId);
+            const holds = held?.pass != null && held.expiresAt > now();
+            const wait = stage === 'integrity'
+                ? integrityBackoff
+                : refused
+                    ? refusedBackoff
+                    : stage === 'relay' || holds
+                        ? relayBackoff
+                        : 0;
+            if (wait > 0) {
+                const none = { pass: null, relay: relayName, expiresAt: 0, renewAt: 0 };
+                await remember(endpointId, { ...(holds ? held : none), backoffUntil: now() + wait });
+            }
+            return fallBack();
         };
         let nonce;
         try {
@@ -195,9 +224,12 @@ export function createRelayTokenSource(options) {
             if (parseRelayPass(grant.pass) === null || !(grant.lifetimeSeconds > 0)) {
                 throw new Error('the relay answered with something that is not a pass');
             }
+            const lifetime = grant.lifetimeSeconds * 1000;
             await remember(endpointId, {
                 pass: grant.pass,
-                renewAt: now() + Math.max(0, grant.lifetimeSeconds * 1000 - margin),
+                relay: relayName,
+                expiresAt: now() + lifetime,
+                renewAt: now() + lifetime - Math.min(margin, lifetime / 2),
                 backoffUntil: 0,
             });
             emit({ kind: 'pass-issued' });
@@ -225,8 +257,17 @@ export function createRelayTokenSource(options) {
     return Object.assign(source, {
         renewAt(endpointId) {
             const held = cache.get(endpointId);
-            return held?.pass != null ? held.renewAt : null;
+            if (held?.pass == null || held.relay !== relayName)
+                return null;
+            return Math.min(held.expiresAt, Math.max(held.renewAt, held.backoffUntil));
         },
+        forget: (endpointId) => remember(endpointId, {
+            pass: null,
+            relay: relayName,
+            expiresAt: 0,
+            renewAt: 0,
+            backoffUntil: 0,
+        }),
     });
 }
 /** A refusal from the relay's access routes. `status` is logged as `HTTP_<status>`. */

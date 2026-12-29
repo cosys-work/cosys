@@ -8,6 +8,7 @@ import {
   erasureReceiptPayloadSchema,
   erasureRequestPayloadSchema,
   hexToBytes,
+  MAX_DERIVED_ANSWERS,
   revocationScopeSchema,
   sha256,
   ulid,
@@ -157,6 +158,22 @@ function receiptMessage(
                 [...payload.kept.categories].sort(),
                 payload.kept.clinicRows,
                 payload.kept.retentionYears,
+              ],
+            ]),
+        // Each named, so one can never be read as another.
+        ...(payload.blind === undefined ? [] : [['blind', payload.blind]]),
+        ...(payload.derived === undefined
+          ? []
+          : [
+              [
+                'derived',
+                payload.derived.map((one) => [
+                  one.artifact,
+                  one.kind,
+                  one.action,
+                  one.retrainBy ?? null,
+                ]),
+                payload.derivedMore ?? 0,
               ],
             ]),
       ]),
@@ -322,7 +339,63 @@ export async function honourErasure(
   // what the patient writes after asking is new.
   const covered = (row: SyncEntry) => row.id < request.id && withinScope(row, asked.scope, authors);
 
-  const before = await store.countRows(covered);
+  const row = blankRow(identity, 'erasure_receipt', now);
+  // Retired models first: theirs is the answer that carries a date.
+  const derived = [...(details.derived ?? [])].sort(
+    (a, b) => Number(b.action === 'retired') - Number(a.action === 'retired'),
+  );
+  const answer = (left: {
+    readonly rowsRemoved: number;
+    readonly attachmentsRemoved: number;
+    readonly rowsRemaining: number;
+    readonly attachmentsRemaining: number;
+  }): SyncEntry => {
+    const unsigned: Unsigned<ErasureReceiptPayload> = {
+      peer: holderKey,
+      requester: asked.requester,
+      requestId: request.id,
+      requestHash: erasureRequestDigest(request),
+      holder: details.holder,
+      outcome: left.rowsRemaining === 0 && left.attachmentsRemaining === 0 ? 'complete' : 'partial',
+      // An install evaluates every field the scope can carry, so it read the scope as sent. An
+      // archive that reads one narrowly writes its own reading here instead (§4).
+      scope: asked.scope,
+      ...left,
+      completedAt: row.occurredAt,
+      software: details.software,
+      ...(details.holder === 'archive'
+        ? {
+            backups: {
+              retentionDays: details.backups.retentionDays,
+              lastCopyExpiresAt: new Date(
+                now + details.backups.retentionDays * DAY_MS,
+              ).toISOString(),
+            },
+          }
+        : {}),
+      ...(details.holder === 'archive' && details.kept !== undefined ? { kept: details.kept } : {}),
+      ...(derived.length > 0 ? { derived: derived.slice(0, MAX_DERIVED_ANSWERS) } : {}),
+      ...(derived.length > MAX_DERIVED_ANSWERS
+        ? { derivedMore: derived.length - MAX_DERIVED_ANSWERS }
+        : {}),
+      beyondReach: BEYOND_REACH,
+    };
+    const signature = bytesToHex(ed25519.sign(receiptMessage(row, unsigned), identity.secretKey));
+    return {
+      ...row,
+      payload: JSON.stringify(erasureReceiptPayloadSchema.parse({ ...unsigned, signature })),
+    };
+  };
+  // Before anything goes: a holder that could not answer must not find that out afterwards.
+  answer({ rowsRemoved: 0, attachmentsRemoved: 0, rowsRemaining: 0, attachmentsRemaining: 0 });
+
+  const ids: string[] = [];
+  const before = await store.countRows((row) => {
+    if (!covered(row)) return false;
+    ids.push(row.id);
+    return true;
+  });
+  const files = (await store.attachmentsFor(ids)).length;
   let attachmentsRemoved = 0;
   let attachmentsRemaining = 0;
   try {
@@ -330,48 +403,14 @@ export async function honourErasure(
     attachmentsRemoved = removal.attachments;
     attachmentsRemaining = removal.attachmentsLeft ?? 0;
   } catch {
-    // The store rolled back, or got part of the way. What is left is measured below; what the
-    // attachments did is unknown and is not claimed either way.
+    // The store rolled back, or got part of the way. What is left of the rows is measured below.
+    // Nothing can say what became of their files, so none is claimed as gone.
+    attachmentsRemaining = files;
   }
   const rowsRemaining = await store.countRows(covered);
   const rowsRemoved = Math.max(0, before - rowsRemaining);
 
-  const row = blankRow(identity, 'erasure_receipt', now);
-  const unsigned: Unsigned<ErasureReceiptPayload> = {
-    peer: holderKey,
-    requester: asked.requester,
-    requestId: request.id,
-    requestHash: erasureRequestDigest(request),
-    holder: details.holder,
-    outcome: rowsRemaining === 0 && attachmentsRemaining === 0 ? 'complete' : 'partial',
-    // An install evaluates every field the scope can carry, so it read the scope as sent. An
-    // archive that reads one narrowly writes its own reading here instead (§4).
-    scope: asked.scope,
-    rowsRemoved,
-    attachmentsRemoved,
-    rowsRemaining,
-    attachmentsRemaining,
-    completedAt: row.occurredAt,
-    software: details.software,
-    ...(details.holder === 'archive'
-      ? {
-          backups: {
-            retentionDays: details.backups.retentionDays,
-            lastCopyExpiresAt: new Date(now + details.backups.retentionDays * DAY_MS).toISOString(),
-          },
-        }
-      : {}),
-    ...(details.holder === 'archive' && details.kept !== undefined ? { kept: details.kept } : {}),
-    ...(details.derived !== undefined && details.derived.length > 0
-      ? { derived: [...details.derived] }
-      : {}),
-    beyondReach: BEYOND_REACH,
-  };
-  const signature = bytesToHex(ed25519.sign(receiptMessage(row, unsigned), identity.secretKey));
-  return {
-    ...row,
-    payload: JSON.stringify(erasureReceiptPayloadSchema.parse({ ...unsigned, signature })),
-  };
+  return answer({ rowsRemoved, attachmentsRemoved, rowsRemaining, attachmentsRemaining });
 }
 
 /**

@@ -37,6 +37,13 @@ npx @cosys/mailbox
 
 On Deno, with the same settings: `deno run -A jsr:@cosys/mailbox/main`.
 
+Bound a document's size too, in the same settings. CouchDB lets a depositor write `_local/` documents without asking the mailbox's rules, and takes 8 MB in each by default. The service itself stores nothing over about 1 MB:
+
+```ini
+[couchdb]
+max_document_size = 1200000
+```
+
 Put both behind HTTPS. Devices talk to this service for tokens and records, and to CouchDB for the mail.
 
 | variable                  | what it is                                              | default   |

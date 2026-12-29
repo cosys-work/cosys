@@ -1,6 +1,6 @@
 import { bytesToHex, ed25519, toBase64, utf8 } from '../deps.js';
 import { capabilityCommitment, erasureCapability } from '../holder.js';
-import { mailboxDatabaseName } from './mailbox.js';
+import { MAX_DEPOSIT_BYTES, mailboxDatabaseName } from './mailbox.js';
 import { environment } from '../environment.js';
 /**
  * The client half of the provisioning service (ADR-15 §2).
@@ -220,7 +220,6 @@ export function createProvisioningClient(options) {
                 role: target.role,
                 recipient: bytesToHex(target.recipient),
                 scope: scopeParam(target.scope),
-                ...(target.code === undefined ? {} : { code: target.code }),
                 ...(await passFields()),
             });
             if (typeof minted.token !== 'string') {
@@ -244,6 +243,24 @@ export function createProvisioningClient(options) {
                 held = { token, until: now() + TOKEN_LIFE_MS - TOKEN_HEADROOM_MS };
                 return token;
             };
+        },
+        async depositWithCode(identity, target, blob) {
+            // Before the code travels: what the mailbox would refuse is refused here.
+            if (blob.length > MAX_DEPOSIT_BYTES) {
+                throw new RangeError(`a deposit is bounded at ${MAX_DEPOSIT_BYTES} bytes; this one is ${blob.length}`);
+            }
+            const database = mailboxDatabaseName(target.recipient, target.scope);
+            const { nonce, signature, identityHex } = await sign(identity, database, 'deposit');
+            await post('/deposit', {
+                identity: identityHex,
+                nonce,
+                signature,
+                recipient: bytesToHex(target.recipient),
+                scope: scopeParam(target.scope),
+                code: target.code,
+                frame: toBase64(blob),
+                ...(await passFields()),
+            });
         },
         /**
          * Tells the service where this phone's poke goes, or that it goes nowhere (`null`). PLAN

@@ -171,6 +171,8 @@ export declare const derivedAnswerSchema: z.ZodObject<{
     retrainBy: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 export type DerivedAnswer = z.infer<typeof derivedAnswerSchema>;
+/** The most derived artifacts one receipt names; it counts the rest (`derivedMore`). */
+export declare const MAX_DERIVED_ANSWERS = 64;
 /**
  * A holder's signed answer to an erasure request. An archive states its backup window and an
  * install has none to state; only an archive may carry `blind` or `kept`; and the outcome is
@@ -198,6 +200,7 @@ export declare const erasureReceiptPayloadSchema: z.ZodObject<{
     blind: z.ZodOptional<z.ZodString>;
     kept: z.ZodOptional<typeof keptRecordSchema>;
     derived: z.ZodOptional<z.ZodArray<typeof derivedAnswerSchema>>;
+    derivedMore: z.ZodOptional<z.ZodInt>;
     signature: z.ZodString;
 }, z.core.$strict>;
 /** An erasure receipt's payload as parsed. */

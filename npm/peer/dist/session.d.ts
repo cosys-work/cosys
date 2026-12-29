@@ -1,6 +1,7 @@
 import { type DeviceIdentity } from './identity.js';
 import { type AttachmentBody, type Cursor, type SyncEntry } from './messages.js';
 import { type RowView } from './deps.js';
+import type { SignedRelayOffer } from './relay-offer.js';
 import type { PeerStore } from './store.js';
 import { type ConnectionPath, type PeerReach, type PeerStream } from './transport.js';
 /**
@@ -132,6 +133,11 @@ export interface SessionOptions {
     /** What travels beside the owed rows (a clinic's own listing beside a co-signed request). */
     readonly owedEntries?: readonly unknown[];
     /**
+     * This device's own offer to relay for its paired people, told to this peer (`relay-offer.ts`).
+     * Never one that came from somebody else: the reader refuses an offer its sender did not sign.
+     */
+    readonly relayOffer?: SignedRelayOffer;
+    /**
      * Statements this side's account puts beside every batch it sends under its view, after what the
      * view puts there, as room allows (`MAX_BATCH_ENTRIES`): the account's signed install rows (ADR-34
      * §4 as amended; PLAN M48-2), as a mailbox deposit carries them. Absent, none.
@@ -182,6 +188,13 @@ export interface SessionOptions {
      * (`batchBodySchema`), which a row such as a forwarded lab result is checked against.
      */
     readonly admit: AdmitRow;
+    /**
+     * Whether the stop-and-remove revocations that arrive remove rows here: all of them, or none.
+     * Default: all when `authors` is false, and when it is true all but those addressed to someone
+     * else. On her own account those are her own farewells to other people, and a second device of hers
+     * that honoured one would delete her record.
+     */
+    readonly honourRevocations?: boolean;
     /**
      * The stop-and-remove revocations this side has already honoured, and where to keep the ones a
      * session honours (PLAN M50-10; `honourRevocations`). Absent, each delivery honours every one
@@ -285,8 +298,18 @@ export interface SyncResult {
         readonly deviceId: string;
         readonly rows: number;
     }[];
+    /**
+     * Rows this side could not send at all, by id: each is larger than a message may be by itself.
+     * The session goes on without them, and no later one will carry them either.
+     */
+    readonly tooLarge: readonly string[];
     /** The view name the peer's batches declared (ADR-18 §6), or null if none did. */
     readonly peerView: string | null;
+    /**
+     * The relay the peer offers, unchecked, null when it offers none, or undefined when it never said
+     * (the session broke first). Check it with `relayOfferProblem` before keeping it.
+     */
+    readonly peerRelayOffer: unknown;
     /** How long the session took, in ms from when it started. */
     readonly timings: {
         /** Dial answered to both handshakes verified — "pairing to first byte", the app's half. */

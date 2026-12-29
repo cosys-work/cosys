@@ -224,6 +224,7 @@ export {
   ERASURE_OUTCOMES,
   erasureHeldPayloadSchema,
   erasureReceiptPayloadSchema,
+  MAX_DERIVED_ANSWERS,
   erasureRequestPayloadSchema,
   grantPayloadSchema,
   REVOCATION_MODES,

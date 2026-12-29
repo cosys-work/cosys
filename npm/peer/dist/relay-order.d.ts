@@ -1,4 +1,5 @@
 import { type OperatorEntry } from './operator-directory.js';
+import { type PoolRelay } from './relay-pool.js';
 /**
  * **The order of hosts, and ours per country** (ADR-38 §5, call O2; PLAN M58-6). Pure: the caller
  * hands in the entries it verified (`verifiedOperators`, never an entry read without its
@@ -63,8 +64,29 @@ export interface Listening {
      * (c)). Absent for a phone, which homes on one.
      */
     readonly alsoHome?: readonly string[];
+    /**
+     * **Ours, when there are several** (ADR-15 §9 as amended 2026-12-28): where this device listens
+     * among them, its first then its second, and every one of them, which are the relays the build's own
+     * token goes to. Absent with one relay of ours.
+     */
+    readonly pool?: {
+        readonly homes: readonly string[];
+        readonly all: readonly string[];
+    };
+    /**
+     * Relays her paired people's devices offer (`relay-offer.ts`; PLAN M58-16), also the last of
+     * `alsoHome`. They are shown no token. Absent when none is offered.
+     */
+    readonly offered?: readonly string[];
 }
-export declare function listening(options: {
+/** Our other relays, beside `ours`, and the endpoint whose place among them is asked for. */
+interface Several {
+    /** Our relays beside `ours`, as the release lists them (`endpoint.ts`). Absent or empty is one relay. */
+    readonly others?: readonly PoolRelay[];
+    /** The endpoint id that is ranked: this device's own to listen, hers to dial. */
+    readonly endpointId?: string;
+}
+export declare function listening(options: Several & {
     /** Our relay, as `endpoint.ts` names it. */
     readonly ours: string;
     /** The entries the release carries, verified: where it may listen, and its country's. */
@@ -87,6 +109,8 @@ export declare function listening(options: {
      * the preferred one). Absent or `bootstrap`, it keeps none.
      */
     readonly modes?: CountryModes;
+    /** What her paired people's devices offer now (`offeredRelays`), each named with its pin. */
+    readonly offered?: readonly string[];
 }): Listening;
 /**
  * The relays a dial to her goes through, in order, after her known addresses. **Empty means do not
@@ -94,12 +118,14 @@ export declare function listening(options: {
  * and her country keeps ours out. A dial naming no relay would go through this phone's own home,
  * which is not where she listens, so the caller skips the dial and the mailbox carries the rows.
  */
-export declare function dialRelays(options: {
+export declare function dialRelays(options: Several & {
     readonly ours: string;
     /** Her record's `operators`, or undefined when it names none. */
     readonly hers: readonly string[] | undefined;
     readonly verified: readonly OperatorEntry[];
     readonly modes: CountryModes;
+    /** What this device is offered: she may be paired with the same person, and listening there. */
+    readonly offered?: readonly string[];
 }): readonly string[];
 /**
  * **The relays a dial to a clinic goes through first** (ADR-38 §4; PLAN M58-4): the sites of her
@@ -114,3 +140,4 @@ export declare function siteRelays(options: {
     /** The endpoint id being dialled, lowercase hex. */
     readonly endpointId: string;
 }): readonly string[];
+export {};

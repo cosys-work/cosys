@@ -96,6 +96,9 @@ export declare class Logger<F extends CoreLogFields = CoreLogFields> {
  * ADR-12: "Error objects are logged as name plus trimmed stack, never by interpolating a
  * thrown value into a message." The message line is dropped on purpose — a thrown error
  * in this app can carry a row id, a file path, or a value read off a form.
+ *
+ * A message can have lines of its own, and one can begin with "at ". So the message is taken out of
+ * the stack first, and a line is kept only if it ends in a place in the code, as a frame does.
  */
 export declare function errorFields(error: unknown): {
     errorName: string;

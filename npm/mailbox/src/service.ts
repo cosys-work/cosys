@@ -49,6 +49,11 @@ export const MAX_BODY_BYTES: number = 1024 * 1024;
 export const MAILBOXES_PER_ADDRESS_PER_DAY = 200;
 /** Addresses the count above holds at once. */
 export const MAX_TRACKED_ADDRESSES = 100_000;
+/**
+ * How far ahead of the service's clock a record may be dated: what `createDirectoryClient` reads one
+ * to. Dated further, it would outrank every record its owner publishes after it.
+ */
+export const RECORD_AHEAD_MS: number = 7 * 24 * 60 * 60 * 1000;
 /** The most ids CouchDB purges in one request (`max_document_id_number`). */
 export const PURGE_CHUNK = 100;
 
@@ -418,12 +423,12 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
     owner: string,
     scopeHex: string,
     code: unknown,
-  ): { readonly digest: string; readonly reusable: boolean } | 'none' | null {
+  ): { readonly digest: string; readonly reusable: boolean } | null {
     const offered = record?.intake;
     if (typeof code !== 'string' || !offered || scopeHex !== `g${offered.group}`) return null;
     const digest = /^[0-9a-f]{32}$/.test(code) ? pairingCodeDigest(owner, code) : '';
     const offer = offered.offers.find((one) => one.digest === digest);
-    if (offer === undefined || Date.parse(offer.until) <= now()) return 'none';
+    if (offer === undefined || Date.parse(offer.until) <= now()) return null;
     return { digest, reusable: offer.reusable === true };
   }
 
@@ -442,17 +447,12 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
     if (typeof scopeHex !== 'string' || !SCOPE.test(scopeHex))
       return refuse(400, 'that token names no mailbox');
 
-    let intake: { readonly digest: string; readonly reusable: boolean } | null = null;
     if (issued.role === 'deposit' && scopeHex !== issued.identity) {
       // A group is a decision in the recipient's own signed record. The service reads it, and
-      // cannot write it. A one-time code there lets somebody the recipient has not met leave one
-      // frame: it is spent below, after the signature holds.
-      const record = (await readVerifiedRecord(target))?.record;
-      const offer = offerFor(record, target, scopeHex, body.code);
-      if (offer === 'none') return refuse(403, 'that code opens nothing here');
-      intake = offer;
-      const members = record?.groups?.[scopeHex.replace(/^g/, '')] ?? [];
-      if (intake === null && (!scopeHex.startsWith('g') || !members.includes(issued.identity)))
+      // cannot write it. A pairing code opens no token: `deposit` writes its one frame.
+      const members =
+        (await readVerifiedRecord(target))?.record.groups?.[scopeHex.replace(/^g/, '')] ?? [];
+      if (!scopeHex.startsWith('g') || !members.includes(issued.identity))
         return refuse(403, 'that mailbox is not one you may write to');
     }
 
@@ -461,16 +461,7 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
     if (!verifyChallenge({ ...proof, database, signatureBase64 }))
       return refuse(401, 'that signature does not hold');
 
-    if (intake !== null) {
-      // Of two racing presentations only one can create the marker.
-      await ensureDirectory();
-      const spent = await put(
-        `/${directory}/${spentCodeId(target, intake.digest, intake.reusable ? issued.identity : null)}`,
-        { spentAt: new Date(now()).toISOString() },
-      );
-      if (spent.status === 409) return refuse(403, 'that code has been used');
-      if (!spent.ok) return refuse(500, 'could not spend that code');
-    } else if (issued.role === 'deposit') {
+    if (issued.role === 'deposit') {
       // Before the mailbox is made: a depositor nobody allowed gets no database on the way out.
       const allowed = (await readVerifiedRecord(target))?.record.deposits ?? [];
       if (!allowed.includes(issued.identity))
@@ -508,6 +499,75 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
     return { status: 200, body: { token: minted, database } };
   }
 
+  /**
+   * One frame into an intake, by a pairing code. The service writes it: a token would make somebody
+   * the recipient has not met a member of the intake, and a member reads it and writes without end.
+   */
+  async function deposit(body: Fields, client: string): Promise<Answer> {
+    const { nonce, recipient, scope, frame } = body;
+    const issued = takeChallenge(nonce);
+    if (issued === null) return refuse(401, 'that challenge has expired');
+    if (issued.identity !== body.identity || issued.role !== 'deposit')
+      return refuse(401, 'that challenge was issued for something else');
+    if (!isKey(recipient) || typeof scope !== 'string' || !SCOPE.test(scope))
+      return refuse(400, 'no mailbox named');
+    if (typeof frame !== 'string' || frame === '') return refuse(400, 'a deposit carries a frame');
+    const database = mailboxName(recipient, scope);
+    const signatureBase64 = typeof body.signature === 'string' ? body.signature : '';
+    const proof = { nonce: nonce as string, identityHex: issued.identity, role: issued.role };
+    if (!verifyChallenge({ ...proof, database, signatureBase64 }))
+      return refuse(401, 'that signature does not hold');
+    const offer = offerFor(
+      (await readVerifiedRecord(recipient))?.record,
+      recipient,
+      scope,
+      body.code,
+    );
+    if (offer === null) return refuse(403, 'that code opens nothing here');
+
+    // Every refusal that can be known comes before the code is spent: it cannot be offered again.
+    if ((await couch(`/${database}`)).status === 404) {
+      const refused = mailboxRefusal(body, client);
+      if (refused !== null) return refused;
+      noteMailboxMade(client);
+    }
+    await ensureMailbox(recipient, scope);
+    if (!(await withinQuota(database, issued.identity)))
+      return refuse(429, 'this mailbox is holding enough from you already');
+
+    // Of two racing presentations only one can create the marker.
+    await ensureDirectory();
+    const marker = `/${directory}/${spentCodeId(recipient, offer.digest, offer.reusable ? issued.identity : null)}`;
+    const spent = await put(marker, { spentAt: new Date(now()).toISOString() });
+    if (spent.status === 409) return refuse(403, 'that code has been used');
+    if (!spent.ok) return refuse(500, 'could not spend that code');
+
+    // As the depositor and not as the administrator, whom the mailbox's rules let past.
+    const depositor = mint({
+      identityHex: issued.identity,
+      database,
+      role: 'deposit',
+      allowFrom: [issued.identity],
+      memberRoles: [membership(recipient, scope).deposit],
+    });
+    const at = new Date(now()).toISOString();
+    const written = await couch(`/${database}/_bulk_docs`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${depositor}` },
+      body: JSON.stringify({ docs: [{ from: issued.identity, frame, at }] }),
+    }).catch(() => null);
+    const row = written?.ok === true && Array.isArray(written.body) ? written.body[0] : null;
+    if (row !== null && row !== undefined && row.error === undefined)
+      return { status: 200, body: { ok: true } };
+    // Nothing was left, so the code is still good.
+    await couch(`${marker}?rev=${encodeURIComponent(String(spent.body?.rev))}`, {
+      method: 'DELETE',
+    });
+    return row?.error === undefined
+      ? refuse(502, 'the mailbox did not take that frame; try again')
+      : refuse(400, 'the mailbox refused that frame');
+  }
+
   async function getRecord(identityHex: string): Promise<Answer> {
     await ensureDirectory();
     const held = await readRecord(identityHex);
@@ -525,15 +585,18 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
     // could replace anyone's allowlist.
     if (!verifySignedRecord(body))
       return refuse(403, 'that record is not signed by the key it names');
+    const offeredAt = Date.parse(String(body.record.updatedAt));
+    if (!(offeredAt <= now() + RECORD_AHEAD_MS))
+      return refuse(400, 'that record is dated too far ahead; check the clock');
     // Two writes from one device race, so a conflict is tried again on the new revision. An older
     // record never replaces a newer one, and is answered as stored: its owner superseded it.
     let stored: CouchAnswer | null = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const existing = await couch(`/${directory}/${identityHex}`);
-      const heldAt: unknown = existing.ok ? existing.body?.record?.updatedAt : undefined;
-      const offeredAt: unknown = body.record.updatedAt;
-      if (typeof heldAt === 'string' && typeof offeredAt === 'string')
-        if (Date.parse(heldAt) > Date.parse(offeredAt)) return { status: 200, body: { ok: true } };
+      const heldAt = Date.parse(String(existing.ok ? existing.body?.record?.updatedAt : ''));
+      // One stored before the bound above, and past it, gives way to the first that is not.
+      if (heldAt > offeredAt && heldAt <= now() + RECORD_AHEAD_MS)
+        return { status: 200, body: { ok: true } };
       stored = await put(`/${directory}/${identityHex}`, {
         _id: identityHex,
         ...(existing.ok ? { _rev: existing.body._rev } : {}),
@@ -584,6 +647,7 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
     const fields = fieldsOf(body);
     if (request.method === 'POST' && root === 'challenge') return challenge(fields);
     if (request.method === 'POST' && root === 'token') return token(fields, client);
+    if (request.method === 'POST' && root === 'deposit') return deposit(fields, client);
     if (request.method === 'POST' && root === 'purge') return purgeFrames(fields);
     if (root === 'directory' && isKey(tail)) {
       if (request.method === 'GET') return getRecord(tail);

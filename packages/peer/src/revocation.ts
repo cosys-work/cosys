@@ -248,6 +248,12 @@ const parseJson = (text: string): unknown => {
   }
 };
 
+/** Whom a revocation is addressed to, as identity key hex, or null when it does not say. */
+export function revokedPeer(row: SyncEntry): string | null {
+  const parsed = revocationPayloadSchema.safeParse(parseJson(row.payload));
+  return parsed.success ? (parsed.data.peer ?? null) : null;
+}
+
 function removalPredicate(
   revocation: SyncEntry,
   scope: RevocationScope,

@@ -3,6 +3,10 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 0.6.4
+
+- An erasure receipt may carry `derivedMore`, how many derived artifacts it affected beyond the 64 it names.
+
 ## 0.6.2
 
 - The first release npm accepts from the public repository's workflow itself, with no stored token. No

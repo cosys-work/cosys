@@ -1,4 +1,5 @@
 import { siteRelayUrl, type OperatorEntry } from './operator-directory';
+import { poolDial, poolHomes, type PoolRelay } from './relay-pool';
 
 /**
  * **The order of hosts, and ours per country** (ADR-38 §5, call O2; PLAN M58-6). Pure: the caller
@@ -96,9 +97,34 @@ export interface Listening {
    * (c)). Absent for a phone, which homes on one.
    */
   readonly alsoHome?: readonly string[];
+  /**
+   * **Ours, when there are several** (ADR-15 §9 as amended 2026-12-28): where this device listens
+   * among them, its first then its second, and every one of them, which are the relays the build's own
+   * token goes to. Absent with one relay of ours.
+   */
+  readonly pool?: { readonly homes: readonly string[]; readonly all: readonly string[] };
+  /**
+   * Relays her paired people's devices offer (`relay-offer.ts`; PLAN M58-16), also the last of
+   * `alsoHome`. They are shown no token. Absent when none is offered.
+   */
+  readonly offered?: readonly string[];
 }
 
-export function listening(options: {
+/** Our other relays, beside `ours`, and the endpoint whose place among them is asked for. */
+interface Several {
+  /** Our relays beside `ours`, as the release lists them (`endpoint.ts`). Absent or empty is one relay. */
+  readonly others?: readonly PoolRelay[];
+  /** The endpoint id that is ranked: this device's own to listen, hers to dial. */
+  readonly endpointId?: string;
+}
+
+/** Every relay of ours, or null while there is one, or none. */
+function poolOf(ours: string, { others, endpointId }: Several): readonly PoolRelay[] | null {
+  if (ours === '' || endpointId === undefined || others === undefined || others.length === 0) return null;
+  return [{ url: ours }, ...others];
+}
+
+export function listening(options: Several & {
   /** Our relay, as `endpoint.ts` names it. */
   readonly ours: string;
   /** The entries the release carries, verified: where it may listen, and its country's. */
@@ -121,11 +147,23 @@ export function listening(options: {
    * the preferred one). Absent or `bootstrap`, it keeps none.
    */
   readonly modes?: CountryModes;
+  /** What her paired people's devices offer now (`offeredRelays`), each named with its pin. */
+  readonly offered?: readonly string[];
 }): Listening {
   const own = ownOperators(options.verified, options.country);
-  const home = own.length === 0 ? options.ours : (own[0] as OperatorEntry).relay!.url;
-  const lastResort =
-    home !== options.ours && countryMode(options.modes ?? {}, options.country) === 'last-resort';
+  const several = poolOf(options.ours, options);
+  const mine = several === null ? [options.ours] : poolHomes(several, options.endpointId as string);
+  const all = several === null ? [options.ours] : several.map((relay) => relay.url);
+  const atOperator = own.length > 0;
+  const home = atOperator ? (own[0] as OperatorEntry).relay!.url : (mine[0] as string);
+  const lastResort = atOperator && countryMode(options.modes ?? {}, options.country) === 'last-resort';
+  // Ours it may move to while its home is silent: its second, or both under *last resort*.
+  // After those, a paired person's device: only when no relay the release lists answers.
+  const offered = options.offered ?? [];
+  const alsoHome = [
+    ...(atOperator ? (lastResort ? mine : []) : mine.slice(1)).filter((url) => url !== home),
+    ...offered,
+  ];
   const operators = own
     .filter((entry) => entry.relay!.url === home)
     .map((entry) => entry.id)
@@ -135,15 +173,19 @@ export function listening(options: {
     ...options.verified.filter(relayed).map((entry) => entry.relay.url),
     ...(options.heard ?? []).filter(relayed).map((entry) => entry.relay.url),
     ...(options.sites ?? []).map(siteRelayUrl),
-    options.ours,
+    ...all,
   ]) {
-    if (url === null || url === home || dialOnly.includes(url)) continue;
-    if (lastResort && url === options.ours) continue;
+    if (url === null || url === home || dialOnly.includes(url) || alsoHome.includes(url)) continue;
     dialOnly.push(url);
   }
-  return lastResort
-    ? { home, operators, dialOnly, alsoHome: [options.ours] }
-    : { home, operators, dialOnly };
+  return {
+    home,
+    operators,
+    dialOnly,
+    ...(alsoHome.length === 0 ? {} : { alsoHome }),
+    ...(several === null ? {} : { pool: { homes: mine, all } }),
+    ...(offered.length === 0 ? {} : { offered }),
+  };
 }
 
 /**
@@ -152,14 +194,23 @@ export function listening(options: {
  * and her country keeps ours out. A dial naming no relay would go through this phone's own home,
  * which is not where she listens, so the caller skips the dial and the mailbox carries the rows.
  */
-export function dialRelays(options: {
+export function dialRelays(options: Several & {
   readonly ours: string;
   /** Her record's `operators`, or undefined when it names none. */
   readonly hers: readonly string[] | undefined;
   readonly verified: readonly OperatorEntry[];
   readonly modes: CountryModes;
+  /** What this device is offered: she may be paired with the same person, and listening there. */
+  readonly offered?: readonly string[];
 }): readonly string[] {
-  if (options.hers === undefined || options.hers.length === 0) return [options.ours];
+  return [...listedRelays(options), ...(options.offered ?? [])];
+}
+
+function listedRelays(options: Omit<Parameters<typeof dialRelays>[0], 'offered'>): readonly string[] {
+  // Ours, where she is: her own places among several, worked out from her endpoint id.
+  const several = poolOf(options.ours, options);
+  const ours = several === null ? [options.ours] : poolDial(several, options.endpointId as string);
+  if (options.hers === undefined || options.hers.length === 0) return ours;
   const byId = new Map(options.verified.filter(relayed).map((entry) => [entry.id, entry]));
   const out: string[] = [];
   let country: string | null = null;
@@ -169,8 +220,8 @@ export function dialRelays(options: {
     country ??= entry.area.country;
     if (!out.includes(entry.relay.url)) out.push(entry.relay.url);
   }
-  if (countryMode(options.modes, country) === 'last-resort' && !out.includes(options.ours)) {
-    out.push(options.ours);
+  if (countryMode(options.modes, country) === 'last-resort') {
+    out.push(...ours.filter((url) => !out.includes(url)));
   }
   return out;
 }

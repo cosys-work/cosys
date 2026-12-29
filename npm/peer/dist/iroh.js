@@ -176,14 +176,28 @@ export function relayLine(ours, listening, token) {
     // own clinic's desks (ADR-38 §4; PLAN M58-4 (c)); never to an operator's.
     const desk = token?.startsWith('d1.') === true;
     const site = (url) => desk && url.includes('#pin=');
-    const tokenFor = (url) => (url === ours || signed || site(url) ? token : null);
+    // Each relay of ours takes the build's token (ADR-15 §9 as amended 2026-12-28).
+    const pool = listening?.pool ?? { homes: [ours], all: [ours] };
+    const isOurs = (url) => pool.all.includes(url);
+    // A paired person's device knows its people by their ids, and is shown no token (PLAN M58-16).
+    const offered = listening?.offered ?? [];
+    const tokenFor = (url) => !offered.includes(url) && (isOurs(url) || signed || site(url)) ? token : null;
     const usable = (url) => url !== '' && !/\s/.test(url);
     const asked = listening ?? { home: ours, operators: [], dialOnly: [] };
-    const downgraded = asked.home !== ours && !signed && !site(asked.home);
-    const settled = downgraded ? { home: ours, operators: [], dialOnly: [] } : asked;
+    const downgraded = !isOurs(asked.home) && !signed && !site(asked.home);
+    const settled = downgraded
+        ? {
+            home: pool.homes[0] ?? ours,
+            operators: [],
+            dialOnly: pool.all.filter((url) => !pool.homes.includes(url)),
+            alsoHome: [...pool.homes.slice(1), ...offered],
+            ...(offered.length === 0 ? {} : { offered }),
+        }
+        : asked;
     // With no pass an operator's relay admits, a relay to dial through would refuse it too.
-    const dialOnly = settled.dialOnly.filter((url) => usable(url) && (url === ours || signed));
-    const alsoHome = (settled.alsoHome ?? []).filter((url) => usable(url) && url !== settled.home && (url === ours || signed || site(url)));
+    const dialOnly = settled.dialOnly.filter((url) => usable(url) && (isOurs(url) || signed));
+    const alsoHome = (settled.alsoHome ?? []).filter((url) => usable(url) && url !== settled.home &&
+        (isOurs(url) || offered.includes(url) || signed || site(url)));
     const line = [
         withRelayAccess(settled.home, tokenFor(settled.home)),
         ...alsoHome.map((url) => withRelayAccess(url, tokenFor(url))),
@@ -191,8 +205,11 @@ export function relayLine(ours, listening, token) {
     ].join(' ');
     return {
         line,
-        listening: { ...settled, dialOnly, ...(alsoHome.length === 0 ? {} : { alsoHome }), downgraded },
+        listening: { ...withoutAlsoHome(settled), dialOnly, ...(alsoHome.length === 0 ? {} : { alsoHome }), downgraded },
     };
+}
+function withoutAlsoHome({ alsoHome: _, ...rest }) {
+    return rest;
 }
 export async function createIrohTransport(options) {
     const dialTimeoutMs = options.dialTimeoutMs ?? 10_000;

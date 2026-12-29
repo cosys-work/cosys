@@ -97,6 +97,12 @@ export const cursorsBodySchema = z.object({
      * a peer on an older build that sends none, reads version 1.
      */
     payloadVersions: z.record(z.string().max(64), z.int().min(1).max(1000)).optional(),
+    /**
+     * This device's own signed offer to relay for the peer (`relay-offer.ts`; ADR-15 §9 as amended
+     * 2026-12-28), while its owner has that on. Unread here, so one of a later shape costs the offer and
+     * not the session: the reader checks it with `relayOfferProblem`. An older build strips it.
+     */
+    relayOffer: z.unknown().optional(),
 });
 /** Statements per `statements` message, at most. */
 export const MAX_STATEMENTS = 64;

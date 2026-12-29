@@ -204,18 +204,25 @@ export class Logger {
         }
     }
 }
+/** A stack line: `at`, and at its end a file's line and column, or V8's or Hermes's word for none. */
+const FRAME = /^\s*at\s.*(:\d+:\d+|\bnative|<anonymous>|\(index \d+)\)?\s*$/;
 /**
  * ADR-12: "Error objects are logged as name plus trimmed stack, never by interpolating a
  * thrown value into a message." The message line is dropped on purpose — a thrown error
  * in this app can carry a row id, a file path, or a value read off a form.
+ *
+ * A message can have lines of its own, and one can begin with "at ". So the message is taken out of
+ * the stack first, and a line is kept only if it ends in a place in the code, as a frame does.
  */
 export function errorFields(error) {
     if (!(error instanceof Error)) {
         return { errorName: typeof error, stack: '' };
     }
-    const frames = (error.stack ?? '')
+    const stack = error.stack ?? '';
+    const said = error.message === '' ? -1 : stack.indexOf(error.message);
+    const frames = (said < 0 ? stack : stack.slice(said + error.message.length))
         .split('\n')
-        .filter((line) => /^\s*at\s/.test(line))
+        .filter((line) => FRAME.test(line))
         .slice(0, 8)
         .map((line) => line.trim())
         .join(' | ');
