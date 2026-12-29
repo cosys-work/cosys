@@ -5,3 +5,10 @@ node_modules/
 /addons/
 /out/
 /tests/skills/generated/
+# What working on the starter with screens leaves behind
+cosyswork/starter-ui/package-lock.json
+cosyswork/starter-ui/**/dist/
+cosyswork/starter-ui/**/target/
+cosyswork/starter-ui/**/gen/
+cosyswork/starter-ui/**/platforms/
+cosyswork/starter-ui/**/.ns-vite-build/

@@ -1,0 +1,38 @@
+{
+  "name": "my-app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc",
+    "web": "cd apps/desktop && vite",
+    "build:web": "cd apps/desktop && vite build",
+    "desktop": "cd apps/desktop && tauri dev",
+    "build:desktop": "cd apps/desktop && tauri build",
+    "android": "cd apps/phone && ns run android",
+    "ios": "cd apps/phone && ns run ios",
+    "bundle:android": "cd apps/phone && vite build --mode production -- --env.android",
+    "bundle:ios": "cd apps/phone && vite build --mode production -- --env.ios"
+  },
+  "devDependencies": {
+    "@app/host-memory": "0.0.0",
+    "@app/model": "0.0.0",
+    "@app/ui": "0.0.0",
+    "@cosys/crypto": "^0.6.0",
+    "@nativescript-community/solid-js": "2.0.1",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@solidjs/web": "2.0.6",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^24.0.0",
+    "fast-check": "^5.0.1",
+    "jsdom": "^27.0.0",
+    "solid-js": "2.0.6",
+    "typescript": "^5.9.0",
+    "undom-ng": "^1.1.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "bin": { "cosyswork": "bin/cosyswork.mjs" },
-  "files": ["bin", "src", "skills", "starter", "catalogue.json", "README.md", "LICENSE"],
+  "files": ["bin", "src", "skills", "starter", "starter-ui", "catalogue.json", "README.md", "LICENSE"],
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --test test/*.test.mjs",

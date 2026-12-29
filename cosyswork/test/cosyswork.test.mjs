@@ -153,6 +153,19 @@ test('the starter is copied whole into a new folder, and never over one in use',
   assert.throws(() => copyStarter(folder), /not empty/);
 });
 
+test('the starter with screens is copied without build leftovers, and takes a name each platform accepts', () => {
+  const folder = join(root, '2 Lists');
+  copyStarter(folder, { ui: true });
+  const read = (path) => readFileSync(join(folder, path), 'utf8');
+  assert.equal(JSON.parse(read('package.json')).name, '2-lists');
+  const desktop = JSON.parse(read('apps/desktop/src-tauri/tauri.conf.json'));
+  assert.deepEqual([desktop.productName, desktop.identifier], ['2-lists', 'com.example.app2lists']);
+  assert.match(read('apps/phone/nativescript.config.ts'), /'com\.example\.app2lists'/);
+  assert.match(read('.gitignore'), /node_modules/);
+  for (const left of ['node_modules', 'package-lock.json', 'apps/desktop/src-tauri/target', 'apps/desktop/dist'])
+    assert(!existsSync(join(folder, left)), left);
+});
+
 test('the command line lists, plans, copies and checks', () => {
   assert.match(cli(['list']).stdout, /@cosys\/peer/);
   assert.match(cli(['add', 'peer']).stderr, /no package.json/);
@@ -161,6 +174,7 @@ test('the command line lists, plans, copies and checks', () => {
   assert.match(cli(['new']).stderr, /name one folder/);
   assert.match(cli(['new', 'x', '--with', 'deno']).stderr, /runs on Node/);
   cli(['new', 'x', '--dry-run']);
+  assert.match(cli(['new', 'x', '--ui', '--dry-run']).stdout, /starter with screens/);
   assert(!existsSync(join(root, 'x')));
   put('package.json', '{}');
   const plan = cli(['add', 'peer', 'qr', 'prelay', '--dry-run']);

@@ -1,0 +1,8 @@
+{
+  "name": "@app/model",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@app/contract": "0.0.0", "@cosys/crypto": "^0.6.0", "@cosys/record": "^0.6.0", "solid-js": "2.0.6", "zod": "^4.0.0" }
+}

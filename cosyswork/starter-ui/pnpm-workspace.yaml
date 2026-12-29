@@ -1,0 +1,7 @@
+packages:
+  - packages/*
+  - apps/*
+# The packages here name each other by version, as npm, yarn and bun expect.
+linkWorkspacePackages: true
+# NativeScript and Tauri look for what they need in one node_modules folder.
+nodeLinker: hoisted

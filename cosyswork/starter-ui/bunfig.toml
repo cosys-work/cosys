@@ -1,0 +1,3 @@
+# NativeScript and Tauri look for what they need in one node_modules folder.
+[install]
+linker = "hoisted"

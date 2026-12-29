@@ -1,0 +1,20 @@
+[package]
+name = "my-app"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[lib]
+name = "app_lib"
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# The key goes to Windows Credential Manager, the macOS keychain, or the Secret Service on Linux.
+keyring = { version = "3.6", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }

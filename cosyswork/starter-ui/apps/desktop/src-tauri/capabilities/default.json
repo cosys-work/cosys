@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The window may call this app's own commands, and no plugin.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
