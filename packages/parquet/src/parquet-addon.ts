@@ -18,9 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import type { SqlValue } from '@quereus/quereus';
-
-import type { ParquetBridge, ParquetFilter } from './parquet-module.ts';
+import type { ParquetBridge, ParquetFilter, ParquetValue } from './parquet-bridge.ts';
 
 interface ParquetAddon {
   parquetSchema(path: string): string;
@@ -80,7 +78,7 @@ export class AddonParquetBridge implements ParquetBridge {
     fileUri: string,
     projectedColumns: readonly string[],
     filters: readonly ParquetFilter[],
-  ): AsyncIterable<readonly SqlValue[]> {
+  ): AsyncIterable<readonly ParquetValue[]> {
     const wire = filters.map((f) => ({
       column: f.column,
       op: f.op,
@@ -93,7 +91,7 @@ export class AddonParquetBridge implements ParquetBridge {
   }
 }
 
-const revive = (value: unknown): SqlValue => {
+const revive = (value: unknown): ParquetValue => {
   if (
     value !== null &&
     typeof value === 'object' &&
@@ -101,5 +99,5 @@ const revive = (value: unknown): SqlValue => {
     Array.isArray((value as { $bytes?: unknown }).$bytes)
   )
     return Uint8Array.from((value as { $bytes: number[] }).$bytes);
-  return value as SqlValue;
+  return value as ParquetValue;
 };

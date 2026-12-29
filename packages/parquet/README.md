@@ -1,30 +1,25 @@
 # @cosys/parquet
 
-A read-only Parquet virtual table for Quereus, and the bridge that decodes real files behind it.
+Reads local Parquet files in TypeScript, taking only the columns and rows you name.
 
 npm installs the addon for Linux (glibc, x64 and arm64), macOS (x64 and arm64) and Windows (x64). Elsewhere, build it from `crates/`. The npm package is compiled JavaScript, so plain Node.js runs it.
 
 For a coding agent: [`skills/cosys-parquet/SKILL.md`](skills/cosys-parquet/SKILL.md) says how to build the addon and has short examples and the rules to keep.
 
-`ParquetModule` registers on a Quereus database: create a table with declared columns
-`USING parquet(fileUri='…')`, and reads scan the file through a `ParquetBridge` adapter with
-column projection and pushed filters. Writes are refused; dropping the table forgets the
-registration and touches no file. The adapter shipped here, `AddonParquetBridge`, decodes local
-files through the `cosys-parquet` Rust addon in this repository (Arrow and Parquet 59.3, the
-versions DataFusion 55.2 carries), built and placed at `native/parquet.node` beside `src/`, or
-named by `VT_PARQUET_ADDON`. Where no addon is found the loader returns null and the caller
-decides whether that is fatal.
+`AddonParquetBridge` gives a file's columns and row count, and scans its rows with a choice of columns and filters, which the addon applies while it reads. It decodes with Arrow and Parquet 59.3, the versions DataFusion 55.2 carries. A build of your own goes at `native/parquet.node` beside `src/`, or anywhere `VT_PARQUET_ADDON` names. Where no addon is found the loader returns null, and you decide whether that is fatal.
 
 ```ts
-import { Database } from "@quereus/quereus";
-import { AddonParquetBridge, loadParquetAddon, openParquetDatabase } from "@cosys/parquet";
+import { AddonParquetBridge, loadParquetAddon } from "@cosys/parquet";
 
 const addon = loadParquetAddon();
 if (!addon) throw new Error("no addon for this platform");
-const db = openParquetDatabase(new AddonParquetBridge(addon));
-await db.exec(`CREATE TABLE cold (a integer, b text) USING parquet(fileUri='cold.parquet')`);
-for await (const row of db.eval("SELECT b FROM cold WHERE a > 1")) console.log(row);
+const parquet = new AddonParquetBridge(addon);
+console.log(await parquet.getSchema("cold.parquet"));
+const filters = [{ column: "a", op: ">", values: [1] }] as const;
+for await (const [b] of parquet.scan("cold.parquet", ["b"], filters)) console.log(b);
 ```
+
+For SQL over a folder of Parquet files, use `@cosys/arrow-flight`. For SQL over rows you have read, use `@cosys/datafusion`.
 
 Apache-2.0.
 
@@ -50,7 +45,7 @@ Apache-2.0.
 | `@cosys/macer`        | The MACER records in TypeScript: types, CBOR codecs over `@cosys/cbor`, validity checks and JSON.                                                                                                                                              | [jsr](https://jsr.io/@cosys/macer)        | [npm](https://www.npmjs.com/package/@cosys/macer)        |
 | `@cosys/func`         | A small functional standard library: `pipe`, `Maybe`, `Result`, `List`, `Task`, monoids and groups, and their laws as code that checks them, with a tutorial. No dependencies.                                                                 | [jsr](https://jsr.io/@cosys/func)         | [npm](https://www.npmjs.com/package/@cosys/func)         |
 | `@cosys/graphoidal`   | Graphs, hypergraphs and the categories they generate, on `@cosys/func`: search, shortest paths, topological order, paths and walks, with a tutorial.                                                                                           | [jsr](https://jsr.io/@cosys/graphoidal)   | [npm](https://www.npmjs.com/package/@cosys/graphoidal)   |
-| `@cosys/parquet`      | Local Parquet files as read-only SQL tables in Quereus, with columns and filters pushed down to a native addon, installed for you on the common platforms.                                                                                     | [jsr](https://jsr.io/@cosys/parquet)      | [npm](https://www.npmjs.com/package/@cosys/parquet)      |
+| `@cosys/parquet`      | Reads local Parquet files, only the columns and rows you name, through a native addon, installed for you on the common platforms.                                                                                                              | [jsr](https://jsr.io/@cosys/parquet)      | [npm](https://www.npmjs.com/package/@cosys/parquet)      |
 | `@cosys/arrow-flight` | Starts an Arrow Flight SQL server on this machine over a folder of Parquet files, behind a token, through a native addon, installed for you on the common platforms.                                                                           | [jsr](https://jsr.io/@cosys/arrow-flight) | [npm](https://www.npmjs.com/package/@cosys/arrow-flight) |
 | `@cosys/datafusion`   | SQL and Substrait queries over tables you pass in, run by DataFusion through a native addon, installed for you on the common platforms. Queries only.                                                                                          | [jsr](https://jsr.io/@cosys/datafusion)   | [npm](https://www.npmjs.com/package/@cosys/datafusion)   |
 

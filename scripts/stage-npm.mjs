@@ -27,7 +27,7 @@ const REPOSITORY = 'https://github.com/cosys-work/cosys.git';
 
 /** What npm shows under each package's name, by its folder in `packages/`. */
 const DESCRIPTIONS = {
-  parquet: 'Reads local Parquet files as read-only SQL tables in Quereus, fetching only the columns and rows a query asks for.',
+  parquet: 'Reads local Parquet files in TypeScript, fetching only the columns and rows you ask for.',
   'arrow-flight': 'Serves a folder of Parquet files to other programs on the same machine as an Arrow Flight SQL server, behind a token.',
   datafusion: 'Runs SQL and Substrait queries over tables you pass in from TypeScript, with Apache DataFusion. Queries only.',
   piroh: 'Direct, encrypted connections between two devices for @cosys/peer in Node.js, Bun and Deno, through one relay you name.',
