@@ -64,6 +64,8 @@ the results for parties on different versions and for bounded storage, under the
 
 The packages are developed here, in the open. Issues and pull requests are welcome for the packages, the crates, `cosyswork` and the proofs.
 
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to check a change and what a pull request needs. [GOVERNANCE.md](GOVERNANCE.md) says who decides what, and [MAINTAINERS.md](MAINTAINERS.md) lists the maintainers. Report a security problem privately, as [SECURITY.md](SECURITY.md) describes.
+
 Make changes to a package in `packages/`. The copies in `npm/` are written from it by `node scripts/build-npm.mjs`, so run that after a change and commit both; never edit `npm/` by hand. Each package's tests are in `packages/<name>/tests/`, and `npx vitest run` runs them all, with the examples in the skills and tutorials; `.github/workflows/checks.yml` has the install line they need. The workflow in `.github/workflows/publish.yml` publishes each release to JSR and npm with provenance, so every version links back to the commit that built it.
 
 ## Licence
