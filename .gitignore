@@ -4,3 +4,4 @@ node_modules/
 .stage/
 /addons/
 /out/
+/tests/skills/generated/

@@ -40,20 +40,32 @@ const native = [
 
 export default defineConfig({
   test: {
-    projects: readdirSync(packages)
-      .filter((folder) => existsSync(join(packages, folder, 'tests')))
-      .map((folder) => ({
-        resolve: { alias: folder === 'peer' ? [...native, ...alias] : alias },
+    projects: [
+      {
+        resolve: { alias },
         test: {
-          name: folder,
-          root: join(packages, folder),
+          name: 'skills',
+          root: import.meta.dirname,
           environment: 'node',
-          include: ['tests/**/*.test.ts'],
-          exclude: DENO.filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1)),
-          testTimeout: 30_000,
-          // Peer names no kind of record; its suites load a small modality that registers some.
-          setupFiles: folder === 'peer' ? ['tests/modality.ts'] : [],
+          include: ['tests/skills/*.test.ts'],
+          testTimeout: 120_000,
         },
-      })),
+      },
+      ...readdirSync(packages)
+        .filter((folder) => existsSync(join(packages, folder, 'tests')))
+        .map((folder) => ({
+          resolve: { alias: folder === 'peer' ? [...native, ...alias] : alias },
+          test: {
+            name: folder,
+            root: join(packages, folder),
+            environment: 'node',
+            include: ['tests/**/*.test.ts'],
+            exclude: DENO.filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1)),
+            testTimeout: 30_000,
+            // Peer names no kind of record; its suites load a small modality that registers some.
+            setupFiles: folder === 'peer' ? ['tests/modality.ts'] : [],
+          },
+        })),
+    ],
   },
 });

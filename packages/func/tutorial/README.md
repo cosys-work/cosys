@@ -14,4 +14,4 @@ Nine short chapters. Each one introduces an idea, shows the part of `@cosys/func
 
 Then go on to [`@cosys/graphoidal`](../../graphoidal/tutorial/README.md), which builds graphs and categories from these parts.
 
-A comment that starts with `// =>` shows what the line above it gives. In the CoSys repository, `npm run skills:check` compiles and runs every example here and compares the answers.
+A comment that starts with `// =>` shows what the line above it gives. In the CoSys repository, `npx vitest run --project skills` compiles and runs every example here and compares the answers.
