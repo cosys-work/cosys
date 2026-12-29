@@ -4,12 +4,8 @@
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
-    "./parquet-module": "./src/parquet-module.ts",
+    "./parquet-bridge": "./src/parquet-bridge.ts",
     "./parquet-addon": "./src/parquet-addon.ts"
-  },
-  "imports": {
-    "@quereus/quereus": "npm:@quereus/quereus@6.1.1",
-    "@quereus/quereus/": "npm:/@quereus/quereus@6.1.1/"
   },
   "publish": {
     "include": [

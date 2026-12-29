@@ -1,2 +1,2 @@
-export * from './parquet-module.ts';
+export * from './parquet-bridge.ts';
 export * from './parquet-addon.ts';

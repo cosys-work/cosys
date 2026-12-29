@@ -108,7 +108,7 @@ jobs:
       - name: Stage the addon-backed packages
         if: ${{ inputs.addons_run != '' }}
         run: |
-          npm install --no-save --no-package-lock --ignore-scripts typescript@6.0.3 @types/node@24 @quereus/quereus@6.1.1
+          npm install --no-save --no-package-lock --ignore-scripts typescript@6.0.3 @types/node@24
           for dir in addons/addons-*/; do mv "$dir" "addons/$(basename "$dir" | sed 's/^addons-//')"; done
           node scripts/stage-npm.mjs --addons addons
 
