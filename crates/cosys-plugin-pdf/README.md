@@ -17,7 +17,7 @@ read the same output.
 
 ## Building
 
-The build is reproducible: rustc 1.98.1, `--locked`, the crate's release profile, and every local
+The build is reproducible: rustc 1.101.0, `--locked`, the crate's release profile, and every local
 path remapped (`scripts/build-plugins.mjs` in the repository). The bytes an app ships are pinned by
 SHA-256 in `@cosys/plugins`' `core.ts`.
 
