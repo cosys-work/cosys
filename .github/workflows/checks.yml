@@ -42,8 +42,10 @@ jobs:
           packages/log/tests/logger-sink-failure-recovery.test.ts
           packages/peer/tests/honour-erasure-post-request-rows.test.ts
 
+      # With the tool that publish.yml uses. It brings its own Deno, which wants more types written out
+      # than the newest one does.
       - name: JSR would take the workspace
-        run: deno publish --dry-run --no-lock
+        run: npx --yes jsr@0.14.3 publish --dry-run
 
       # From here on there is a node_modules, which Deno would otherwise read.
       - name: Install what the packages and their suites need
