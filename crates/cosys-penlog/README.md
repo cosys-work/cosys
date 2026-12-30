@@ -8,7 +8,7 @@ This crate reads and writes the same files as [`@cosys/penlog`](https://www.npmj
 
 ```toml
 [dependencies]
-cosys-penlog = { version = "0.1", features = ["sqlcipher"] }
+cosys-penlog = { version = "0.2", features = ["sqlcipher"] }
 ```
 
 ## What is in it

@@ -29,13 +29,16 @@ export function follows(b, a) {
         return subjectOf(a) === subjectOf(b) && a.cut.every((id, i) => b.cut[i] === id);
     return canonicalJson(a) === canonicalJson(b);
 }
+/** Whether two commitments on one subject cannot both hold. */
 export const conflicts = (a, b) => subjectOf(a) === subjectOf(b) && !follows(a, b) && !follows(b, a);
+/** The concepts that a commitment settles. */
 export const conceptsOf = (b) => b.kind === 'close' ? b.concepts : [b.concept];
 /** The rules a commitment must meet: the seal of every concept it settles. `null` if one has none. */
 export function rulesOf(schema, b) {
     const rules = conceptsOf(b).map((c) => modelOf(schema, c)?.seal);
     return rules.length > 0 && rules.every((r) => r !== undefined) ? rules : null;
 }
+/** The keys that may sign under a seal rule. */
 export const signersOf = (r) => r.kind === 'quorum' ? r.parties : r.kind === 'witness' ? r.witnesses : [r.lessee];
 const isText = (x) => typeof x === 'string' && x !== '';
 const isTexts = (x) => Array.isArray(x) && x.every(isText) && new Set(x).size === x.length;
@@ -73,10 +76,12 @@ export function commitmentRefusal(schema, x) {
             return 'is no kind of commitment';
     }
 }
+/** The concepts and entities that a close covers. */
 export const scopeOfClose = (b) => ({
     concepts: b.concepts,
     entities: b.entities,
 });
+/** The commitments among these records, and the attestations to each. */
 export function ballotOf(records) {
     const commitments = records.filter((r) => r.concept === COMMITMENT);
     const byId = new Map(commitments.map((c) => [c.id, c.body]));

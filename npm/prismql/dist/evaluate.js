@@ -82,6 +82,7 @@ function passes(v, t) {
         ? k === 'not' || k === 'notIn' || (k === 'isSet' && x === false)
         : TESTS[k](v, x));
 }
+/** Whether a record passes a filter, given what is held. `live` leaves out related records that were replaced or ended. */
 export function matches(h, m, r, w, live) {
     return Object.entries(w).every(([k, v]) => {
         if (k === 'AND')

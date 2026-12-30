@@ -1,6 +1,6 @@
 {
   "name": "@cosys/penlog",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "An append-only database of signed, encrypted records that syncs without a server that decides. Records can be redacted, answers say whether they can still change, and it runs on SQLite, Postgres, RocksDB or DuckDB.",
   "ring": [
     "MA"
@@ -25,10 +25,10 @@
     }
   },
   "dependencies": {
-    "@cosys/cbor": "0.7.0",
-    "@cosys/crypto": "0.7.0",
-    "@cosys/meta": "0.7.0",
-    "@cosys/prismql": "0.7.0"
+    "@cosys/cbor": "0.8.0",
+    "@cosys/crypto": "0.8.0",
+    "@cosys/meta": "0.8.0",
+    "@cosys/prismql": "0.8.0"
   },
   "files": [
     "dist",

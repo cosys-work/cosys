@@ -1,6 +1,6 @@
 {
   "name": "@cosys/bridge",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "license": "Apache-2.0",
   "exports": {
     "./codec": "./src/codec.ts",

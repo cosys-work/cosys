@@ -60,6 +60,7 @@ import { storeOf, type HasStore, type Store } from './store.ts';
 
 type Awaitable<T> = T | Promise<T>;
 
+/** What a key may do with an entity's records. */
 export type Ability = 'read' | 'write';
 
 /** Who may do what. `tupleAccess` answers from relation tuples. */
@@ -84,6 +85,7 @@ export const tupleAccess = (grants: (() => PenLog) | HasStore, namespace: Namesp
   };
 };
 
+/** What an engine is given: its schema and store, and what it cannot know by itself. */
 export interface EngineOptions<S extends Schema> {
   readonly schema: S;
   /** Where the records are kept: a store, or a PenLog as `PenLog.open` gives it, plain or sealed. */
@@ -97,6 +99,7 @@ export interface EngineOptions<S extends Schema> {
   readonly authentic: (r: Rec) => Awaitable<boolean>;
 }
 
+/** Why a request was refused, for a program to act on. */
 export type RefusalCode =
   | 'bad-request'
   | 'not-allowed'
@@ -107,6 +110,7 @@ export type RefusalCode =
   | 'not-a-signer'
   | 'already-attested';
 
+/** A request that was refused: its code, and the reason in words. */
 export interface Refusal {
   readonly kind: 'refusal';
   readonly code: RefusalCode;
@@ -157,6 +161,7 @@ export type ReadOutcome<T = unknown> =
   | { readonly kind: 'deferral'; readonly needs: 'records'; readonly missing: readonly string[] }
   | Refusal;
 
+/** What a write gives: the record that was added, or a refusal. */
 export type WriteOutcome<T = Row> =
   | {
       readonly kind: 'effect';
@@ -167,8 +172,10 @@ export type WriteOutcome<T = Row> =
     }
   | Refusal;
 
+/** What any request gives. */
 export type Outcome = ReadOutcome | WriteOutcome;
 
+/** Which records from elsewhere were let in, and why each of the others was not. */
 export interface Admitted {
   readonly admitted: readonly string[];
   readonly refused: readonly { readonly id: string; readonly reason: string }[];
@@ -176,6 +183,7 @@ export interface Admitted {
 
 const refuse = (code: RefusalCode, reason: string): Refusal => ({ kind: 'refusal', code, reason });
 
+/** Answers requests over a store. Each is checked against the schema and the access rule before anything is read or written. */
 export class Engine<const S extends Schema = Schema> {
   readonly schema: S;
   private readonly o: EngineOptions<S>;

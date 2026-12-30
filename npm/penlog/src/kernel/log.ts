@@ -24,7 +24,7 @@
 
 import { bytesToHex, randomKey } from '@cosys/crypto';
 import { PenError, type Rec } from '@cosys/meta';
-import { inScan, type Scan, type Store } from '@cosys/prismql';
+import { ATTEST, canonicalJson, COMMITMENT, inScan, type Scan, type Store } from '@cosys/prismql';
 
 import { Cache } from './cache';
 import type { Engine, Entry } from './engine';
@@ -40,6 +40,7 @@ import {
   type Takes,
 } from './interest';
 import type { Remote, TileSource, Tail } from './remote';
+import type { Content } from './sealed';
 import { Together } from './together';
 import {
   decodeTile,
@@ -52,6 +53,9 @@ import {
   type Shapes,
   type Tile,
 } from './tile';
+
+/** PrismQL's own records, which every log keeps open. A sealed one reads them once their author's signature is held too. */
+export const OPEN: ReadonlySet<string> = new Set([COMMITMENT, ATTEST]);
 
 /** Lowest and highest value allowed, either of them open. */
 export type Range = readonly [low: number | null, high: number | null];
@@ -86,6 +90,13 @@ export interface LogOptions {
    * Every device has to answer alike on the same records, or they come to hold different logs.
    */
   readonly door: (r: Rec) => DoorAnswer;
+  /**
+   * Reads what a record of this concept holds, as a sealed log's does (`kindsOf`), after the door has let its author in. A
+   * record is kept as it was given, since its id was made of that, so one that is read as something else is refused: a
+   * default that was filled in, say. Give `append` what the kind reads. A concept it does not know waits, and a later
+   * version that knows it takes it at the next pull. Without this, records hold what they are given.
+   */
+  readonly content?: (concept: string, content: Content) => Content | null;
   /**
    * What to take from others, everything when absent. A tile comes whole, with whatever else is in it, and
    * what is appended here is kept either way. It may be widened when the log is next opened, and the next
@@ -303,6 +314,7 @@ export class Log implements Store, Readable {
   readonly store: Store = this;
   private readonly engine: Engine;
   private readonly door: LogOptions['door'];
+  private readonly content: LogOptions['content'];
   readonly shapes: Shapes;
   private readonly filters: boolean;
   /** What this log takes from others, or `null` for everything. */
@@ -321,6 +333,7 @@ export class Log implements Store, Readable {
   constructor(options: LogOptions) {
     this.engine = options.engine;
     this.door = options.door;
+    this.content = options.content;
     this.shapes = options.shapes ?? {};
     this.filters = options.filters ?? true;
     this.interest = options.interest ? interestOf(options.interest) : null;
@@ -342,11 +355,34 @@ export class Log implements Store, Readable {
       const same = texts.get(r.id);
       if (same !== undefined && same !== text) throw conflict(r.id);
       if (same !== undefined) continue;
-      const no = turnedAway(r.id, this.door(JSON.parse(text) as Rec));
+      const no = this.judged(JSON.parse(text) as Rec);
       if (no) throw no;
       texts.set(r.id, text);
     }
     if (texts.size > 0) await this.writes.add(texts, texts.size);
+  }
+
+  /** Why a record may not come in, by its door and then by what it holds, or `null`. What is refused for good comes first. */
+  private judged(r: Rec): PenError | null {
+    const no = turnedAway(r.id, this.door(r));
+    if (!this.content || OPEN.has(r.concept) || (no && !(no instanceof NotYetError))) return no;
+    const { id, concept, entity, body } = r;
+    let read: Content | null;
+    let same: boolean;
+    try {
+      read = this.content(concept, { entity, body });
+      same =
+        read === null ||
+        canonicalJson({ entity: read.entity, body: read.body }) === canonicalJson({ entity, body });
+    } catch (e) {
+      return new PenError(`${id} is refused: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (read === null) return no ?? new NotYetError(`${id} waits: ${concept} is not known here`);
+    return same
+      ? no
+      : new PenError(
+          `${id} is refused: ${concept} reads it as something else, so save what it reads`,
+        );
   }
 
   /** Writes what several callers gave, in one write. One with a conflict fails, and the others do not. */
@@ -1005,7 +1041,7 @@ export class Log implements Store, Readable {
           // Packed again by another device, it passed the door when it first came.
           const have = known.get(r.id);
           if (have && textOf(have) === textOf(r)) continue;
-          const no = turnedAway(r.id, this.door(r));
+          const no = this.judged(r);
           // Looked at to the end: a record that is refused for good refuses the tile for good.
           if (no instanceof NotYetError) later ??= no;
           else if (no) throw no;

@@ -11,7 +11,7 @@ import { Log, type LogOptions } from './log.js';
 import { SealedLog, type SealedLogOptions } from './sealed.js';
 /** A log whose records are open. */
 export interface PlainOptions extends LogOptions {
-    /** `null` to hold a sealed log's records without its keys, as a relay does. They stay closed. */
+    /** `null` to hold a sealed log's records without its keys, as a relay does. They stay closed, so it takes no `content`. */
     readonly vault?: null;
 }
 export interface OpensPenLog {

@@ -23,12 +23,14 @@
  */
 import { bytesToHex, randomKey } from '@cosys/crypto';
 import { PenError } from '@cosys/meta';
-import { inScan } from '@cosys/prismql';
+import { ATTEST, canonicalJson, COMMITMENT, inScan } from '@cosys/prismql';
 import { Cache } from './cache.js';
 import { filterOf, mayMatch } from './filter.js';
 import { covers as coversAll, interestOf, lackOf, markOf, wantedBy, } from './interest.js';
 import { Together } from './together.js';
 import { decodeTile, packTile, sizeIn, textOf, TileError, unfit, } from './tile.js';
+/** PrismQL's own records, which every log keeps open. A sealed one reads them once their author's signature is held too. */
+export const OPEN = new Set([COMMITMENT, ATTEST]);
 /** Said by a door of a record that what is held now does not allow, such as before its grant has come. */
 export const NOT_YET = Symbol('not yet');
 /** A door said `NOT_YET`. The same record may be let in later. */
@@ -100,6 +102,7 @@ export class Log {
     store = this;
     engine;
     door;
+    content;
     shapes;
     filters;
     /** What this log takes from others, or `null` for everything. */
@@ -114,6 +117,7 @@ export class Log {
     constructor(options) {
         this.engine = options.engine;
         this.door = options.door;
+        this.content = options.content;
         this.shapes = options.shapes ?? {};
         this.filters = options.filters ?? true;
         this.interest = options.interest ? interestOf(options.interest) : null;
@@ -135,13 +139,36 @@ export class Log {
                 throw conflict(r.id);
             if (same !== undefined)
                 continue;
-            const no = turnedAway(r.id, this.door(JSON.parse(text)));
+            const no = this.judged(JSON.parse(text));
             if (no)
                 throw no;
             texts.set(r.id, text);
         }
         if (texts.size > 0)
             await this.writes.add(texts, texts.size);
+    }
+    /** Why a record may not come in, by its door and then by what it holds, or `null`. What is refused for good comes first. */
+    judged(r) {
+        const no = turnedAway(r.id, this.door(r));
+        if (!this.content || OPEN.has(r.concept) || (no && !(no instanceof NotYetError)))
+            return no;
+        const { id, concept, entity, body } = r;
+        let read;
+        let same;
+        try {
+            read = this.content(concept, { entity, body });
+            same =
+                read === null ||
+                    canonicalJson({ entity: read.entity, body: read.body }) === canonicalJson({ entity, body });
+        }
+        catch (e) {
+            return new PenError(`${id} is refused: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        if (read === null)
+            return no ?? new NotYetError(`${id} waits: ${concept} is not known here`);
+        return same
+            ? no
+            : new PenError(`${id} is refused: ${concept} reads it as something else, so save what it reads`);
     }
     /** Writes what several callers gave, in one write. One with a conflict fails, and the others do not. */
     async writeAll(given) {
@@ -764,7 +791,7 @@ export class Log {
                     const have = known.get(r.id);
                     if (have && textOf(have) === textOf(r))
                         continue;
-                    const no = turnedAway(r.id, this.door(r));
+                    const no = this.judged(r);
                     // Looked at to the end: a record that is refused for good refuses the tile for good.
                     if (no instanceof NotYetError)
                         later ??= no;

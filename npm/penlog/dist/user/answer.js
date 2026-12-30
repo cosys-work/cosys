@@ -5,9 +5,11 @@
  * @module
  */
 import { cluesOf } from '../kernel/filter.js';
+import { closedRows } from '../kernel/log.js';
 import { proposed } from './lookup.js';
 import { matches } from './json.js';
 import { cutOf, lostIn, only } from './table.js';
+const SUPERSEDES = 'supersedes';
 export const settled = (value, parts) => ({
     standing: 'settled',
     value,
@@ -50,3 +52,57 @@ export async function among(log, concept, f) {
         };
     });
 }
+/** The corrections in a tile, as the row and the record it supersedes. A tile never changes. */
+const corrections = new WeakMap();
+function correctionsIn(tile) {
+    let all = corrections.get(tile);
+    if (!all) {
+        all = Array.from({ length: tile.count }, (_, at) => at).flatMap((at) => tile.refs(at).flatMap((x) => (x.role === SUPERSEDES ? [[at, x.target]] : [])));
+        corrections.set(tile, all);
+    }
+    return all;
+}
+/**
+ * The records of a concept that another of it supersedes. All of it is looked through: a correction may be
+ * stamped later than what it corrects, be about another entity, or have been redacted since.
+ */
+export async function superseded(log, concept, asOf) {
+    const old = new Set();
+    const parts = await log.parts([concept], asOf === undefined ? {} : { '@stamp': [null, asOf] });
+    for (const { tile, rows, closed } of parts) {
+        const found = correctionsIn(tile);
+        if (found.length === 0)
+            continue;
+        const here = new Set([...rows, ...closedRows(closed)]);
+        for (const [at, target] of found)
+            if (here.has(at) && (asOf === undefined || tile.stamps[at] <= asOf))
+                old.add(target);
+    }
+    return old;
+}
+/** The parts without the rows of these records. */
+export const without = (parts, old) => old.size === 0
+    ? [...parts]
+    : parts.map((p) => ({ ...p, rows: p.rows.filter((at) => !old.has(p.tile.ids[at])) }));
+/** As `among`, of the version asked for. */
+export async function amongNow(log, concept, f) {
+    const { current, asOf, ...rest } = f;
+    const to = Math.min(f.to ?? Infinity, asOf ?? Infinity);
+    const parts = await among(log, concept, { ...rest, ...(to !== Infinity && { to }) });
+    return current ? without(parts, await superseded(log, concept, asOf)) : parts;
+}
+/** Parts read one after another as one set of records, each once. */
+export function together(parts) {
+    const all = new Map();
+    for (const part of parts) {
+        const had = all.get(part.tile.id);
+        if (had)
+            for (const at of part.rows)
+                had.rows.add(at);
+        else
+            all.set(part.tile.id, { part, rows: new Set(part.rows) });
+    }
+    return [...all.values()].map(({ part, rows }) => ({ ...part, rows: [...rows] }));
+}
+/** The answer with the standing that its version gives it. */
+export const standing = (q, value, parts) => (q.current ? asHeld(value, parts) : settled(value, parts));

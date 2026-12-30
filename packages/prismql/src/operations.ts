@@ -9,6 +9,7 @@
 import { MAX_DEPTH, OPS, SCALAR_COLUMNS, testsOf, type Op } from './request.ts';
 import { modelOf, type Field, type Model, type Schema } from './schema.ts';
 
+/** A JSON Schema. */
 export type JsonSchema = boolean | { readonly [keyword: string]: unknown };
 
 /** One operation on one concept. */

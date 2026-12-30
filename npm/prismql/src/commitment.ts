@@ -17,6 +17,7 @@ import { canonicalJson } from './json';
 import { ATTEST, COMMITMENT, modelOf, type Schema } from './schema';
 import type { Scalar } from './request';
 
+/** What a commitment says, by its kind. */
 export type CommitmentBody =
   /** Only the records in `cut` count for reads under `name`. */
   | {
@@ -61,9 +62,11 @@ export function follows(b: CommitmentBody, a: CommitmentBody): boolean {
   return canonicalJson(a) === canonicalJson(b);
 }
 
+/** Whether two commitments on one subject cannot both hold. */
 export const conflicts = (a: CommitmentBody, b: CommitmentBody): boolean =>
   subjectOf(a) === subjectOf(b) && !follows(a, b) && !follows(b, a);
 
+/** The concepts that a commitment settles. */
 export const conceptsOf = (b: CommitmentBody): readonly string[] =>
   b.kind === 'close' ? b.concepts : [b.concept];
 
@@ -73,6 +76,7 @@ export function rulesOf(schema: Schema, b: CommitmentBody): readonly SealRule[] 
   return rules.length > 0 && rules.every((r) => r !== undefined) ? rules : null;
 }
 
+/** The keys that may sign under a seal rule. */
 export const signersOf = (r: SealRule): readonly string[] =>
   r.kind === 'quorum' ? r.parties : r.kind === 'witness' ? r.witnesses : [r.lessee];
 
@@ -109,6 +113,7 @@ export function commitmentRefusal(schema: Schema, x: unknown): string | null {
   }
 }
 
+/** The concepts and entities that a close covers. */
 export const scopeOfClose = (b: Extract<CommitmentBody, { kind: 'close' }>): Scope => ({
   concepts: b.concepts,
   entities: b.entities,
@@ -124,6 +129,7 @@ export interface Ballot {
   }[];
 }
 
+/** The commitments among these records, and the attestations to each. */
 export function ballotOf(records: readonly Rec[]): Ballot {
   const commitments = records.filter((r) => r.concept === COMMITMENT) as Rec<CommitmentBody>[];
   const byId = new Map(commitments.map((c) => [c.id, c.body]));

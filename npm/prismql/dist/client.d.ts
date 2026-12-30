@@ -53,6 +53,7 @@ type TestOf<V> = V | ({
     notIn?: readonly V[];
     isSet?: boolean;
 } & OrderedTests<V>);
+/** A filter on one concept's rows, typed by its schema. */
 export type WhereOf<S extends Schema, M extends Model> = {
     AND?: readonly WhereOf<S, M>[];
     OR?: readonly WhereOf<S, M>[];
@@ -66,6 +67,7 @@ export type WhereOf<S extends Schema, M extends Model> = {
         [Q in 'some' | 'none' | 'every']?: WhereOf<S, Target<S, Relations<M>[K]>>;
     };
 };
+/** The related rows a read brings along, typed by its schema. */
 export type IncludeOf<S extends Schema, M extends Model> = {
     [K in keyof Relations<M>]?: true | {
         include?: IncludeOf<S, Target<S, Relations<M>[K]>>;
@@ -77,6 +79,7 @@ export type Numbers<M extends Model> = {
         type: 'number';
     } ? K : never;
 }[keyof M['fields']];
+/** What `findMany` takes for one concept. */
 export interface FindManyOf<S extends Schema, M extends Model> extends ReadOptions {
     where?: WhereOf<S, M>;
     select?: {
@@ -88,6 +91,7 @@ export interface FindManyOf<S extends Schema, M extends Model> extends ReadOptio
     }[];
     take?: number;
 }
+/** What `aggregate` takes for one concept. */
 export interface AggregateOf<S extends Schema, M extends Model> extends ReadOptions {
     where?: WhereOf<S, M>;
     _count?: true;
@@ -192,6 +196,7 @@ export type Delegate<S extends Schema, M extends Model> = {
         id: string;
     }>>;
 } : unknown);
+/** Every concept of a schema with the operations that it allows. */
 export type Client<S extends Schema> = {
     readonly [N in keyof S]: Delegate<S, ModelAt<S, N>>;
 };
