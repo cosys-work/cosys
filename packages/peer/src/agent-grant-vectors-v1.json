@@ -1,0 +1,233 @@
+{
+  "about": "mayAct (ADR-49 §5): the assertions held, who holds the role, the act, and the answer.",
+  "directory": [
+    "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+  ],
+  "at": 1798632000000,
+  "cases": [
+    {
+      "name": "a vetted reviewer votes",
+      "act": {
+        "key": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+        "reserved": true,
+        "area": "review"
+      },
+      "role": [
+        "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+      ],
+      "assertions": [
+        {
+          "id": "01KDQ000000000000000000001",
+          "kind": "assert",
+          "deviceId": "device-1",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"vetted_by\",\"refs\":[{\"role\":\"subject\",\"to\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\"},\"signer\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"signature\":\"02a04ae87bb32c6a4e2d8a250510d327b4b2cf1cdb408eb7863431e680595f386695829b85008186083b84f62d1511cb0c781789f61834329165c585be44c309\"}"
+        }
+      ],
+      "answer": {
+        "as": "person"
+      }
+    },
+    {
+      "name": "a vetted key without the role",
+      "act": {
+        "key": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "reserved": true,
+        "area": "review"
+      },
+      "role": [],
+      "assertions": [
+        {
+          "id": "01KDQ000000000000000000002",
+          "kind": "assert",
+          "deviceId": "device-1",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"vetted_by\",\"refs\":[{\"role\":\"subject\",\"to\":\"ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\"},\"signer\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"signature\":\"ee88198cd8bb00d5c90069ad51a605909bb45e98f0468563129559fde82c5facba38cc1a262146cc8f5a196bf40c2cc5a882579418fa768799efbff3f8264702\"}"
+        }
+      ],
+      "answer": {
+        "refused": "no_role"
+      }
+    },
+    {
+      "name": "a key nobody vetted",
+      "act": {
+        "key": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "reserved": true,
+        "area": "review"
+      },
+      "role": [
+        "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c"
+      ],
+      "assertions": [
+        {
+          "id": "01KDQ000000000000000000001",
+          "kind": "assert",
+          "deviceId": "device-1",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"vetted_by\",\"refs\":[{\"role\":\"subject\",\"to\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\"},\"signer\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"signature\":\"02a04ae87bb32c6a4e2d8a250510d327b4b2cf1cdb408eb7863431e680595f386695829b85008186083b84f62d1511cb0c781789f61834329165c585be44c309\"}"
+        }
+      ],
+      "answer": {
+        "refused": "not_vetted"
+      }
+    },
+    {
+      "name": "an agent drafts",
+      "act": {
+        "key": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "reserved": false,
+        "area": "draft",
+        "grant": "01KDQ000000000000000000003"
+      },
+      "role": [
+        "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+      ],
+      "assertions": [
+        {
+          "id": "01KDQ000000000000000000001",
+          "kind": "assert",
+          "deviceId": "device-1",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"vetted_by\",\"refs\":[{\"role\":\"subject\",\"to\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\"},\"signer\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"signature\":\"02a04ae87bb32c6a4e2d8a250510d327b4b2cf1cdb408eb7863431e680595f386695829b85008186083b84f62d1511cb0c781789f61834329165c585be44c309\"}"
+        },
+        {
+          "id": "01KDQ000000000000000000003",
+          "kind": "assert",
+          "deviceId": "device-2",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"agent_for\",\"refs\":[{\"role\":\"subject\",\"to\":\"ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\",\"validUntil\":\"2026-12-31T10:00:00Z\",\"areas\":[\"draft\"]},\"signer\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"signature\":\"ffb1df62069e8065a80e8f9a45b83d35d621bba798bd5c244531cefea043ec506e7e03edfb191400041a4d2436020c82c441aadce138312f44aae5f80a79000c\"}"
+        }
+      ],
+      "answer": {
+        "as": "agent",
+        "for": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+        "grant": "01KDQ000000000000000000003"
+      }
+    },
+    {
+      "name": "an agent votes",
+      "act": {
+        "key": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "reserved": true,
+        "area": "review",
+        "grant": "01KDQ000000000000000000003"
+      },
+      "role": [
+        "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+      ],
+      "assertions": [
+        {
+          "id": "01KDQ000000000000000000001",
+          "kind": "assert",
+          "deviceId": "device-1",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"vetted_by\",\"refs\":[{\"role\":\"subject\",\"to\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\"},\"signer\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"signature\":\"02a04ae87bb32c6a4e2d8a250510d327b4b2cf1cdb408eb7863431e680595f386695829b85008186083b84f62d1511cb0c781789f61834329165c585be44c309\"}"
+        },
+        {
+          "id": "01KDQ000000000000000000003",
+          "kind": "assert",
+          "deviceId": "device-2",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"agent_for\",\"refs\":[{\"role\":\"subject\",\"to\":\"ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\",\"validUntil\":\"2026-12-31T10:00:00Z\",\"areas\":[\"draft\"]},\"signer\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"signature\":\"ffb1df62069e8065a80e8f9a45b83d35d621bba798bd5c244531cefea043ec506e7e03edfb191400041a4d2436020c82c441aadce138312f44aae5f80a79000c\"}"
+        }
+      ],
+      "answer": {
+        "refused": "reserved"
+      }
+    },
+    {
+      "name": "an agent outside its areas",
+      "act": {
+        "key": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "reserved": false,
+        "area": "review",
+        "grant": "01KDQ000000000000000000003"
+      },
+      "role": [
+        "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+      ],
+      "assertions": [
+        {
+          "id": "01KDQ000000000000000000001",
+          "kind": "assert",
+          "deviceId": "device-1",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"vetted_by\",\"refs\":[{\"role\":\"subject\",\"to\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\"},\"signer\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"signature\":\"02a04ae87bb32c6a4e2d8a250510d327b4b2cf1cdb408eb7863431e680595f386695829b85008186083b84f62d1511cb0c781789f61834329165c585be44c309\"}"
+        },
+        {
+          "id": "01KDQ000000000000000000003",
+          "kind": "assert",
+          "deviceId": "device-2",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"agent_for\",\"refs\":[{\"role\":\"subject\",\"to\":\"ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\",\"validUntil\":\"2026-12-31T10:00:00Z\",\"areas\":[\"draft\"]},\"signer\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"signature\":\"ffb1df62069e8065a80e8f9a45b83d35d621bba798bd5c244531cefea043ec506e7e03edfb191400041a4d2436020c82c441aadce138312f44aae5f80a79000c\"}"
+        }
+      ],
+      "answer": {
+        "refused": "area"
+      }
+    },
+    {
+      "name": "its signer was never vetted",
+      "act": {
+        "key": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "reserved": false,
+        "area": "draft",
+        "grant": "01KDQ000000000000000000003"
+      },
+      "role": [
+        "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+      ],
+      "assertions": [
+        {
+          "id": "01KDQ000000000000000000003",
+          "kind": "assert",
+          "deviceId": "device-2",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"agent_for\",\"refs\":[{\"role\":\"subject\",\"to\":\"ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\",\"validUntil\":\"2026-12-31T10:00:00Z\",\"areas\":[\"draft\"]},\"signer\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"signature\":\"ffb1df62069e8065a80e8f9a45b83d35d621bba798bd5c244531cefea043ec506e7e03edfb191400041a4d2436020c82c441aadce138312f44aae5f80a79000c\"}"
+        }
+      ],
+      "answer": {
+        "refused": "signer_may_not"
+      }
+    },
+    {
+      "name": "a grant taken back",
+      "act": {
+        "key": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "reserved": false,
+        "area": "draft",
+        "grant": "01KDQ000000000000000000003"
+      },
+      "role": [
+        "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+      ],
+      "assertions": [
+        {
+          "id": "01KDQ000000000000000000001",
+          "kind": "assert",
+          "deviceId": "device-1",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"vetted_by\",\"refs\":[{\"role\":\"subject\",\"to\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\"},\"signer\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"signature\":\"02a04ae87bb32c6a4e2d8a250510d327b4b2cf1cdb408eb7863431e680595f386695829b85008186083b84f62d1511cb0c781789f61834329165c585be44c309\"}"
+        },
+        {
+          "id": "01KDQ000000000000000000003",
+          "kind": "assert",
+          "deviceId": "device-2",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"agent_for\",\"refs\":[{\"role\":\"subject\",\"to\":\"ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c\",\"kind\":\"key\"}],\"validFrom\":\"2026-12-30T10:00:00Z\",\"validUntil\":\"2026-12-31T10:00:00Z\",\"areas\":[\"draft\"]},\"signer\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"signature\":\"ffb1df62069e8065a80e8f9a45b83d35d621bba798bd5c244531cefea043ec506e7e03edfb191400041a4d2436020c82c441aadce138312f44aae5f80a79000c\"}"
+        },
+        {
+          "id": "01KDQ000000000000000000007",
+          "kind": "assert",
+          "deviceId": "device-2",
+          "occurredAt": "2026-12-30T10:00:00Z",
+          "payload": "{\"assertion\":{\"claim\":\"revoked\",\"refs\":[{\"role\":\"subject\",\"to\":\"01KDQ000000000000000000003\",\"kind\":\"entry\"}],\"validFrom\":\"2026-12-30T11:00:00Z\"},\"signer\":\"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394\",\"signature\":\"ff40cbcb9376e991c61e16b181047017046fafa6861b4952b5955721a3fd3d91211b2e11ee37b80bf45addf234e0a0091b91261b6b4b7f9f76a6fc20e977bf04\"}"
+        }
+      ],
+      "answer": {
+        "refused": "no_grant"
+      }
+    }
+  ]
+}

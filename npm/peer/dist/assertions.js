@@ -139,3 +139,28 @@ export function grantsRedistribution(payload, subject, operators) {
         assertion.refs.some((ref) => ref.role === 'subject' && ref.kind === 'key' && ref.to === subject) &&
         (assertion.licences ?? []).includes('redistribution'));
 }
+/**
+ * A pseudonym's grant to a program (ADR-49 §4): `agent_for`, about the program's own key, signed by
+ * the pseudonym with `signAssertion`. It says which areas of the app the program may act in, and until
+ * when. `mayAct` reads it.
+ */
+export function agentAssertion(input) {
+    return {
+        claim: 'agent_for',
+        refs: [{ role: 'subject', to: input.agent, kind: 'key' }],
+        validFrom: input.validFrom,
+        validUntil: input.validUntil,
+        areas: [...input.areas],
+    };
+}
+/**
+ * Taking an assertion back: `revoked`, about the row `id`. It counts only when the key that signed
+ * that row signs this one too, which whoever reads it checks (`mayAct` does).
+ */
+export function revokingAssertion(input) {
+    return {
+        claim: 'revoked',
+        refs: [{ role: 'subject', to: input.id, kind: 'entry' }],
+        validFrom: input.validFrom,
+    };
+}

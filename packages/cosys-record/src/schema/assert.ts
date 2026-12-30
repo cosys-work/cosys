@@ -25,6 +25,9 @@ const hex128 = z.string().regex(/^[0-9a-f]{128}$/);
 /** The longest name a family member signs for themselves, in code points (as a display name). */
 export const NAMED_AS_MAX = 64;
 
+/** The most areas one `agent_for` may cover. */
+export const AGENT_AREAS_MAX = 16;
+
 /** The context line that opens the bytes an assertion's signature covers (`assertRowMessage`). */
 export const ASSERT_CONTEXT = 'tapp-assert/row/v1';
 
@@ -42,6 +45,7 @@ export const assertionSchema: z.ZodObject<
     licences: z.ZodOptional<z.ZodArray<z.ZodEnum<z.core.util.ToEnum<AssertLicence>>>>;
     purpose: z.ZodOptional<z.ZodEnum<z.core.util.ToEnum<SinkPurpose>>>;
     name: z.ZodOptional<z.ZodString>;
+    areas: z.ZodOptional<z.ZodArray<z.ZodString>>;
   },
   z.core.$strict
 > = z
@@ -75,6 +79,17 @@ export const assertionSchema: z.ZodObject<
         message: 'a name is one line of text',
       })
       .optional(),
+    /**
+     * What an `agent_for` lets the program do (2026-12-30, ADR-49 §4), on it and on no other claim:
+     * names from the app's own closed list, each once. A name the reader's list does not have covers
+     * nothing there. Absent, an assertion's bytes are what they were before the field existed.
+     */
+    areas: z
+      .array(z.string().regex(/^[a-z][a-z0-9_.-]{0,31}$/))
+      .min(1)
+      .max(AGENT_AREAS_MAX)
+      .refine((areas) => new Set(areas).size === areas.length, { message: 'each area once' })
+      .optional(),
   })
   .refine((assertion) => assertion.refs.some((ref) => ref.role === 'subject'), {
     message: 'an assertion is about at least one subject',
@@ -104,6 +119,27 @@ export const assertionSchema: z.ZodObject<
     {
       // The family it is for is its `peer`, a core role, so the substrate reads it with no modality loaded.
       message: 'a naming is about its signer, for one family',
+      path: ['refs'],
+    },
+  )
+  .refine((assertion) => (assertion.claim === 'agent_for') === (assertion.areas !== undefined), {
+    message: 'an agent is granted areas, and only an agent',
+    path: ['areas'],
+  })
+  .refine((assertion) => assertion.claim !== 'agent_for' || assertion.validUntil !== undefined, {
+    message: 'an agent’s grant has an end date',
+    path: ['validUntil'],
+  })
+  .refine(
+    (assertion) =>
+      assertion.claim !== 'agent_for' ||
+      (assertion.refs.length === 1 &&
+        assertion.refs[0]?.role === 'subject' &&
+        assertion.refs[0].kind === 'key' &&
+        assertion.evidence === undefined),
+    {
+      // Any other ref could join the pseudonym to the person behind it (ADR-49 §1, §4).
+      message: 'an agent’s grant names the agent’s key and nothing else',
       path: ['refs'],
     },
   )

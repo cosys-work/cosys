@@ -17,6 +17,8 @@ import { incidenceSchema } from '../refs.js';
 import { type SignedRowHeader } from '../signed.js';
 /** The longest name a family member signs for themselves, in code points (as a display name). */
 export declare const NAMED_AS_MAX = 64;
+/** The most areas one `agent_for` may cover. */
+export declare const AGENT_AREAS_MAX = 16;
 /** The context line that opens the bytes an assertion's signature covers (`assertRowMessage`). */
 export declare const ASSERT_CONTEXT = "tapp-assert/row/v1";
 /**
@@ -32,6 +34,7 @@ export declare const assertionSchema: z.ZodObject<{
     licences: z.ZodOptional<z.ZodArray<z.ZodEnum<z.core.util.ToEnum<AssertLicence>>>>;
     purpose: z.ZodOptional<z.ZodEnum<z.core.util.ToEnum<SinkPurpose>>>;
     name: z.ZodOptional<z.ZodString>;
+    areas: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }, z.core.$strict>;
 /** An assertion as parsed. */
 export type Assertion = z.output<typeof assertionSchema>;

@@ -141,9 +141,10 @@ The payloads of the substrate's acts about sharing. Each one asks the registries
 
 An assertion is a signed claim about units or rows.
 
-- `ASSERT_CLAIMS`, type `AssertClaim`, `isAssertClaim(value)`: the closed claim vocabulary: `licensed_clinic`, `operated_by`, `bridge_of`, `paired_with`, `revoked`, `same_as`, `witnessed`.
+- `ASSERT_CLAIMS`, type `AssertClaim`, `isAssertClaim(value)`: the closed claim vocabulary: `licensed_clinic`, `operated_by`, `bridge_of`, `paired_with`, `revoked`, `same_as`, `witnessed`, `vetted_by`, `sink_for`, `rotated`, `named_as`, `agent_for`.
 - `ASSERT_CONTEXT` (`'tapp-assert/row/v1'`): the context line an assertion's signature covers.
 - `assertionSchema`, types `Assertion` and `AssertionInput`: a claim, its `refs` (at least one with role `subject`), `validFrom`, optional `validUntil` (which must be later) and optional `evidence`.
+- An `agent_for` is a pseudonym's grant to a program: about the program's own key and nothing else, with `areas` (1 to `AGENT_AREAS_MAX` names from the app's own list) and a required `validUntil`.
 - `assertPayloadSchema`, type `AssertPayload`: the assertion plus the signer's key and its signature.
 - `assertRowMessage(header, { assertion, signer })`: the bytes the signer signs.
 

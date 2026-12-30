@@ -44,7 +44,8 @@ export { countryMode, dialRelays, listening, ownOperators, phoneCountry, siteRel
 export { poolDial, poolHomes, relayPoolProblem } from './relay-pool.js';
 export { checkForwardedImport, labForwardRoute } from './lab-forward.js';
 export { MAX_BATCH_ENTRIES } from './messages.js';
-export { grantsRedistribution, licensedClinicAssertion, signAssertion, vettedAssertion, verifyAssertion, } from './assertions.js';
+export { agentAssertion, grantsRedistribution, licensedClinicAssertion, revokingAssertion, signAssertion, vettedAssertion, verifyAssertion, } from './assertions.js';
+export { mayAct } from './authority.js';
 export { INVITATION_PREFIX, readInvitation, vettingOf } from './invitation.js';
 export { createDirectoryClient, signDirectoryRecord, verifyDirectoryRecord } from './directory.js';
 export { decodeDeskCode, DESK_CODE_PREFIX, encodeDeskCode, MAX_DESK_ADDRESSES, } from './desk-code.js';
