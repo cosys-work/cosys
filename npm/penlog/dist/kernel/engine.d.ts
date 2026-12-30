@@ -7,7 +7,12 @@
  *
  * @module
  */
+/** One thing in an engine's map: an ASCII key and the bytes under it. */
 export type Entry = readonly [key: string, value: Uint8Array];
+/**
+ * An ordered map that is only ever added to: what PenLog keeps a log in. To write one for another database,
+ * hold it to `engineLaws` in `@cosys/penlog/testing`.
+ */
 export interface Engine {
     /** The values held under these keys, in their order; `null` where there is none. */
     read(keys: readonly string[]): Promise<(Uint8Array | null)[]>;
@@ -24,7 +29,9 @@ export interface Engine {
      */
     write(entries: readonly Entry[]): Promise<void>;
 }
+/** An engine in memory, for tests and for a log that need not outlive the program. */
 export declare function memoryEngine(): Engine;
+/** What PenLog gives a statement as a parameter: a key as text, or bytes. */
 export type SqlValue = string | Uint8Array;
 /**
  * Runs one statement on a connection that PenLog has to itself, since it opens transactions on it.

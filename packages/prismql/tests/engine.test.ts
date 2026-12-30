@@ -119,7 +119,9 @@ describe('writes', () => {
       const o = await e.run('ana', { op, concept, args });
       return o.kind === 'refusal' ? o.reason : o.kind;
     };
-    expect(await run('upsert', 'person', {})).toMatch(/decides from an absence/);
+    expect(await run('deleteMany', 'person', {})).toMatch(/changing set/);
+    for (const op of ['updateMany', 'upsert'])
+      expect(await run(op, 'reading', {})).toMatch(/not versioned/);
     expect(await run('update', 'reading', { where: { id: 'x' }, data: { value: 1 } })).toMatch(
       /not replaced/,
     );

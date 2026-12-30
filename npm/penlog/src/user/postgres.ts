@@ -73,6 +73,10 @@ const idIn = (id: string): string =>
   id.includes('\0') || id.startsWith('"') ? JSON.stringify(id) : id;
 const idOut = (id: string): string => (id.startsWith('"') ? (JSON.parse(id) as string) : id);
 
+/**
+ * Vectors of a plain `Log` copied into Postgres and searched there by pgvector's graph, for more of them than
+ * fit in memory. The table can be made again from the log at any time.
+ */
 export class PgVectors {
   private readonly log: Log;
   private readonly run: PgRunner;

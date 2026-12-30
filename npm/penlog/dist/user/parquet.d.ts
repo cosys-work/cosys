@@ -17,7 +17,12 @@ declare const TYPES: {
 };
 /** What a file can hold: a table's types, and numbers with a fraction. */
 type Kind = keyof typeof TYPES;
+/**
+ * Rows as the bytes of one Parquet file, not compressed. A cell is taken to be of its column's type and is
+ * not checked. `null` is written as a missing value.
+ */
 export declare function parquetOf(columns: readonly (readonly [name: string, type: Kind])[], rows: readonly (readonly Cell[])[]): Uint8Array;
+/** One Parquet file to write. Its name is made of the tile's id and a hash of the columns. */
 export interface ParquetFile {
     readonly name: string;
     readonly bytes: Uint8Array;

@@ -7,7 +7,15 @@
  */
 
 import { fail, list, object, text, type Obj } from './guard';
-import { modelOf, valueRefusal, type Field, type Model, type Schema } from './schema';
+import {
+  canUpsert,
+  isVersioned,
+  modelOf,
+  valueRefusal,
+  type Field,
+  type Model,
+  type Schema,
+} from './schema';
 
 export { RequestError } from './guard';
 
@@ -98,6 +106,19 @@ export interface UpdateArgs {
   readonly where: { readonly id: string; readonly alsoReplaces?: readonly string[] };
   readonly data: Readonly<Record<string, unknown>>;
 }
+/** What `updateMany` takes. It adds a new version of each current one that matches. */
+export interface UpdateManyArgs {
+  readonly where?: Where;
+  readonly data: Readonly<Record<string, unknown>>;
+  /** Always `true`: it acts on what this device holds now, which may not be all there is. */
+  readonly asHeld: true;
+}
+/** What `upsert` takes. It adds a new version of the entity's current one, or its first. */
+export interface UpsertArgs {
+  readonly where: { readonly entity: string };
+  readonly create: Readonly<Record<string, unknown>>;
+  readonly update: Readonly<Record<string, unknown>>;
+}
 /** What `delete` takes. It adds a record that ends the one named. */
 export interface DeleteArgs {
   readonly where: { readonly id: string };
@@ -113,6 +134,8 @@ export type Request =
   | { readonly op: 'groupBy'; readonly concept: string; readonly args: GroupByArgs }
   | { readonly op: 'create'; readonly concept: string; readonly args: CreateArgs }
   | { readonly op: 'update'; readonly concept: string; readonly args: UpdateArgs }
+  | { readonly op: 'updateMany'; readonly concept: string; readonly args: UpdateManyArgs }
+  | { readonly op: 'upsert'; readonly concept: string; readonly args: UpsertArgs }
   | { readonly op: 'delete'; readonly concept: string; readonly args: DeleteArgs };
 
 /** The name of an operation. */
@@ -125,6 +148,8 @@ export const OPS: readonly Op[] = [
   'groupBy',
   'create',
   'update',
+  'updateMany',
+  'upsert',
   'delete',
 ];
 /** A request that only reads. */
@@ -143,8 +168,6 @@ export const MAX_DEPTH = 4;
 
 /** Prisma's operations PrismQL leaves out, and why. */
 const LEFT_OUT: Readonly<Record<string, string>> = {
-  upsert: 'upsert decides from an absence; create, then settle duplicates with a unique field',
-  updateMany: 'updateMany decides from a changing set; read the ids, then update each',
   deleteMany: 'deleteMany decides from a changing set; read the ids, then delete each',
   findFirst: 'findFirst is findMany with orderBy and take: 1',
   count: 'count is aggregate with _count',
@@ -359,7 +382,7 @@ export function parseRequest(schema: Schema, x: unknown): Request {
       break;
     }
     case 'update': {
-      if (!m.update) fail('request.op', `${concept} records are not replaced`);
+      if (!isVersioned(m)) fail('request.op', noVersions(concept));
       const a = object(p, r['args'], ['where', 'data']);
       const w = object(`${p}.where`, a['where'], ['id', 'alsoReplaces']);
       text(`${p}.where.id`, w['id']);
@@ -367,9 +390,29 @@ export function parseRequest(schema: Schema, x: unknown): Request {
         list(`${p}.where.alsoReplaces`, w['alsoReplaces']).forEach((e, i) =>
           text(`${p}.where.alsoReplaces[${i}]`, e),
         );
-      const data = object(`${p}.data`, a['data']);
-      if (Object.keys(data).length === 0) fail(`${p}.data`, 'changes nothing');
-      parseData(m, `${p}.data`, data, []);
+      parseChange(m, `${p}.data`, a['data']);
+      break;
+    }
+    case 'updateMany': {
+      if (!isVersioned(m)) fail('request.op', noVersions(concept));
+      const a = object(p, r['args'], ['where', 'data', 'asHeld']);
+      if (a['asHeld'] !== true)
+        fail(`${p}.asHeld`, 'is not true: updateMany acts on what this device holds now');
+      if (a['where'] !== undefined) parseWhere(schema, m, `${p}.where`, a['where'], 1);
+      parseChange(m, `${p}.data`, a['data']);
+      break;
+    }
+    case 'upsert': {
+      if (!isVersioned(m)) fail('request.op', noVersions(concept));
+      if (!canUpsert(m))
+        fail(
+          'request.op',
+          `${concept} has a unique field, which a commitment settles; create it, then update`,
+        );
+      const a = object(p, r['args'], ['where', 'create', 'update']);
+      text(`${p}.where.entity`, object(`${p}.where`, a['where'], ['entity'])['entity']);
+      parseData(m, `${p}.create`, object(`${p}.create`, a['create']), []);
+      parseChange(m, `${p}.update`, a['update']);
       break;
     }
     case 'delete': {
@@ -384,6 +427,15 @@ export function parseRequest(schema: Schema, x: unknown): Request {
     }
   }
   return { op, concept, args: (r['args'] ?? {}) as never } as Request;
+}
+
+const noVersions = (concept: string): string =>
+  `${concept} has no versions, so its records are not replaced: its archetype is not versioned`;
+
+function parseChange(m: Model, path: string, x: unknown): void {
+  const data = object(path, x);
+  if (Object.keys(data).length === 0) fail(path, 'changes nothing');
+  parseData(m, path, data, []);
 }
 
 /** What a request asks for: `'everything'`, or the ids of records, each once. */

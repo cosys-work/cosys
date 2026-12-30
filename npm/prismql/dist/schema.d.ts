@@ -37,8 +37,8 @@ export interface Model {
     readonly concept: Concept;
     readonly fields: Readonly<Record<string, Field>>;
     readonly relations?: Readonly<Record<string, Relation>>;
-    /** Whether a later record may replace one (`update`). */
-    readonly update?: boolean;
+    /** Gone. A concept can be updated when its archetype is `versioned`, as in `versioned('categorical')` of `@cosys/meta`. */
+    readonly update?: never;
     /**
      * Whether a later record may end one (`delete`), and what that takes. A name is that of the concept in this schema by
      * which it is requested, such as `deletionRequest`. Over PenLog it is always a name. `true` asks for no request.
@@ -58,6 +58,14 @@ export interface Model {
     };
     /** Who signs a commitment on this concept. Without one, only monotone and as-held reads run. */
     readonly seal?: SealRule;
+}
+/** What a model has when its records have versions. */
+export interface VersionedModel {
+    readonly concept: {
+        readonly archetype: {
+            readonly _tag: 'versioned';
+        };
+    };
 }
 /** The concepts of a program, each under the name its operations go by. `defineSchema` makes one. */
 export type Schema = Readonly<Record<string, Model>>;
@@ -106,6 +114,13 @@ export declare class SchemaError extends Error {
 export declare function defineSchema<const S extends Schema>(schema: S): S;
 /** The model of a name, or `undefined`; never a property inherited from `Object`. */
 export declare const modelOf: (schema: Schema, name: string) => Model | undefined;
+/** Whether the records of a concept have versions, so that a later one may take the place of an earlier. */
+export declare const isVersioned: (m: Model) => boolean;
+/**
+ * Whether a concept has `upsert`. A unique value is held by whichever record a commitment chooses, so there nothing can be made
+ * or updated at once.
+ */
+export declare const canUpsert: (m: Model) => boolean;
 /** Whether a concept lets a later record replace or end one. */
 export declare const hasLater: (m: Model) => boolean;
 /** Why a value does not fit a field, or `null`. */

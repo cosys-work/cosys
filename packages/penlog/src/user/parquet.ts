@@ -140,6 +140,10 @@ function values(type: Kind, cells: readonly Cell[]): Uint8Array {
 
 const MAGIC = new TextEncoder().encode('PAR1');
 
+/**
+ * Rows as the bytes of one Parquet file, not compressed. A cell is taken to be of its column's type and is
+ * not checked. `null` is written as a missing value.
+ */
 export function parquetOf(
   columns: readonly (readonly [name: string, type: Kind])[],
   rows: readonly (readonly Cell[])[],
@@ -206,6 +210,7 @@ export function parquetOf(
   return out;
 }
 
+/** One Parquet file to write. Its name is made of the tile's id and a hash of the columns. */
 export interface ParquetFile {
   readonly name: string;
   readonly bytes: Uint8Array;

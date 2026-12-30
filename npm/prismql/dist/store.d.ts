@@ -26,6 +26,24 @@ export interface Store {
     /** The records that match, in any order. A record is seen by every scan after its append. */
     scan(scan: Scan): Promise<Rec[]>;
     /**
+     * Says whether anything changed: while it gives the same text, every scan gives the same records, whoever writes to the store.
+     * It is asked before each read, so it costs far less than a scan. An engine then keeps what it loaded from one read to the
+     * next, and loads all of it each time without this.
+     */
+    readonly mark?: () => Promise<string>;
+    /**
+     * The records added since a mark, or `null` when that cannot be told or something else changed too. It may name some that were
+     * held before.
+     */
+    readonly addedSince?: (mark: string) => Promise<readonly Rec[] | null>;
+    /** Calls `forget` when content was taken away, as by a redaction. What was made from it is dropped then, before any read. */
+    readonly onLost?: (forget: () => void) => void;
+    /**
+     * Calls `changed` after each change that came through this store, and gives a function that stops it. Without it, an engine
+     * knows of its own writes alone.
+     */
+    readonly onChange?: (changed: () => void) => () => void;
+    /**
      * Set by a store that signs and names its records itself, as a sealed PenLog does. PrismQL then hands it what a record
      * says, and `append` takes commitments alone.
      */
@@ -37,8 +55,8 @@ export interface Store {
 export interface SigningStore {
     /** The one key that writes here, or `null` where nothing can be written. */
     readonly author: string | null;
-    /** Adds one record, and gives it back with the id and author it now has. */
-    add(record: Omit<Rec, 'id' | 'author'>): Promise<Rec>;
+    /** Adds records, all or none, and gives them back in the same order with the ids and the author they now have. */
+    add(records: readonly Omit<Rec, 'id' | 'author'>[]): Promise<Rec[]>;
 }
 /** What PrismQL can be given to keep its records in: a store, or anything that has one, as every open PenLog does. */
 export type HasStore = Store | {

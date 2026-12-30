@@ -21,11 +21,20 @@
  */
 import { bit, has, within } from './bits.js';
 import { NOT_YET } from './log.js';
+/** The concept of a record that begins a group or changes who is in it. */
 export const MEMBERSHIP = 'membership@1';
+/** The role that points from a change to an earlier one its author knew. */
 export const KNOWS = 'knows';
+/** The role that points from a change to the key of a new member. */
 export const ADDS = 'adds';
+/** The role that points from a change to the key of a new member who may change the group too. */
 export const MANAGES = 'manages';
+/** The role that points from a change to the key of someone who is out. */
 export const REMOVES = 'removes';
+/**
+ * The role that points from any other record to the changes its author knew. Whether the author belonged is
+ * asked as of these.
+ */
 export const EPOCH = 'epoch';
 /** Epochs worked out and kept at hand. */
 const KEPT = 256;

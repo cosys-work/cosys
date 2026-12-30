@@ -199,6 +199,56 @@ describe('copies of opened tiles', () => {
     expect((await answer(await start(d), {})).redacted).toEqual([first]);
   });
 
+  it('are not taken before whoever keeps one has looked for a redaction', async () => {
+    const d = device();
+    const writer = await start(d, false);
+    const [first = ''] = await writer.append(drafts());
+    let log: SealedLog;
+    let redacted = false;
+    let meanwhile: Awaited<ReturnType<typeof answer>> | undefined;
+    const copies: Engine = {
+      ...d.copies,
+      write: async (entries) => {
+        const writes = (what: string) => entries.some(([k]) => k.startsWith(what));
+        // Before the copy has a key, so that the redaction finds none to destroy.
+        if (!redacted && writes('k/')) {
+          redacted = true;
+          await log.redact([first], { stamp: 1000 });
+        }
+        await d.copies.write(entries);
+        // The copy is there, and the read that keeps it has not gone on.
+        if (!meanwhile && writes('c/')) meanwhile = await answer(log, {});
+      },
+    };
+    log = await start({ ...d, copies });
+    await answer(log, {});
+    const plain = await answer(await start(d, false), {});
+    expect(plain.redacted).toEqual([first]);
+    expect(meanwhile).toEqual(plain);
+    expect(await answer(log, {})).toEqual(plain);
+  });
+
+  it('are not read when one shows a record that is redacted', async () => {
+    const d = device();
+    const [first = ''] = await (await start(d, false)).append(drafts());
+    const log = await start(d);
+    let redacted = false;
+    const copies: Engine = {
+      ...d.copies,
+      write: async (entries) => {
+        await d.copies.write(entries);
+        // The other program does not hear of it, and goes on to keep what it had opened.
+        if (redacted || !entries.some(([k]) => k.startsWith('k/'))) return;
+        redacted = true;
+        await log.redact([first], { stamp: 1000 });
+      },
+    };
+    await answer(await start({ ...d, copies }), {});
+    const plain = await answer(await start(d, false), {});
+    expect(plain.redacted).toEqual([first]);
+    expect(await answer(log, {})).toEqual(plain);
+  });
+
   it('that cannot be kept cost no answer', async () => {
     const d = device();
     const copies = { ...memoryEngine(), write: () => Promise.reject(new Error('disk full')) };

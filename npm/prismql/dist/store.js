@@ -19,10 +19,24 @@ export const inScan = (s, r) => (s.concepts === undefined || s.concepts.includes
 /** A store in memory: a pen log and nothing else. */
 export function memoryStore() {
     let log = PenLog.empty();
+    let changes = 0;
+    let added = [];
+    const watchers = new Set();
     return {
+        onChange: (changed) => {
+            watchers.add(changed);
+            return () => void watchers.delete(changed);
+        },
+        mark: async () => String(changes),
+        addedSince: async (mark) => added.slice(Number(mark)),
         append: async (records) => {
             // Kept as its own copy with sorted keys: one content is one record, however it was spelled.
-            log = log.appendAll(records.map((r) => JSON.parse(canonicalJson(r))));
+            const own = records.map((r) => JSON.parse(canonicalJson(r)));
+            log = log.appendAll(own);
+            added = [...added, ...own];
+            changes = added.length;
+            for (const changed of watchers)
+                changed();
         },
         scan: async (s) => log.records().filter((r) => inScan(s, r)),
     };

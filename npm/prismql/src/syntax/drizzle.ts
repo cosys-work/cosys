@@ -1,7 +1,8 @@
 /**
  * Drizzle's queries as JSON. It is the one `db.query` takes (relational queries, version 2):
  * `{ reading: { findMany: { where: { glucose: { gte: 180 } }, with: { patient: true } } } }`. Beside it stand
- * the builder's `select`, `insert`, `$count`, and `update` and `delete` of one record by its id.
+ * the builder's `select`, `insert`, `$count`, `update`, and `delete` of one record by its id. An `update` by `id` alone replaces
+ * that version. By any other filter it is `updateMany`, and an `insert` with `onConflictDoUpdate` is `upsert`.
  *
  * A filter means what it means in SQL: a comparison with a field that has no value is neither true
  * nor false, so `ne` and `NOT` pass over records without one.
@@ -14,6 +15,7 @@ import type {
   Column,
   Columns,
   Data,
+  IfUpsert,
   Marks as RowMarks,
   Num,
   Numbers,
@@ -21,9 +23,10 @@ import type {
   Target,
   Value,
 } from '../client';
+import type { ManyOutcome, UpsertOutcome, WriteOutcome } from '../engine';
 import { fail, list, object, text } from '../guard';
 import { columnOf, type ReadOptions, type Request } from '../request';
-import { modelOf, type Field, type Model, type Schema } from '../schema';
+import { modelOf, type Field, type Model, type Schema, type VersionedModel } from '../schema';
 import { only } from './prisma';
 import { WHOLE, all, includeOf, partOf, present, type Asked, type Part } from './shape';
 
@@ -88,8 +91,13 @@ export type DrizzleCalls<S extends Schema, M extends Model> = {
   findFirst?: First<S, M>;
   select?: Select<S, M>;
   $count?: { where?: DrizzleWhere<S, M> };
-  insert?: { values: { entity: string } & Data<M> };
-} & (M extends { update: true } ? { update?: { set: Partial<Data<M>>; where: OneId } } : unknown) &
+  insert?: { values: { entity: string } & Data<M> } & IfUpsert<
+    M,
+    { onConflictDoUpdate?: { target: 'entity'; set: Partial<Data<M>> } }
+  >;
+} & (M extends VersionedModel
+  ? { update?: { set: Partial<Data<M>>; where: DrizzleWhere<S, M> } }
+  : unknown) &
   (M extends { delete: true }
     ? { delete?: { where: OneId } }
     : M extends { delete: string }
@@ -147,6 +155,19 @@ export type DrizzleAnswer<S extends Schema, M extends Model, Op, A, O> = Op exte
         : Op extends 'delete'
           ? { id: string }
           : DrizzleRow<S, M, unknown>;
+
+/** What a write answers. An `update` by one id, and an `insert` with nothing to update, add one record. */
+export type DrizzleWrote<S extends Schema, M extends Model, Op, A> = Op extends 'update'
+  ? A extends { where: infer W }
+    ? [keyof W] extends ['id']
+      ? W extends OneId
+        ? WriteOutcome<DrizzleRow<S, M, unknown>>
+        : ManyOutcome
+      : ManyOutcome
+    : never
+  : A extends { onConflictDoUpdate: object }
+    ? UpsertOutcome<DrizzleRow<S, M, unknown>>
+    : WriteOutcome<DrizzleRow<S, M, unknown>>;
 
 // The same, as it runs.
 
@@ -342,11 +363,20 @@ export function drizzleRequest(schema: Schema, json: unknown, options: ReadOptio
         { where: where(args('where')), _count: true },
         (v) => (v as { _count: unknown })._count,
       );
-    case 'insert':
-      return request('create', { data: args('values')['values'] });
+    case 'insert': {
+      const a = args('values', 'onConflictDoUpdate');
+      if (a['onConflictDoUpdate'] === undefined) return request('create', { data: a['values'] });
+      const at = 'onConflictDoUpdate';
+      const { target, set } = object(at, a[at], ['target', 'set']);
+      if (target !== 'entity') fail(`${at}.target`, 'is not entity');
+      const { entity, ...create } = object('values', a['values']);
+      return request('upsert', { where: { entity }, create, update: set });
+    }
     case 'update': {
       const a = args('set', 'where');
-      return request('update', { where: id(a), data: a['set'] });
+      const w = object('where', a['where']);
+      if (isOneId(w)) return request('update', { where: id(a), data: a['set'] });
+      return request('updateMany', { where: where(a), data: a['set'] });
     }
     case 'delete': {
       const a = args('where', 'request');
@@ -359,6 +389,13 @@ export function drizzleRequest(schema: Schema, json: unknown, options: ReadOptio
       return fail(`query.${concept}`, `no query ${op}`);
   }
 }
+
+/** Whether a filter is one id and nothing else. */
+const isOneId = (w: Filter): boolean => {
+  const [[k, v] = [], ...more] = Object.entries(w);
+  if (k !== 'id' || more.length > 0) return false;
+  return typeof v !== 'object' || (v !== null && Object.keys(v).join() === 'eq');
+};
 
 const selecting = (columns: Iterable<string>): object =>
   Object.fromEntries(['id', ...columns].map((c) => [c, true]));

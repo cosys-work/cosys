@@ -6,9 +6,9 @@
  *
  * @module
  */
-import type { AggregateOf, Aggregated, Body, Column, Columns, Data, Num, Marks as RowMarks, OrderedTests, Relations, Target, UniqueWhere, Value } from '../client.js';
+import type { AggregateOf, Aggregated, Body, Column, Columns, Data, IfUpsert, Num, Marks as RowMarks, OrderedTests, Relations, Target, UniqueWhere, UpsertOf, Value } from '../client.js';
 import { type ReadOptions, type Scalar } from '../request.js';
-import { type Model, type Schema } from '../schema.js';
+import { type Model, type Schema, type VersionedModel } from '../schema.js';
 import { type Asked } from './shape.js';
 type TestOf<V, Null> = V | Null | ({
     equals?: V | Null;
@@ -83,9 +83,7 @@ export type PrismaCalls<S extends Schema, M extends Model> = {
             entity: string;
         } & Data<M>;
     };
-} & (M extends {
-    update: true;
-} ? {
+} & (M extends VersionedModel ? {
     update?: {
         where: {
             id: string;
@@ -93,7 +91,15 @@ export type PrismaCalls<S extends Schema, M extends Model> = {
         };
         data: Partial<Data<M>>;
     };
-} : unknown) & (M extends {
+    /** `asHeld: true` goes here or in the options beside the query. */
+    updateMany?: {
+        where?: PrismaWhere<S, M>;
+        data: Partial<Data<M>>;
+        asHeld?: true;
+    };
+} : unknown) & IfUpsert<M, {
+    upsert?: UpsertOf<M>;
+}> & (M extends {
     delete: true;
 } ? {
     delete?: {

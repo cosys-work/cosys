@@ -7,11 +7,16 @@
  * @module
  */
 
-import type { Outcome, ReadOutcome, WriteOutcome } from '../engine';
+import type { ManyOutcome, Outcome, ReadOutcome, UpsertOutcome, WriteOutcome } from '../engine';
 import { fail, object, RequestError } from '../guard';
 import type { ReadOptions } from '../request';
 import type { Schema } from '../schema';
-import { drizzleRequest, type DrizzleAnswer, type DrizzleOf } from './drizzle';
+import {
+  drizzleRequest,
+  type DrizzleAnswer,
+  type DrizzleOf,
+  type DrizzleWrote,
+} from './drizzle';
 import type { Misfit } from './fit';
 import { prismaRequest, type PrismaAnswer, type PrismaOf } from './prisma';
 import type { Asked, No } from './shape';
@@ -42,8 +47,13 @@ type Wrong<J, Shape> =
 
 /** `unknown` for a query nothing is wrong with; else a type nothing has, which says why. */
 type Verdict<Why> = [Why] extends [never] ? unknown : No<Why & string>;
-type Writes = 'create' | 'update' | 'delete' | 'insert';
-type Outcomes<Op, T> = Op extends Writes ? WriteOutcome<T> : ReadOutcome<T>;
+type Outcomes<Op, T> = Op extends 'updateMany'
+  ? ManyOutcome
+  : Op extends 'upsert'
+    ? UpsertOutcome<T>
+    : Op extends 'create' | 'update' | 'delete'
+      ? WriteOutcome<T>
+      : ReadOutcome<T>;
 type PrismaOutcome<S extends Schema, J, O> = {
   [N in keyof J & keyof S]: {
     [Op in keyof J[N]]: Outcomes<Op, PrismaAnswer<S, S[N], Op, J[N][Op], O>>;
@@ -51,7 +61,9 @@ type PrismaOutcome<S extends Schema, J, O> = {
 }[keyof J & keyof S];
 type DrizzleOutcome<S extends Schema, J, O> = {
   [N in keyof J & keyof S]: {
-    [Op in keyof J[N]]: Outcomes<Op, DrizzleAnswer<S, S[N], Op, J[N][Op], O>>;
+    [Op in keyof J[N]]: Op extends 'update' | 'insert'
+      ? DrizzleWrote<S, S[N], Op, J[N][Op]>
+      : Outcomes<Op, DrizzleAnswer<S, S[N], Op, J[N][Op], O>>;
   }[keyof J[N]];
 }[keyof J & keyof S];
 

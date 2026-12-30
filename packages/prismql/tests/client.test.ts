@@ -1,3 +1,4 @@
+import { versioned } from '@cosys/meta';
 import { expect, expectTypeOf, it } from 'vitest';
 
 import { clientOf, defineSchema, SchemaError, type Bound } from '../src/index.ts';
@@ -54,7 +55,11 @@ it('a schema that could give two answers is refused', () => {
   expect(bad({ ...booking, seal: { kind: 'lease', lessee: 'a', from: 0, until: 1 } })).toThrow(
     SchemaError,
   );
-  expect(bad({ ...stock, update: true })).toThrow(/new entry/);
+  expect(
+    bad({ ...stock, concept: { ...stock.concept, archetype: versioned('monoidal') } }),
+  ).toThrow(/new entry/);
+  expect(bad({ ...schema.draft, update: true })).toThrow(/versioned/);
+  expect(bad({ ...schema.draft, update: undefined })).toThrow(/versioned/);
   expect(bad({ ...reading })).toThrow(/names person/);
   expect(bad({ ...booking, fields: { slot: { type: 'string' }, id: { type: 'string' } } })).toThrow(
     /cannot name/,

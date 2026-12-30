@@ -33,6 +33,7 @@ import {
   type VectorQuery,
 } from './vectors.ts';
 
+/** The concept of a record that holds the vector of a text in another record. */
 export const EMBEDDING = 'embedding@1';
 
 /** A model, run here or behind a service. What it is given leaves the log, so choose where it runs. */
@@ -129,6 +130,10 @@ export async function embeddingsFor(
   }));
 }
 
+/**
+ * What to look for by meaning, and among which records. Only records that were embedded with the same model
+ * can be found.
+ */
 export interface SearchQuery extends Omit<Among, 'to'>, Current {
   readonly embedder: Embedder;
   /** The concept of the records to find. */
@@ -139,6 +144,7 @@ export interface SearchQuery extends Omit<Among, 'to'>, Current {
   readonly until?: number;
 }
 
+/** A record found by meaning, with how far its text was from what was looked for. */
 export interface Found extends Hit {
   /** The record found, not its embedding. */
   readonly id: string;
@@ -233,6 +239,7 @@ export async function similar(
   }
 }
 
+/** A search by meaning for everything at most `distance` away, in the measure of the embedder. */
 export interface AlikeQuery extends SearchQuery {
   readonly distance: number;
 }

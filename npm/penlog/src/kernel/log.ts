@@ -63,6 +63,9 @@ export type Range = readonly [low: number | null, high: number | null];
 /** Ranges by path. A record without a number at the path is outside every range of it. */
 export type Ranges = Readonly<Record<string, Range>>;
 
+/**
+ * What a scan of a log asks for: PrismQL's conditions, and ranges that numbers in the record have to lie in.
+ */
 export interface LogScan extends Scan {
   readonly ranges?: Ranges;
 }
@@ -96,6 +99,7 @@ function turnedAway(id: string, said: DoorAnswer): PenError | null {
     : new PenError(`${id} is refused at the door: ${said}`);
 }
 
+/** What a `Log` is opened with. Only `engine` and `door` are required. */
 export interface LogOptions {
   readonly engine: Engine;
   /**
@@ -163,6 +167,7 @@ export interface Part {
    */
   readonly closed?: Closed;
 }
+/** The rows of a tile whose content cannot be read, by the reason why. */
 export interface Closed {
   readonly sealed: readonly number[];
   readonly redacted: readonly number[];
@@ -170,6 +175,7 @@ export interface Closed {
   /** Opened, and not what a record of its concept holds. */
   readonly invalid: readonly number[];
 }
+/** All the closed rows of a part, whatever the reason. None when nothing in it is closed. */
 export const closedRows = (closed: Closed | undefined): number[] =>
   closed ? [...closed.sealed, ...closed.redacted, ...closed.moved, ...closed.invalid] : [];
 
@@ -201,11 +207,16 @@ export interface Readable {
   onLost?(forget: () => void): void;
 }
 
+/** What a pull can be given besides the source and the place to go on from. */
 export interface PullOptions {
   /** Told after each share that was taken in, of the tiles this pull is after. */
   readonly progress?: ((now: { readonly done: number; readonly of: number }) => void) | undefined;
 }
 
+/**
+ * What a pull brought. A tile that was refused or has to wait does not stop the others, so look at all three
+ * lists.
+ */
 export interface Pulled {
   /** Records that were not held before. */
   readonly taken: number;
@@ -315,11 +326,28 @@ const mayHold = (meta: Meta, ranges: Ranges): boolean =>
     return !!zone && (low === null || zone[1] >= low) && (high === null || zone[0] <= high);
   });
 
+/** What a tile says of a row without putting its record together: whether the scan can want it. */
+export const mayScan = (s: Scan): ((tile: Tile, at: number) => boolean) => {
+  const [ids, entities] = [s.ids && new Set(s.ids), s.entities && new Set(s.entities)];
+  return (tile, at) =>
+    (!s.concepts || s.concepts.includes(tile.concept)) &&
+    (!ids || ids.has(tile.ids[at] as string)) &&
+    (!entities || entities.has(tile.entities[at] as string));
+};
+
+/**
+ * Whether a row's numbers lie in all of these ranges. A row with no number at one of the paths does not pass.
+ */
 export const inRanges = (tile: Tile, at: number, ranges: Ranges): boolean =>
   Object.entries(ranges).every(([path, range]) => within(tile.value(path, at), range));
 
 type Among = ReadonlySet<string> | null;
 
+/**
+ * A log whose records are kept as they are given, neither encrypted nor signed. It is PrismQL's store as
+ * well. `PenLog.open` makes one when it is given no vault, and `SealedLog` is the one whose records can be
+ * redacted.
+ */
 export class Log implements Store, Readable {
   /** Its records are open, where a `SealedLog`'s are encrypted and signed. */
   readonly sealed = false as const;
@@ -327,6 +355,7 @@ export class Log implements Store, Readable {
   readonly store: Store = this;
   /** PrismQL's `delete` needs a request in every log. */
   readonly endsAtRequest = true;
+  private readonly watchers = new Set<() => void>();
   private readonly engine: Engine;
   private readonly door: LogOptions['door'];
   private readonly content: LogOptions['content'];
@@ -457,6 +486,7 @@ export class Log implements Store, Readable {
     await this.engine.write([...entries, [numberKey(n), utf8(write)]]);
     this.number = n;
     this.sure = true;
+    for (const changed of this.watchers) changed();
   }
 
   /** The number of the last write, or 0. Numbers have no gaps, so it is found by halving. */
@@ -478,6 +508,32 @@ export class Log implements Store, Readable {
     this.number = Math.max(this.number, low);
     return low;
   }
+
+  /** Changes with what is held, whichever program wrote it: every write that brings a record or a key has a number. */
+  readonly mark = async (): Promise<string> => String(await this.lastNumber());
+
+  /** The ids of the records that came after a mark, or `null` when a key came too, or a tile of them is not here. */
+  async idsSince(mark: string): Promise<string[] | null> {
+    const from = Number(mark);
+    const writes = await this.writesOf(from, await this.lastNumber());
+    if (writes.some((w) => w.keys !== undefined)) return null;
+    const names = [...new Set(writes.flatMap((w) => w.tiles ?? []))];
+    const away = names.filter((id) => !this.cache.get(id));
+    const held = await this.engine.read(away.map((id) => key('t', id)));
+    if (held.some((x) => x === null)) return null;
+    return (await this.load(names)).flatMap((t) => [...t.ids]);
+  }
+
+  /** Calls `changed` after each write that came through this log, and gives a function that stops it. */
+  readonly onChange = (changed: () => void): (() => void) => {
+    this.watchers.add(changed);
+    return () => void this.watchers.delete(changed);
+  };
+
+  readonly addedSince = async (mark: string): Promise<readonly Rec[] | null> => {
+    const ids = await this.idsSince(mark);
+    return ids && this.scan({ ids });
+  };
 
   /** The writes after one number, up to another. */
   private async writesOf(after: number, upTo: number): Promise<Write[]> {
@@ -634,8 +690,9 @@ export class Log implements Store, Readable {
     const lists = [s.ids, s.targets, s.entities, s.concepts];
     if (lists.some((x) => x?.length === 0)) return [];
     const ranges = s.ranges ?? {};
+    const may = mayScan(s);
     const keep = (tile: Tile, at: number, out: Rec[]): void => {
-      if (!inRanges(tile, at, ranges)) return;
+      if (!may(tile, at) || !inRanges(tile, at, ranges)) return;
       const r = tile.record(at);
       if (inScan(s, r)) out.push(r);
     };

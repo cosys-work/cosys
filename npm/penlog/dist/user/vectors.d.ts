@@ -8,7 +8,12 @@
 import type { Part, Readable } from '../kernel/log.js';
 import type { Tile } from '../kernel/tile.js';
 import { type Among, type AnyVersion, type AsHeld, type Current, type Now, type Settled } from './answer.js';
+/**
+ * How far apart two vectors are: `l2` in a straight line, `cosine` by their angle, `dot` by their product.
+ * Less is nearer in all three.
+ */
 export type Metric = 'l2' | 'cosine' | 'dot';
+/** Which vectors to search, and for what. A vector of another length than `to` is passed over. */
 export interface VectorQuery extends Omit<Among, 'to'>, Current {
     readonly concept: string;
     readonly path: string;
@@ -21,6 +26,7 @@ export interface VectorQuery extends Omit<Among, 'to'>, Current {
 export interface WithinQuery extends VectorQuery {
     readonly distance: number;
 }
+/** A record that a search found, and how far away it is. */
 export interface Hit {
     readonly id: string;
     readonly distance: number;

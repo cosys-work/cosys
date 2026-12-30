@@ -20,8 +20,14 @@ export declare const CELLS: {
     readonly i16: Int16ArrayConstructor;
     readonly u8: Uint8ArrayConstructor;
 };
+/** The name of a kind of number in packed cells, such as `f32`. */
 export type CellKind = keyof typeof CELLS;
+/** Packed numbers as a typed array. */
 export type Cells = InstanceType<(typeof CELLS)[CellKind]>;
+/**
+ * What a packed column holds: whole numbers, numbers, texts, booleans, bytes, or a block of `size` cells for
+ * each record. It is about layout alone, so a value that does not fit stays in the body.
+ */
 export type ColumnType = 'int' | 'real' | 'text' | 'bool'
 /** Bytes, which the body has as text in one of these two forms. */
  | 'base64' | 'hex' | {
@@ -32,6 +38,10 @@ export type ColumnType = 'int' | 'real' | 'text' | 'bool'
 export type Shape = Readonly<Record<string, ColumnType>>;
 /** A shape for each concept that has one, by `name@version`. */
 export type Shapes = Readonly<Record<string, Shape>>;
+/**
+ * Records that cannot be laid out as a tile, bytes that are not one, or a tile that the log names and does
+ * not hold.
+ */
 export declare class TileError extends Error {
     readonly name = "TileError";
 }
@@ -39,10 +49,12 @@ export declare class TileError extends Error {
 export declare function valueAt(body: unknown, path: string): unknown;
 /** The bytes, or `null` when the text is not the one way to write them. */
 export declare function bytesOfBase64(text: unknown): Uint8Array | null;
+/** A tile's bytes with their name. */
 export interface EncodedTile {
     readonly id: string;
     readonly bytes: Uint8Array;
 }
+/** The name of a tile: the SHA-256 of its bytes, in hex. */
 export declare const tileId: (bytes: Uint8Array) => string;
 /** A record's body nests at most this many lists and objects in one another. */
 export declare const MOST_DEEP = 100;
@@ -57,6 +69,11 @@ export declare function unfit(r: Rec): string | null;
 export declare const textOf: (r: Rec) => string;
 /** The kernel's own copy of a record, with its keys in order. */
 export declare const normal: (r: Rec) => Rec;
+/**
+ * A body's own copy with its keys in order, as `normal` makes it but without the text in between. `undefined` for one that
+ * holds more than plain JSON does, such as a date or a hole in a list: only `normal` says what becomes of that.
+ */
+export declare function plainCopy(x: unknown, left?: number): unknown;
 /** Packs records of one concept, in canonical order: the same set and shape give the same bytes. */
 export declare const encodeTile: (records: readonly Rec[], shape?: Shape) => EncodedTile;
 /** `encodeTile` for copies that `normal` made for this call alone: it takes them apart. */

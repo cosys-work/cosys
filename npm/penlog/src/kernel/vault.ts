@@ -18,6 +18,10 @@ import { PenError } from '@cosys/meta';
 
 import type { SqlRunner, SqlValue } from './engine';
 
+/**
+ * Where the keys of sealed records are kept. A redaction is as good as its `destroy`, so an implementation
+ * must not leave a key where it can be found again.
+ */
 export interface Vault {
   /** Keeps the keys. Returns once they would survive a power cut. A key already held is left. */
   put(keys: ReadonlyMap<string, Uint8Array>): Promise<void>;
@@ -30,6 +34,10 @@ export interface Vault {
   destroy(ids: readonly string[]): Promise<void>;
 }
 
+/**
+ * A vault in memory, for tests. When the program ends the keys are gone, and nobody can read those records
+ * again unless their keys are held elsewhere.
+ */
 export function memoryVault(): Vault {
   const held = new Map<string, Uint8Array>();
   return {

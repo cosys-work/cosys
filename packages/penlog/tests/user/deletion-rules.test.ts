@@ -1,6 +1,6 @@
 /** The rules for ending a record at a request, over a sealed and a plain log. Written from the rules, not from the code. */
 import { generateSigningKey, sha256Hex } from '@cosys/crypto';
-import type { Rec } from '@cosys/meta';
+import { versioned, type Rec } from '@cosys/meta';
 import {
   clientOf,
   contentOf,
@@ -19,9 +19,8 @@ const about = { version: 1, metatype: 'organisational' } as const;
 const seal = { kind: 'quorum', parties: [ana.author], need: 1 } as const;
 const schema = defineSchema({
   reading: {
-    concept: { ...about, name: 'reading', archetype: 'numerical' },
+    concept: { ...about, name: 'reading', archetype: versioned('numerical') },
     fields: { degrees: { type: 'number' } },
-    update: true,
     delete: 'deletionRequest',
     seal,
   },

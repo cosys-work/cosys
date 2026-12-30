@@ -47,6 +47,10 @@ export interface Dense {
   readonly data: Float64Array;
 }
 
+/**
+ * The part of an array that lies in a box, with what is not known of it. A cell that is missing or contested
+ * is `NaN`.
+ */
 export interface Slice extends Dense {
   /** Cells no record gives. It only falls. */
   readonly missing: number;
@@ -250,6 +254,7 @@ export interface Ring {
   readonly plus: (a: number, b: number) => number;
   readonly times: (a: number, b: number) => number;
 }
+/** Ordinary arithmetic: products added up, as in multiplying matrices. */
 export const SUM_PRODUCT: Ring = { zero: 0, plus: (a, b) => a + b, times: (a, b) => a * b };
 /** Shortest paths: a path's steps are added up, and the shortest one is kept. */
 export const MIN_SUM: Ring = { zero: Infinity, plus: Math.min, times: (a, b) => a + b };
@@ -421,6 +426,7 @@ export async function sums(
   return asHeld({ shape, data, ...gapsOf(gaps) }, await allOf(log, grid, old));
 }
 
+/** The least and the greatest number found. */
 export interface Extremes {
   readonly least: number;
   readonly greatest: number;

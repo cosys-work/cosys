@@ -26,6 +26,10 @@ const CLOCK = /\b(now|today|current_date|current_time|current_timestamp|localtim
 /** Answers of single tiles kept at hand, and the tiles asked about at once. */
 const KEPT = 4096;
 const AT_ONCE = 4;
+/**
+ * SQL over the records of a log, as the tables you name. Each plan is judged before it runs, so an answer
+ * always says whether a later record could take it back.
+ */
 export class Sql {
     o;
     answers = new Map();

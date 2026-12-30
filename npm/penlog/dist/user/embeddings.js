@@ -7,6 +7,7 @@
 import { MADE_FROM } from '../kernel/log.js';
 import { amongNow, asHeld, rowsIn, standing, superseded, without, } from './answer.js';
 import { allWithin, checked, nearestOf, } from './vectors.js';
+/** The concept of a record that holds the vector of a text in another record. */
 export const EMBEDDING = 'embedding@1';
 /** The shape that gives this model's vectors a packed column. Spread it into the log's `shapes`. */
 export const embeddingShapes = ({ size }) => ({

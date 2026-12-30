@@ -13,6 +13,7 @@ import { TileError } from './tile.js';
 const NAME = /^[0-9a-f]{64}$/;
 const same = (tile) => tile;
 const failed = async (what, r) => new Error(`${what}: ${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`);
+/** A remote in memory, for tests and for devices that run in one program. */
 export function memoryRemote() {
     const held = new Map();
     return {

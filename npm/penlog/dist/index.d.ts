@@ -21,7 +21,7 @@ export * from './kernel/seals.js';
 export * from './kernel/kinds.js';
 export { signerOf, type NativeCheck, type Signer } from './kernel/signed.js';
 export * from './user/plan.js';
-export * from './user/table.js';
+export { cutOf, existing, lostIn, only, shown, type Cell, type Column, type Table, } from './user/table.js';
 export { edited, type Edit } from './user/edit.js';
 export { Following, type Came } from './user/follow.js';
 export * from './user/sql.js';

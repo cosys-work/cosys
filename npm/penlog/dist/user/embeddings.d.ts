@@ -9,6 +9,7 @@ import { type Readable } from '../kernel/log.js';
 import type { Shapes } from '../kernel/tile.js';
 import { type Among, type AnyVersion, type AsHeld, type Current, type Now, type Settled } from './answer.js';
 import { type Hit, type Metric, type Quick } from './vectors.js';
+/** The concept of a record that holds the vector of a text in another record. */
 export declare const EMBEDDING = "embedding@1";
 /** A model, run here or behind a service. What it is given leaves the log, so choose where it runs. */
 export interface Embedder {
@@ -37,6 +38,10 @@ export declare function embeddingsFor(log: Readable, q: {
     /** Records to take at most. 256 when absent. */
     readonly most?: number;
 }): Promise<EmbeddingDraft[]>;
+/**
+ * What to look for by meaning, and among which records. Only records that were embedded with the same model
+ * can be found.
+ */
 export interface SearchQuery extends Omit<Among, 'to'>, Current {
     readonly embedder: Embedder;
     /** The concept of the records to find. */
@@ -46,6 +51,7 @@ export interface SearchQuery extends Omit<Among, 'to'>, Current {
     /** Stamps up to and with this. */
     readonly until?: number;
 }
+/** A record found by meaning, with how far its text was from what was looked for. */
 export interface Found extends Hit {
     /** The record found, not its embedding. */
     readonly id: string;
@@ -56,6 +62,7 @@ export interface Found extends Hit {
 export declare function similar(log: Readable, q: SearchQuery & Quick & {
     readonly k: number;
 }): Promise<AsHeld<Found[]>>;
+/** A search by meaning for everything at most `distance` away, in the measure of the embedder. */
 export interface AlikeQuery extends SearchQuery {
     readonly distance: number;
 }

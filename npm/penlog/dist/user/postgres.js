@@ -51,6 +51,10 @@ as $$ select t.id from ${table} t where t.v is not null order by t.v ${operator}
 /** An id as Postgres can hold it, without the one character it has no place for, and back. */
 const idIn = (id) => id.includes('\0') || id.startsWith('"') ? JSON.stringify(id) : id;
 const idOut = (id) => (id.startsWith('"') ? JSON.parse(id) : id);
+/**
+ * Vectors of a plain `Log` copied into Postgres and searched there by pgvector's graph, for more of them than
+ * fit in memory. The table can be made again from the log at any time.
+ */
 export class PgVectors {
     log;
     run;

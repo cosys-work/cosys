@@ -6,6 +6,7 @@
  */
 import { type HeldCut } from '@cosys/prismql';
 import { type Lost, type Part } from '../kernel/log.js';
+/** One column of a table: where in a record its value is, and what type it shows. */
 export interface Column {
     /**
      * A path into the body, with `.` between keys; or the record's own `@id`, `@author`, `@stamp` or
@@ -18,6 +19,10 @@ export interface Column {
      */
     readonly type: 'text' | 'int' | 'bool';
 }
+/**
+ * A concept read as a table, with a row for each record, or only for the latest versions when `frontier` is
+ * given.
+ */
 export interface Table {
     readonly concept: string;
     readonly columns: Readonly<Record<string, Column>>;
@@ -27,6 +32,7 @@ export interface Table {
      */
     readonly frontier?: 'head' | 'tips';
 }
+/** What one place in a table holds. `null` stands for a value that is missing or of another type. */
 export type Cell = string | number | boolean | null;
 /** What a column of this type shows of a value. */
 export declare function shown(v: unknown, type: Column['type']): Cell;

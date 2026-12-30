@@ -11,10 +11,10 @@
 import { check, conceptKey, EPOCH, GRANT, targets, PenError, PenLog, } from '@cosys/meta';
 import { conceptsRead, covers, needOf, scopeOf, } from './calm.js';
 import { ballotOf, commitmentRefusal, conflicts, counting, rulesOf, scopeOfClose, signersOf, subjectOf, } from './commitment.js';
-import { aggregates, asksFor, evaluate, Held, isClosed, isRow, pairOf, rowOf, } from './evaluate.js';
+import { aggregates, asksFor, evaluate, Held, isClosed, isRow, matching, pairOf, rowOf, } from './evaluate.js';
 import { canonicalJson } from './json.js';
 import { ALL, EVERYTHING, parseRequest, RequestError, } from './request.js';
-import { ATTEST, bodyRefusal, COMMITMENT, hasLater, modelOf, SchemaError, } from './schema.js';
+import { ATTEST, bodyRefusal, COMMITMENT, hasLater, isVersioned, modelOf, SchemaError, } from './schema.js';
 import { storeOf } from './store.js';
 /**
  * The access check of `@cosys/meta` over a log of grants, `read` and `write` being relations of the entity. The log is one in memory, or a
@@ -42,6 +42,15 @@ export class Engine {
     names;
     last = Number.NEGATIVE_INFINITY;
     queue = Promise.resolve();
+    /** What was loaded last, by its concepts. */
+    kept = new Map();
+    /** The same for reads of a few entities, while the rest of their concepts is not loaded. */
+    keptFew = new Map();
+    digests = new WeakMap();
+    /** Counts the times that content was taken away. */
+    losses = 0;
+    /** Told of this engine's own writes, where the store tells of none. */
+    watchers = new Set();
     constructor(options) {
         this.o = options;
         this.store = storeOf(options.store);
@@ -50,7 +59,19 @@ export class Engine {
             for (const [name, m] of Object.entries(options.schema))
                 if (m.delete === true)
                     throw new SchemaError(`${name}: PenLog ends a record only at a request, so delete names its concept, such as deletionRequest`);
+        this.store.onLost?.(() => {
+            this.losses++;
+            this.kept.clear();
+            this.keptFew.clear();
+        });
         this.names = new Map(Object.entries(options.schema).map(([n, m]) => [conceptKey(m.concept), n]));
+    }
+    /** Calls `changed` after each change to the records, and gives a function that stops it. */
+    onChange(changed) {
+        if (this.store.onChange)
+            return this.store.onChange(changed);
+        this.watchers.add(changed);
+        return () => void this.watchers.delete(changed);
     }
     /** Runs a request, given as JSON, for `key`. Never throws for what a caller sent. */
     async run(key, json) {
@@ -62,6 +83,10 @@ export class Engine {
                     return await this.create(key, r.concept, r.args);
                 case 'update':
                     return await this.update(key, r.concept, r.args);
+                case 'updateMany':
+                    return await this.updateMany(key, r.concept, r.args);
+                case 'upsert':
+                    return await this.upsert(key, r.concept, r.args);
                 case 'delete':
                     return await this.end(key, r.concept, r.args);
                 default:
@@ -98,19 +123,33 @@ export class Engine {
                 return this.defer(await this.proposeClose(key, scopeOf(this.schema, r)), need.why);
         }
     }
+    /** Names a set of records. The set that was read before is named once. */
+    digestOf(records) {
+        const had = this.digests.get(records);
+        if (had !== undefined)
+            return had;
+        const ids = records.map((x) => x.id).sort();
+        const digest = this.o.hash(ids.join('\n'));
+        this.digests.set(records, digest);
+        return digest;
+    }
+    cutOf(from) {
+        const digestOf = (records) => this.digestOf(records);
+        return {
+            size: from instanceof Held ? from.count : from.length,
+            // Naming the set takes all of it, so that is done for whoever looks.
+            get digest() {
+                return digestOf(from instanceof Held ? from.seen : from);
+            },
+        };
+    }
     async asHeld(key, r, need) {
-        const respond = (value, records, held) => ({
+        const respond = (value, from) => ({
             kind: 'response',
             standing: 'as-held',
             value,
-            cut: {
-                size: records.length,
-                digest: this.o.hash(records
-                    .map((x) => x.id)
-                    .sort()
-                    .join('\n')),
-            },
-            ...(held && behind(held)),
+            cut: this.cutOf(from),
+            ...(from instanceof Held && behind(from)),
         });
         if (need.standing === 'commitment' && need.kind === 'order') {
             const a = r;
@@ -122,10 +161,10 @@ export class Engine {
         if (need.standing === 'commitment' && need.kind === 'choose') {
             const { claims, m, held } = await this.claims(key, r);
             const first = claims[0];
-            return respond(first ? rowOf(held, m, first, true, false) : null, held.seen, held);
+            return respond(first ? rowOf(held, m, first, true, false) : null, held);
         }
         const held = await this.gather(key, r);
-        return respond(evaluate(held, r, false), held.seen, held);
+        return respond(evaluate(held, r, false), held);
     }
     async underClose(key, r, name) {
         const subject = `close:${name}`;
@@ -329,34 +368,78 @@ export class Engine {
      * so it replaces or ends a record only when its author might write about that record's entity at the time, and a closed
      * request asks for a record on the same terms. Each pair is judged by itself: one that is void takes nothing from the rest.
      */
-    async held(key, records, asOf) {
-        const open = await this.readable(key, records);
-        const all = [...open, ...records.filter(isClosed)];
-        const byId = new Map(all.map((x) => [x.id, x]));
+    held(key, records, asOf) {
+        return this.judge(key, new Loaded(records), asOf);
+    }
+    /** What was loaded, as this key may read it now. Access is asked each time, and what was made before is used again when it says the same. */
+    async judge(key, loaded, asOf) {
+        const { access } = this.o;
+        const refused = new Set();
+        for (const [at, entity] of loaded.entities.entries())
+            if (!(await access.may(key, 'read', entity)))
+                refused.add(at);
         const known = new Map();
-        const mayWrite = async (x, entity) => {
-            const at = canonicalJson([x.author, entity, x.stamp]);
-            const said = known.get(at) ?? (await this.o.access.may(x.author, 'write', entity, x.stamp));
-            known.set(at, said);
-            return said;
-        };
-        const isVoid = new Set();
-        for (const x of all) {
-            const requests = targets(x, 'answers').flatMap((id) => byId.get(id) ?? []);
-            const behind = [x, ...requests].filter(isClosed);
-            if (behind.length === 0)
-                continue;
-            for (const id of [...targets(x, 'supersedes'), ...targets(x, 'retracts')]) {
-                const entity = byId.get(id)?.entity;
-                // A closed target is shown to nobody.
-                if (!entity)
-                    continue;
-                for (const y of behind)
-                    if (!(await mayWrite(y, entity)))
-                        isVoid.add(pairOf(x, id));
-            }
+        const without = new Set();
+        for (const [at, { author, stamp, entity }] of loaded.behind.entries()) {
+            const asked = canonicalJson([author, entity, stamp]);
+            const said = known.get(asked) ?? (await access.may(author, 'write', entity, stamp));
+            known.set(asked, said);
+            if (!said)
+                without.add(at);
         }
-        return new Held(this.schema, all, asOf, isVoid);
+        return loaded.under({ asOf, refused, without }, this.schema);
+    }
+    /** The records of a scope, kept from one read to the next for as long as the store says that nothing changed. */
+    async load(scope) {
+        const read = async () => new Loaded(await this.withClosed(scope, await this.inScopeHeld(scope)));
+        if (!this.store.mark)
+            return read();
+        const whole = canonicalJson(scope.concepts);
+        // Asked before the records are read, so a write in between makes the next read load them again.
+        const mark = await this.store.mark();
+        // What is read for a few entities is few records, and is found by them unless the rest is here already.
+        const few = scope.entities !== null && !this.kept.has(whole);
+        const [kept, most] = few ? [this.keptFew, KEPT_FEW] : [this.kept, KEPT];
+        const name = few ? canonicalJson([scope.concepts, scope.entities]) : whole;
+        const { losses } = this;
+        const had = kept.get(name);
+        let loaded = had?.mark === mark ? had.loaded : null;
+        if (had && !loaded) {
+            const added = await this.store.addedSince?.(had.mark);
+            const keys = new Set(scope.concepts.map((c) => conceptKey(modelOf(this.schema, c).concept)));
+            const came = losses === this.losses && added?.filter((x) => keys.has(x.concept));
+            if (came)
+                loaded = few ? await this.joined(scope, had.loaded, came) : had.loaded.with(came);
+        }
+        if (!loaded && scope.entities && !few) {
+            // It cannot be added to, and reading all of it takes longer than what is asked for.
+            this.kept.delete(whole);
+            return this.load(scope);
+        }
+        loaded ??= await read();
+        kept.delete(name);
+        // A record that waits for its key may open without a new mark, where another program brings the key.
+        if (losses === this.losses && !loaded.waits) {
+            kept.set(name, { mark, loaded });
+            for (const oldest of [...kept.keys()].slice(0, -most))
+                kept.delete(oldest);
+        }
+        return scope.entities && !few ? loaded.of(scope.entities) : loaded;
+    }
+    /**
+     * What was read for a few entities, with what came for them since. `null` where a closed record may have a say in it: nobody can
+     * tell what that is about but by what it names, so the store is asked for everything again.
+     */
+    async joined(scope, loaded, came) {
+        if (loaded.hasClosed || came.some(isClosed))
+            return null;
+        const own = came.filter((x) => this.inScope(scope, x));
+        if (own.length === 0)
+            return loaded;
+        // One that was held before may name what came only now, or be a request that it answers.
+        const naming = await this.store.scan({ targets: own.map((x) => x.id) });
+        const near = await this.withLater(own, [...own, ...naming]);
+        return near.some(isClosed) ? null : loaded.with(own);
     }
     /** Whether a key may read all of these, or could not learn more: a closed deletion or request says all it has to in its refs. */
     async isWhole(key, scope, records) {
@@ -383,8 +466,7 @@ export class Engine {
             return await this.held(key, near);
         }
         const scope = scopeOf(this.schema, r);
-        const records = await this.withClosed(scope, await this.inScopeHeld(scope));
-        return await this.held(key, records, asOf);
+        return this.judge(key, await this.load(scope), asOf);
     }
     /** Records with the ones that replace or end them, and the requests those answer. `after` is given when it is held already. */
     async withLater(records, after) {
@@ -417,16 +499,36 @@ export class Engine {
                 : 'this log is signed by another key')
             : null;
     }
+    async append(records) {
+        await this.store.append(records);
+        for (const changed of this.watchers)
+            changed();
+    }
     async write(content) {
-        const stamped = { ...content, stamp: this.stamp() };
+        return (await this.writeAll([content]))[0];
+    }
+    /** Adds records of one concept in one call to the store. Where it fails having kept some, `kept` is told which. */
+    async writeAll(contents, kept) {
+        if (contents.length === 0)
+            return [];
+        const stamped = contents.map((x) => ({ ...x, stamp: this.stamp() }));
         const { signs } = this.store;
-        if (signs && stamped.concept !== COMMITMENT && stamped.concept !== ATTEST) {
-            const { author: _, ...said } = stamped;
-            return signs.add(said);
+        const { concept } = stamped[0];
+        if (signs && concept !== COMMITMENT && concept !== ATTEST)
+            return signs.add(stamped.map(({ author: _, ...said }) => said));
+        const records = stamped.map((x) => ({ id: this.idOf(x), ...x }));
+        try {
+            await this.append(records);
         }
-        const r = { id: this.idOf(stamped), ...stamped };
-        await this.store.append([r]);
-        return r;
+        catch (e) {
+            const held = kept && (await this.store.scan({ ids: records.map((x) => x.id) }));
+            if (!held?.length)
+                throw e;
+            for (const changed of this.watchers)
+                changed();
+            kept?.(held);
+        }
+        return records;
     }
     effect(concept, r) {
         const m = modelOf(this.schema, concept);
@@ -482,21 +584,90 @@ export class Engine {
             const base = found[0];
             if (found.some((x) => x.entity !== base.entity))
                 return refuse('bad-request', 'args.where: the records are about different entities');
-            const { body: changed, refs: named } = split(m, a.data);
-            const roles = new Set(named.map((x) => x.role));
-            const refs = [
-                ...base.refs.filter((x) => x.role !== 'supersedes' && !roles.has(x.role)),
-                ...named,
-                ...ids.map((target) => ({ role: 'supersedes', target })),
-            ];
-            const body = { ...base.body, ...changed };
-            return this.effect(concept, await this.write({
-                concept: base.concept,
-                author: key,
-                entity: base.entity,
-                refs,
-                body,
-            }));
+            const next = versionOf(m, key, base, ids, a.data);
+            return 'kind' in next ? next : this.effect(concept, await this.write(next));
+        });
+    }
+    /** Every one is judged before the first is written, and one that is refused refuses them all. */
+    updateMany(key, concept, { where = {}, data }) {
+        return this.alone(async () => {
+            const m = modelOf(this.schema, concept);
+            const other = this.writerRefusal(key);
+            if (other)
+                return other;
+            const held = await this.gather(key, { op: 'findMany', concept, args: { where } });
+            // One for each, so that where an entity has two current versions it still has two.
+            const current = matching(held, m, where, true);
+            const next = [];
+            const may = new Map();
+            for (const base of current) {
+                const { entity } = base;
+                if (!may.has(entity))
+                    may.set(entity, await this.o.access.may(key, 'write', entity));
+                if (!may.get(entity))
+                    return refuse('not-allowed', `this key may not write ${entity}`);
+                const made = versionOf(m, key, base, [base.id], data);
+                if ('kind' in made)
+                    return made;
+                next.push(made);
+            }
+            let some;
+            const all = await this.writeAll(next, (kept) => {
+                some = new Set(kept.map((x) => x.id));
+            });
+            const pairs = all.map((r, i) => ({ id: r.id, replaces: current[i].id }));
+            const isIn = (id) => some?.has(id) ?? true;
+            return {
+                kind: 'effects',
+                standing: 'as-held',
+                records: all.filter((r) => isIn(r.id)),
+                value: pairs.filter((x) => isIn(x.id)),
+                cut: this.cutOf(held),
+                ...behind(held),
+                ...(some && { unwritten: pairs.filter((x) => !isIn(x.id)).map((x) => x.replaces) }),
+            };
+        });
+    }
+    upsert(key, concept, { where: { entity }, create, update }) {
+        return this.alone(async () => {
+            const m = modelOf(this.schema, concept);
+            const other = this.writerRefusal(key);
+            if (other)
+                return other;
+            // Which of the two it does tells whether something is held, so only a key that may read it is answered.
+            for (const ability of ['read', 'write'])
+                if (!(await this.o.access.may(key, ability, entity)))
+                    return refuse('not-allowed', `this key may not ${ability} ${entity}`);
+            const { body, refs } = split(m, create);
+            const why = bodyRefusal(m, body);
+            if (why)
+                return refuse('bad-request', `args.create: ${why}`);
+            const held = await this.gather(key, { op: 'findMany', concept, args: { where: { entity } } });
+            const rows = matching(held, m, { entity }, false);
+            const current = rows.filter((x) => held.isLive(x));
+            const [base, ...more] = current;
+            if (more.length > 0)
+                return refuse('forked', `${entity} has ${current.length} current versions: ${current.map((x) => x.id).join(', ')}. Update one, and name the others in alsoReplaces`);
+            if (!base) {
+                const no = goneRefusal(held, m, entity, rows);
+                if (no)
+                    return no;
+            }
+            const next = base
+                ? versionOf(m, key, base, [base.id], update)
+                : { concept: conceptKey(m.concept), author: key, entity, refs, body };
+            if ('kind' in next)
+                return next;
+            const effect = this.effect(concept, await this.write(next));
+            if (effect.kind === 'refusal')
+                return effect;
+            return {
+                ...effect,
+                standing: 'as-held',
+                did: base ? 'update' : 'create',
+                cut: this.cutOf(held),
+                ...behind(held),
+            };
         });
     }
     end(key, concept, { where: { id }, request }) {
@@ -626,7 +797,7 @@ export class Engine {
                 else
                     refused.push({ id: String(r?.id), reason });
             }
-            await this.store.append(good);
+            await this.append(good);
             return { admitted: good.map((r) => r.id), refused };
         });
     }
@@ -659,6 +830,211 @@ export class Engine {
             : `its author may not write ${r.entity}, by the grants held here`;
     }
 }
+/** How many sets of concepts are kept loaded, and how many verdicts of access on each. */
+const KEPT = 4;
+/** How many reads of a few entities are kept. */
+const KEPT_FEW = 32;
+/** Whether a closed record has no key here yet, where a redacted one never will. */
+const isWaiting = (x) => isClosed(x) &&
+    (typeof x.body !== 'object' || x.body === null || !Object.hasOwn(x.body, '@redacted'));
+const emptyShelf = () => ({
+    ...{ records: [], ids: new Map(), entities: [], known: new Set(), behind: [], closed: 0 },
+    ...{ made: [], parts: new Map() },
+});
+const recordOf = (shelf, id) => {
+    const at = shelf.ids.get(id);
+    return at === undefined ? undefined : shelf.records[at];
+};
+function shelve(to, r) {
+    const at = to.records.length;
+    to.records.push(r);
+    to.ids.set(r.id, at);
+    if (!isClosed(r) && !to.known.has(r.entity)) {
+        to.known.add(r.entity);
+        to.entities.push(r.entity);
+    }
+    if (to.about)
+        note(to.about, r, at);
+    if (isClosed(r))
+        to.closed++;
+    if (to.closed > 0)
+        to.behind.push(...behindWith(to, r));
+}
+const laterOf = (x) => [...targets(x, 'supersedes'), ...targets(x, 'retracts')];
+/** What there is to ask because of this record, the last one on the shelf: as the later one, as one it names, or as a request. */
+function behindWith(shelf, r) {
+    const { target } = aboutOf(shelf);
+    const pair = (x, id, by) => {
+        const entity = recordOf(shelf, id)?.entity;
+        // A closed target is shown to nobody.
+        return entity ? [{ later: x.id, target: id, author: by.author, stamp: by.stamp, entity }] : [];
+    };
+    const closedBehind = (x) => [x, ...targets(x, 'answers').flatMap((id) => recordOf(shelf, id) ?? [])].filter(isClosed);
+    const naming = (target.get(r.id) ?? []).map((at) => shelf.records[at]);
+    return [
+        ...laterOf(r).flatMap((id) => closedBehind(r).flatMap((by) => pair(r, id, by))),
+        ...naming.flatMap((x) => laterOf(x).includes(r.id) ? closedBehind(x).flatMap((by) => pair(x, r.id, by)) : []),
+        ...(isClosed(r)
+            ? naming.flatMap((x) => targets(x, 'answers').includes(r.id) ? laterOf(x).flatMap((id) => pair(x, id, r)) : [])
+            : []),
+    ];
+}
+function aboutOf(shelf) {
+    if (!shelf.about) {
+        shelf.about = { entity: new Map(), target: new Map() };
+        for (const [at, r] of shelf.records.entries())
+            note(shelf.about, r, at);
+    }
+    return shelf.about;
+}
+function note(about, r, at) {
+    const add = (to, k) => {
+        const list = to.get(k);
+        if (list)
+            list.push(at);
+        else
+            to.set(k, [at]);
+    };
+    add(about.entity, r.entity);
+    for (const k of new Set(r.refs.map((x) => x.target)))
+        add(about.target, k);
+}
+/** The places before `length`, of `now` and of what was said then. */
+const sameUpTo = (length, now, then) => {
+    let count = 0;
+    for (const at of now)
+        if (at < length) {
+            if (!then.has(at))
+                return false;
+            count++;
+        }
+    return count === then.size;
+};
+/** Records as they were read, with what has to be asked about them before anyone is shown one. */
+class Loaded {
+    shelf;
+    size;
+    about;
+    asked;
+    /** Whether any is closed, and whether one of those waits for its key. */
+    hasClosed;
+    waits;
+    constructor(records, shelf = emptyShelf(), waited = false) {
+        this.shelf = shelf;
+        for (const r of records)
+            shelve(shelf, r);
+        this.size = shelf.records.length;
+        this.about = shelf.entities.length;
+        this.asked = shelf.behind.length;
+        this.hasClosed = shelf.closed > 0;
+        this.waits = waited || records.some(isWaiting);
+    }
+    get(id) {
+        const at = this.shelf.ids.get(id);
+        return at === undefined || at >= this.size ? undefined : this.shelf.records[at];
+    }
+    get records() {
+        return this.shelf.records.slice(0, this.size);
+    }
+    /** The entities they are about. */
+    get entities() {
+        const { entities } = this.shelf;
+        return entities.length === this.about ? entities : entities.slice(0, this.about);
+    }
+    /** For each pair of a later record and one it names: each closed record behind it. */
+    get behind() {
+        const { behind } = this.shelf;
+        return behind.length === this.asked ? behind : behind.slice(0, this.asked);
+    }
+    /** These and others that came since, for the cost of the others, unless others were already added to these. */
+    with(added) {
+        // One that came twice since is one record.
+        const fresh = [
+            ...new Map(added.flatMap((x) => (this.get(x.id) ? [] : [[x.id, x]]))).values(),
+        ];
+        if (fresh.length === 0)
+            return this;
+        return this.shelf.records.length === this.size
+            ? new Loaded(fresh, this.shelf, this.waits)
+            : new Loaded([...this.records, ...fresh]);
+    }
+    /** What a scan for these entities finds among them, with the closed records behind it. It is kept, and added to in turn. */
+    of(entities) {
+        const { shelf, size } = this;
+        const { entity } = aboutOf(shelf);
+        const own = new Set(entities);
+        const name = canonicalJson([...own].sort());
+        const had = shelf.parts.get(name);
+        if (had && had.of > size)
+            return this.part(own, entity);
+        const loaded = !had
+            ? this.part(own, entity)
+            : had.of === size
+                ? had.loaded
+                : had.loaded.with(shelf.records.slice(had.of, size).flatMap((r) => this.broughtBy(r, own)));
+        shelf.parts.delete(name);
+        shelf.parts.set(name, { loaded, of: size });
+        for (const oldest of [...shelf.parts.keys()].slice(0, -KEPT_FEW))
+            shelf.parts.delete(oldest);
+        return loaded;
+    }
+    part(own, places) {
+        const mine = [...own].flatMap((x) => (places.get(x) ?? []).flatMap((at) => at < this.size ? [this.shelf.records[at]] : []));
+        return new Loaded(this.hasClosed
+            ? [...new Map(mine.flatMap((r) => this.broughtBy(r, own)).map((x) => [x.id, x])).values()]
+            : mine);
+    }
+    /** What belongs with these entities once `r` is here: itself, and the closed records that name one of theirs or are answered. */
+    broughtBy(r, own) {
+        const mine = !isClosed(r) && own.has(r.entity);
+        if (!this.hasClosed)
+            return mine ? [r] : [];
+        const isOwn = (id) => {
+            const x = this.get(id);
+            return x !== undefined && !isClosed(x) && own.has(x.entity);
+        };
+        const namesOwn = (x) => x.refs.some(({ target }) => isOwn(target));
+        const behind = (x) => [x, ...targets(x, 'answers').flatMap((id) => this.get(id) ?? [])].filter(isClosed);
+        const naming = (aboutOf(this.shelf).target.get(r.id) ?? []).flatMap((at) => at < this.size ? [this.shelf.records[at]] : []);
+        return [
+            ...(mine ? [r, ...naming.flatMap(behind)] : []),
+            ...(namesOwn(r) ? behind(r) : []),
+            ...(isClosed(r) && naming.some((x) => targets(x, 'answers').includes(r.id) && namesOwn(x))
+                ? [r]
+                : []),
+        ];
+    }
+    /**
+     * What a key sees under a verdict of access. What was made before is used again where access says the same of all that it was
+     * made of, with what came since.
+     */
+    under(now, schema) {
+        const { made, records, entities, behind } = this.shelf;
+        const refused = new Set([...now.refused].map((at) => entities[at]));
+        const shown = (r) => isClosed(r) || !refused.has(r.entity);
+        const isVoid = new Map([...now.without].map((at) => {
+            const { later, target } = behind[at];
+            return [pairOf(later, target), { later, target }];
+        }));
+        const fits = (x) => x.asOf === now.asOf &&
+            x.of <= this.size &&
+            sameUpTo(x.entities, now.refused, x.refused) &&
+            sameUpTo(x.behind, now.without, x.without);
+        let had;
+        for (const x of made)
+            if (fits(x) && (!had || x.of >= had.of))
+                had = x;
+        const held = had?.of === this.size
+            ? had.held
+            : (had?.held.with(records.slice(had.of, this.size).filter(shown), isVoid) ??
+                new Held(schema, this.records.filter(shown), now.asOf, isVoid));
+        if (had)
+            made.splice(made.indexOf(had), 1);
+        made.push({ ...now, held, of: this.size, entities: this.about, behind: this.asked });
+        made.splice(0, made.length - KEPT);
+        return held;
+    }
+}
 /** What a response says of the closed records it relies on, when there are any. */
 const behind = (held) => held.behind.length > 0 ? { closed: held.behind } : {};
 /** Splits `data` into a body and the refs its `connect`s name. */
@@ -675,6 +1051,37 @@ function split(m, data) {
             });
     }
     return { body, refs };
+}
+/** What a new version of `base` says: all that it said, with the changes, in place of the versions named. */
+function versionOf(m, author, base, replaces, data) {
+    const { body: changed, refs: named } = split(m, data);
+    const roles = new Set(named.map((x) => x.role));
+    const refs = [
+        ...base.refs.filter((x) => x.role !== 'supersedes' && !roles.has(x.role)),
+        ...named,
+        ...replaces.map((target) => ({ role: 'supersedes', target })),
+    ];
+    const body = { ...base.body, ...changed };
+    // What is held may have been written under another schema.
+    const why = bodyRefusal(m, body);
+    return why
+        ? refuse('bad-request', `the new version of ${base.id}: ${why}`)
+        : { concept: base.concept, author, entity: base.entity, refs, body };
+}
+/** Why an entity without a current version is not new here, or `null`. `rows` are the versions of it that are held. */
+function goneRefusal(held, m, entity, rows) {
+    const ids = new Set(rows.map((x) => x.id));
+    const key = conceptKey(m.concept);
+    const isEnded = rows.some((x) => held.later(x, 'retracts').length > 0) ||
+        // A deletion may come before what it ends.
+        held.records.some((x) => x.concept === key &&
+            x.entity === entity &&
+            targets(x, 'retracts').some((id) => !ids.has(id)));
+    if (isEnded)
+        return refuse('deleted', `${entity} was deleted: create it again if it is to be back`);
+    return rows.length > 0
+        ? refuse('not-allowed', `the current version of ${entity} is closed to this device`)
+        : null;
 }
 function refsRefusal(m, r) {
     const ones = Object.values(m.relations ?? {}).filter((x) => x.kind === 'one');
@@ -697,7 +1104,7 @@ function refsRefusal(m, r) {
     for (const { role } of r.refs) {
         if (role === 'asks' && m.asks)
             continue;
-        if (role === 'supersedes' && m.update)
+        if (role === 'supersedes' && isVersioned(m))
             continue;
         if (!ones.some((x) => x.role === role))
             return `role ${role} is not one of ${r.concept}`;

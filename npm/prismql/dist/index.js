@@ -12,6 +12,7 @@ export * from './store.js';
 export { contentOf } from './content.js';
 export * from './commitment.js';
 export * from './engine.js';
+export * from './latest.js';
 export { clientOf } from './client.js';
 export * from './sql.js';
 export * from './backends.js';

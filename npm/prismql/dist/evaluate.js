@@ -26,68 +26,342 @@ export function asksFor(request, r) {
         return fits && asked.length === 1 && r.stamp <= request.stamp;
     return fits && asked.includes(r.id);
 }
+function soughtBy(t) {
+    if (typeof t !== 'object')
+        return { in: [t] };
+    if (t.equals !== undefined)
+        return { in: [t.equals] };
+    if (t.in !== undefined)
+        return { in: t.in };
+    const from = t.gte ?? t.gt ?? t.startsWith;
+    const to = t.lte ?? t.lt;
+    return from === undefined && to === undefined
+        ? null
+        : { ...(from !== undefined && { from }), ...(to !== undefined && { to }) };
+}
+/** An order is made anew, and not added to, past this many rows at once. */
+const FEW = 32;
+/** Rows in canonical order, and an order of them by each column that was asked for more than once. It never changes. */
+class List {
+    rows;
+    orders;
+    asked;
+    constructor(rows, orders = [], asked = []) {
+        this.rows = rows;
+        this.orders = new Map(orders);
+        this.asked = new Set(asked);
+    }
+    among(h, m, where) {
+        let least = null;
+        for (const [column, test] of columnTests(m, where)) {
+            const sought = soughtBy(test);
+            const found = sought && this.find(h, column, sought);
+            if (found && (!least || found.length < least.length))
+                least = found;
+        }
+        // Past a part of the rows, going through all of them in order costs less than sorting what was found.
+        if (!least || least.length * 4 > this.rows.length)
+            return this.rows;
+        return [...new Set(least)].sort((a, b) => h.order(a, b)).map((at) => h.at(at));
+    }
+    /** The list without `gone`, and with others, each at its place. */
+    next(h, added, gone) {
+        const kept = gone.size > 0 ? this.rows.filter((r) => !gone.has(r)) : this.rows;
+        const left = new Set([...gone].map((r) => h.placeOf(r)));
+        const orders = added.length > FEW ? [] : [...this.orders];
+        return new List(merged(kept, added), orders.map(([column, { values, at }]) => {
+            const stays = (_, i) => !left.has(at[i]);
+            const order = left.size > 0
+                ? { values: values.filter(stays), at: at.filter(stays) }
+                : { values: [...values], at: [...at] };
+            for (const r of added) {
+                const value = valueOf(r, column);
+                if (value === undefined)
+                    continue;
+                const mine = h.placeOf(r);
+                // Among its equals, where it comes in the log.
+                const place = firstWhere(order.at.length, (i) => {
+                    const v = order.values[i];
+                    return v > value || (v === value && h.order(order.at[i], mine) > 0);
+                });
+                order.values.splice(place, 0, value);
+                order.at.splice(place, 0, mine);
+            }
+            return [column, order];
+        }), this.asked);
+    }
+    /** The places of the rows whose value may be the one sought, or `null` when the column has no order yet. */
+    find(h, column, sought) {
+        const order = this.orderOf(h, column);
+        if (!order)
+            return null;
+        const { values, at } = order;
+        const between = (from, to) => at.slice(from === undefined ? 0 : firstWhere(at.length, (i) => values[i] >= from), to === undefined ? at.length : firstWhere(at.length, (i) => values[i] > to));
+        return 'in' in sought
+            ? sought.in.flatMap((v) => (sameKind(values, v) ? between(v, v) : []))
+            : between(sought.from, sought.to);
+    }
+    orderOf(h, column) {
+        const held = this.orders.get(column);
+        if (held)
+            return held;
+        // Once is answered as quickly by going through the rows.
+        if (!this.asked.has(column)) {
+            this.asked.add(column);
+            return null;
+        }
+        const pairs = this.rows.flatMap((r) => {
+            const v = valueOf(r, column);
+            return v === undefined ? [] : [[v, h.placeOf(r)]];
+        });
+        pairs.sort(([a, i], [b, j]) => (a < b ? -1 : a > b ? 1 : h.order(i, j)));
+        const order = { values: pairs.map(([v]) => v), at: pairs.map(([, at]) => at) };
+        this.orders.set(column, order);
+        return order;
+    }
+}
+/** The rows of one concept: every version, and the current ones, each listed when it is first asked for. */
+class Rows {
+    m;
+    key;
+    all;
+    current;
+    constructor(m, key) {
+        this.m = m;
+        this.key = key;
+    }
+    every(h) {
+        return (this.all ??= new List(this.of(h)));
+    }
+    live(h) {
+        // Where nothing is replaced or ended, every row is current.
+        if (!hasLater(this.m))
+            return this.every(h);
+        return (this.current ??= new List((this.all?.rows ?? this.of(h)).filter((r) => h.isLive(r))));
+    }
+    /** The rows once `added` came and `gone` are no longer current. */
+    next(h, added, gone) {
+        const out = new Rows(this.m, this.key);
+        const later = hasLater(this.m);
+        // The orders of every version are made anew: they are seldom asked for, and long.
+        out.all =
+            this.all &&
+                (later ? new List(merged(this.all.rows, added)) : this.all.next(h, added, new Set()));
+        const live = added.filter((r) => h.isLive(r));
+        out.current = this.current?.next(h, live, gone);
+        return out;
+    }
+    of(h) {
+        return h.records.filter((r) => r.concept === this.key && isRow(r));
+    }
+}
+/** A value of another type is equal to none of them. */
+const sameKind = (values, v) => values.length > 0 && typeof values[0] === typeof v;
+/** Two lists in canonical order as one. */
+function merged(rows, added) {
+    const [last, first] = [rows[rows.length - 1], added[0]];
+    const out = [...rows, ...added];
+    return last && first && canonical(last, first) > 0 ? out.sort(canonical) : out;
+}
+/** The first place where a test holds, given that it holds from there on. */
+function firstWhere(length, holds) {
+    let low = 0;
+    let high = length;
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        if (holds(middle))
+            high = middle;
+        else
+            low = middle + 1;
+    }
+    return low;
+}
+/** The tests on columns that every row of the answer passes, also those under `AND`. */
+function columnTests(m, w) {
+    return Object.entries(w).flatMap(([k, v]) => {
+        if (k === 'AND')
+            return v.flatMap((x) => columnTests(m, x));
+        return k !== 'OR' && k !== 'NOT' && columnOf(m, k) ? [[k, v]] : [];
+    });
+}
+/** The ids that a record replaces or ends. */
+const laterOf = (r) => [...targets(r, 'supersedes'), ...targets(r, 'retracts')];
 /** A later record and one that it replaces or ends. */
-export const pairOf = (x, target) => `${x.id} ${target}`;
-/** A set of records, indexed for one read. */
+export const pairOf = (later, target) => `${later} ${target}`;
+function put(to, r) {
+    const at = to.all.length;
+    const last = to.all[at - 1];
+    if (last && canonical(last, r) > 0)
+        to.inOrder = false;
+    to.all.push(r);
+    if (isClosed(r))
+        to.closed.push(at);
+    to.byId.set(r.id, at);
+    for (const x of r.refs) {
+        const list = to.byTarget.get(x.target);
+        if (list)
+            list.push(at);
+        else
+            to.byTarget.set(x.target, [at]);
+    }
+}
+function indexOf(records, asOf) {
+    const index = {
+        ...{ all: [], closed: [], byId: new Map(), byTarget: new Map() },
+        inOrder: true,
+    };
+    for (const r of records.filter((x) => x.stamp <= asOf).sort(canonical))
+        put(index, r);
+    return index;
+}
+/** A set of records, indexed for reads. It never changes: `with` gives another. */
 export class Held {
     schema;
+    asOf;
     isVoid;
-    /** Those that are open. */
-    records;
-    closed;
-    byId = new Map();
-    byTarget = new Map();
+    index;
+    size;
     /** For a concept whose records are ended at a request: the concept of that request. */
     asked = new Map();
+    rowsOf = new Map();
+    opened;
+    seenOnce;
+    behindOnce;
     constructor(schema, records, asOf = Number.POSITIVE_INFINITY, 
-    /** Pairs of a later record and one it names, where an author behind the first had no say over the second. */
-    isVoid = new Set()) {
+    /** Those where an author behind the later record had no say over the other. */
+    isVoid = new Map(), index = indexOf(records, asOf)) {
         this.schema = schema;
+        this.asOf = asOf;
         this.isVoid = isVoid;
+        this.index = index;
+        this.size = index.all.length;
         for (const m of Object.values(schema)) {
             const request = typeof m.delete === 'string' ? modelOf(schema, m.delete) : undefined;
             if (request)
                 this.asked.set(conceptKey(m.concept), conceptKey(request.concept));
         }
-        const all = records.filter((r) => r.stamp <= asOf).sort(canonical);
-        this.records = all.filter((r) => !isClosed(r));
-        this.closed = all.filter(isClosed);
-        for (const r of all) {
-            this.byId.set(r.id, r);
-            for (const x of r.refs) {
-                const list = this.byTarget.get(x.target);
-                if (list)
-                    list.push(r);
-                else
-                    this.byTarget.set(x.target, [r]);
-            }
+    }
+    /**
+     * These and others, none of them held here, for the cost of the others and of what is current. `isVoid` holds every pair that
+     * was void here, and those that came with the others. `null` where it takes going through everything again: when others were
+     * already added to these, or when a pair held here is void only now, since a record may then be current again.
+     */
+    with(others, isVoid = this.isVoid) {
+        const { index, size } = this;
+        if (index.all.length !== size)
+            return null;
+        for (const [pair, { later, target }] of isVoid)
+            if (!this.isVoid.has(pair) && this.get(later) && this.get(target))
+                return null;
+        const added = others.filter((r) => r.stamp <= this.asOf).sort(canonical);
+        // A pair that is void now has one side that is not held here, and nothing came that is.
+        if (added.length === 0)
+            return this;
+        for (const r of added)
+            put(index, r);
+        const next = new Held(this.schema, [], this.asOf, isVoid, index);
+        // What the new ones may have replaced or ended: what they name, and what is named by a deletion that waited for its request.
+        const touched = new Set(added.flatMap((r) => [
+            ...laterOf(r),
+            ...next
+                .naming(r.id)
+                .flatMap((x) => (targets(x, 'answers').includes(r.id) ? laterOf(x) : [])),
+        ]));
+        const gone = [...touched].flatMap((id) => {
+            const r = next.get(id);
+            return r && !next.isLive(r) ? [r] : [];
+        });
+        for (const [key, rows] of this.rowsOf) {
+            const mine = added.filter((r) => r.concept === key && isRow(r) && !isClosed(r));
+            const out = new Set(gone.filter((r) => r.concept === key && !isClosed(r)));
+            next.rowsOf.set(key, mine.length + out.size > 0 ? rows.next(next, mine, out) : rows);
         }
+        return next;
+    }
+    /** Those that are open, in canonical order. */
+    get records() {
+        return (this.opened ??= this.open());
+    }
+    open() {
+        const { all, closed, inOrder } = this.index;
+        const mine = all.slice(0, this.size);
+        const open = closed.length === 0 ? mine : mine.filter((r) => !isClosed(r));
+        return inOrder ? open : open.sort(canonical);
+    }
+    get closed() {
+        const { all, closed, inOrder } = this.index;
+        const mine = closed.flatMap((at) => (at < this.size ? [all[at]] : []));
+        return inOrder ? mine : mine.sort(canonical);
+    }
+    /** How many records an answer was read from. */
+    get count() {
+        return this.size - this.closed.length + this.behindIt.length;
+    }
+    /** The record at a place, the place of a record held here, and which of two places comes first in canonical order. */
+    at(place) {
+        return this.index.all[place];
+    }
+    placeOf(r) {
+        return this.index.byId.get(r.id);
+    }
+    order(a, b) {
+        return this.index.inOrder ? a - b : canonical(this.at(a), this.at(b));
+    }
+    get(id) {
+        const at = this.index.byId.get(id);
+        return at === undefined || at >= this.size ? undefined : this.index.all[at];
+    }
+    /** The records with a ref to this one, in canonical order. */
+    naming(id) {
+        const { all, byTarget, inOrder } = this.index;
+        const out = [];
+        for (const at of byTarget.get(id) ?? [])
+            if (at < this.size)
+                out.push(all[at]);
+        return inOrder ? out : out.sort(canonical);
     }
     /** The closed records among `seen`: whoever asks is told that the answer relies on what they say of themselves. */
     get behind() {
-        return this.seen.filter(isClosed).map((x) => x.id);
+        return this.behindIt.map((x) => x.id);
     }
     /** What an answer was read from: the open records, and the closed ones that replace, end or ask for the end of one. */
     get seen() {
-        if (this.closed.length === 0)
-            return this.records;
-        const later = this.closed.filter((x) => x.refs.some(({ role, target }) => {
-            const r = this.byId.get(target);
-            return (role === 'supersedes' || role === 'retracts') && r && !isClosed(r);
-        }));
-        const asked = new Set([...this.records, ...later].flatMap((x) => targets(x, 'answers')));
-        return [...this.records, ...this.closed.filter((x) => later.includes(x) || asked.has(x.id))];
+        return (this.seenOnce ??=
+            this.behindIt.length === 0 ? this.records : [...this.records, ...this.behindIt]);
+    }
+    /** Found from the closed records and what names them, so that the open ones are not gone through. */
+    get behindIt() {
+        return (this.behindOnce ??= this.findBehind());
+    }
+    findBehind() {
+        const later = (x) => laterOf(x).some((id) => {
+            const r = this.get(id);
+            return r !== undefined && !isClosed(r);
+        });
+        return this.closed.filter((x) => later(x) ||
+            this.naming(x.id).some((y) => targets(y, 'answers').includes(x.id) && (!isClosed(y) || later(y))));
     }
     rows(m) {
+        return this.table(m).every(this).rows;
+    }
+    /** The rows that may pass a filter, in canonical order: all that do are among them. */
+    among(m, where, live) {
+        const table = this.table(m);
+        return (live ? table.live(this) : table.every(this)).among(this, m, where);
+    }
+    table(m) {
         const key = conceptKey(m.concept);
-        return this.records.filter((r) => r.concept === key && isRow(r));
+        let table = this.rowsOf.get(key);
+        if (!table)
+            this.rowsOf.set(key, (table = new Rows(m, key)));
+        return table;
     }
     /** The records that replace or end `r`. Only a record of its concept and entity can, or a closed one of its concept. */
     later(r, role) {
-        return (this.byTarget.get(r.id) ?? [])
+        return this.naming(r.id)
             .filter((x) => x.concept === r.concept && (x.entity === r.entity || isClosed(x)))
             .filter((x) => targets(x, role).includes(r.id) &&
-            !this.isVoid.has(pairOf(x, r.id)) &&
+            !this.isVoid.has(pairOf(x.id, r.id)) &&
             (role !== 'retracts' || this.isAsked(x, r)))
             .map((x) => x.id);
     }
@@ -96,7 +370,7 @@ export class Held {
         const concept = this.asked.get(x.concept);
         return (concept === undefined ||
             targets(x, 'answers').some((id) => {
-                const request = this.byId.get(id);
+                const request = this.get(id);
                 return request?.concept === concept && isRow(request) && asksFor(request, r);
             }));
     }
@@ -108,8 +382,8 @@ export class Held {
         const m = modelOf(this.schema, rel.concept);
         const key = conceptKey(m.concept);
         const found = rel.kind === 'one'
-            ? targets(r, rel.role).flatMap((id) => this.byId.get(id) ?? [])
-            : (this.byTarget.get(r.id) ?? []).filter((x) => targets(x, rel.role).includes(r.id));
+            ? targets(r, rel.role).flatMap((id) => this.get(id) ?? [])
+            : this.naming(r.id).filter((x) => targets(x, rel.role).includes(r.id));
         return found.filter((x) => x.concept === key &&
             isRow(x) &&
             !isClosed(x) &&
@@ -227,16 +501,21 @@ export function aggregates(m, rs, a, free) {
     }
     return out;
 }
+/** The records of a concept that pass a filter, in canonical order: the current ones when `live`. */
+export function matching(h, m, where, live) {
+    return h.among(m, where, live).filter((x) => matches(h, m, x, where, live));
+}
 /** The answer to a read over the records held. `free` marks aggregates as bounds. */
 export function evaluate(h, r, free) {
     const m = modelOf(h.schema, r.concept);
     if (r.op === 'findUnique') {
-        const found = h.rows(m).find((x) => matches(h, m, x, r.args.where, false));
+        const found = h
+            .among(m, r.args.where, false)
+            .find((x) => matches(h, m, x, r.args.where, false));
         return found ? rowOf(h, m, found, true, false) : null;
     }
     const live = r.args.versions !== 'all';
-    const where = r.args.where ?? {};
-    const rows = h.rows(m).filter((x) => (!live || h.isLive(x)) && matches(h, m, x, where, live));
+    const rows = matching(h, m, r.args.where ?? {}, live);
     if (r.op === 'aggregate')
         return aggregates(m, rows, r.args, free);
     if (r.op === 'groupBy') {

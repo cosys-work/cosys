@@ -48,8 +48,8 @@ export interface Model {
   readonly concept: Concept;
   readonly fields: Readonly<Record<string, Field>>;
   readonly relations?: Readonly<Record<string, Relation>>;
-  /** Whether a later record may replace one (`update`). */
-  readonly update?: boolean;
+  /** Gone. A concept can be updated when its archetype is `versioned`, as in `versioned('categorical')` of `@cosys/meta`. */
+  readonly update?: never;
   /**
    * Whether a later record may end one (`delete`), and what that takes. A name is that of the concept in this schema by
    * which it is requested, such as `deletionRequest`. Over PenLog it is always a name. `true` asks for no request.
@@ -66,6 +66,11 @@ export interface Model {
   readonly bound?: { readonly field: string; readonly min: number };
   /** Who signs a commitment on this concept. Without one, only monotone and as-held reads run. */
   readonly seal?: SealRule;
+}
+
+/** What a model has when its records have versions. */
+export interface VersionedModel {
+  readonly concept: { readonly archetype: { readonly _tag: 'versioned' } };
 }
 
 /** The concepts of a program, each under the name its operations go by. `defineSchema` makes one. */
@@ -147,6 +152,8 @@ export function defineSchema<const S extends Schema>(schema: S): S {
     } catch (e) {
       bad((e as Error).message);
     }
+    if (Object.hasOwn(m, 'update'))
+      bad('update is no longer said here: give the concept a versioned archetype');
     const key = conceptKey(m.concept);
     if (keys.has(key)) bad(`${key} is declared twice or is the engine's own`);
     keys.add(key);
@@ -168,7 +175,8 @@ export function defineSchema<const S extends Schema>(schema: S): S {
       const f = Object.hasOwn(m.fields, m.bound.field) ? m.fields[m.bound.field] : undefined;
       if (f?.type !== 'number' || f.optional) bad('a bound is on a required number field');
       if (m.bound.min > 0) bad('a bound starts from an empty sum, so min is zero or below');
-      if (m.update || m.delete) bad('a bounded concept corrects by a new entry, never in place');
+      if (isVersioned(m) || m.delete)
+        bad('a bounded concept corrects by a new entry, so it is not versioned and has no delete');
     }
     if (m.asks) {
       const basis = Object.hasOwn(m.fields, 'basis') ? m.fields['basis'] : undefined;
@@ -181,7 +189,7 @@ export function defineSchema<const S extends Schema>(schema: S): S {
       if (Object.hasOwn(m.fields, 'asks') || Object.hasOwn(m.relations ?? {}, 'asks'))
         bad('asks is what the request asks for, so nothing else takes that name');
       // What was ended would come back.
-      if (m.update || m.delete) bad('a request is not changed or ended');
+      if (isVersioned(m) || m.delete) bad('a request is not changed or ended');
     }
     if (typeof m.delete === 'string') {
       const asked = Object.hasOwn(schema, m.delete) ? schema[m.delete] : undefined;
@@ -210,8 +218,20 @@ export function defineSchema<const S extends Schema>(schema: S): S {
 export const modelOf = (schema: Schema, name: string): Model | undefined =>
   Object.hasOwn(schema, name) ? schema[name] : undefined;
 
+/** Whether the records of a concept have versions, so that a later one may take the place of an earlier. */
+export const isVersioned = (m: Model): boolean => {
+  const { archetype } = m.concept;
+  return typeof archetype === 'object' && archetype._tag === 'versioned';
+};
+
+/**
+ * Whether a concept has `upsert`. A unique value is held by whichever record a commitment chooses, so there nothing can be made
+ * or updated at once.
+ */
+export const canUpsert = (m: Model): boolean => isVersioned(m) && !m.unique?.length;
+
 /** Whether a concept lets a later record replace or end one. */
-export const hasLater = (m: Model): boolean => m.update === true || Boolean(m.delete);
+export const hasLater = (m: Model): boolean => isVersioned(m) || Boolean(m.delete);
 
 /** Why a value does not fit a field, or `null`. */
 export function valueRefusal(f: Field, v: unknown): string | null {

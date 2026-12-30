@@ -6,9 +6,22 @@
  * @module
  */
 import { ALL, EVERYTHING, MAX_DEPTH, OPS, SCALAR_COLUMNS, testsOf } from './request.js';
-import { modelOf } from './schema.js';
-const WRITES = ['create', 'update', 'delete'];
-const allows = (m, op) => op === 'update' ? m.update === true : op === 'delete' ? Boolean(m.delete) : true;
+import { canUpsert, isVersioned, modelOf } from './schema.js';
+const WRITES = ['create', 'update', 'updateMany', 'upsert', 'delete'];
+/** Whether a concept has an operation. */
+export function allows(m, op) {
+    switch (op) {
+        case 'update':
+        case 'updateMany':
+            return isVersioned(m);
+        case 'upsert':
+            return canUpsert(m);
+        case 'delete':
+            return Boolean(m.delete);
+        default:
+            return true;
+    }
+}
 const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
 /** Every operation the schema gives. One a concept does not allow is absent. */
 export const operationsOf = (schema) => Object.entries(schema).flatMap(([concept, m]) => OPS.filter((op) => allows(m, op)).map((op) => ({
@@ -173,11 +186,19 @@ function conceptDefinitions(schema, name, m) {
             ...(m.asks ? ['asks'] : []),
         ]),
     }, ['data']);
-    if (m.update)
+    const change = closed(data, [], { minProperties: 1 });
+    if (allows(m, 'update'))
         out[`${name}.update`] = closed({
             where: closed({ id: TEXT, alsoReplaces: { type: 'array', items: TEXT } }, ['id']),
-            data: closed(data, [], { minProperties: 1 }),
+            data: change,
         }, ['where', 'data']);
+    if (allows(m, 'updateMany'))
+        out[`${name}.updateMany`] = closed({ where, data: change, asHeld: { const: true } }, [
+            'data',
+            'asHeld',
+        ]);
+    if (allows(m, 'upsert'))
+        out[`${name}.upsert`] = closed({ where: closed({ entity: TEXT }, ['entity']), create: closed(data, needed), update: change }, ['where', 'create', 'update']);
     if (m.delete)
         out[`${name}.delete`] =
             m.delete === true
@@ -225,6 +246,7 @@ const CLOSED = {
     items: { type: 'string' },
     description: 'Records this device cannot open that replace, end or ask for the end of a record that was read. The answer takes them at their word.',
 };
+const CUT = closed({ size: { type: 'integer' }, digest: { type: 'string' } }, ['size', 'digest']);
 const KIND = { enum: ['close', 'choose', 'order'] };
 const SHARED = {
     settled: {
@@ -246,7 +268,7 @@ const SHARED = {
             kind: { const: 'response' },
             standing: { const: 'as-held' },
             value: true,
-            cut: closed({ size: { type: 'integer' }, digest: { type: 'string' } }, ['size', 'digest']),
+            cut: CUT,
             closed: CLOSED,
         }, ['kind', 'standing', 'value', 'cut']),
         description: 'The answer over the records in `cut`. A later record may change it.',
@@ -260,6 +282,37 @@ const SHARED = {
             description: 'Subjects whose commitments settle this record.',
         },
     }, ['kind', 'record', 'value', 'awaits']),
+    effects: {
+        ...closed({
+            kind: { const: 'effects' },
+            standing: { const: 'as-held' },
+            records: { type: 'array', items: { type: 'object' } },
+            value: {
+                type: 'array',
+                items: closed({ id: { type: 'string' }, replaces: { type: 'string' } }, [
+                    'id',
+                    'replaces',
+                ]),
+            },
+            cut: CUT,
+            closed: CLOSED,
+            unwritten: {
+                ...TEXTS,
+                description: 'Only when the store failed midway: versions that matched and were not replaced.',
+            },
+        }, ['kind', 'standing', 'records', 'value', 'cut']),
+        description: 'A new version of each that matched among the records in `cut`. One that is not held yet may match as well.',
+    },
+    upserted: closed({
+        kind: { const: 'effect' },
+        standing: { const: 'as-held' },
+        did: { enum: ['create', 'update'], description: 'What it did, by the records in `cut`.' },
+        record: { type: 'object', description: 'The record appended, as it travels.' },
+        value: true,
+        awaits: TEXTS,
+        cut: CUT,
+        closed: CLOSED,
+    }, ['kind', 'standing', 'did', 'record', 'value', 'awaits', 'cut']),
     deferral: {
         description: 'The answer waits for a commitment, or for records a commitment names.',
         anyOf: [
@@ -303,8 +356,10 @@ function answerOf(schema, o) {
     const holding = (of) => ({
         allOf: [of, { type: 'object', properties: { value } }],
     });
+    if (o.op === 'updateMany')
+        return { 200: ref('effects'), 201: ref('effects') };
     return o.writes
-        ? { 201: holding(ref('effect')) }
+        ? { 201: holding(ref(o.op === 'upsert' ? 'upserted' : 'effect')) }
         : { 200: holding({ anyOf: [ref('settled'), ref('asHeld')] }) };
 }
 /** An OpenAPI 3.1 document of every operation, whose schemas are JSON Schema 2020-12. */

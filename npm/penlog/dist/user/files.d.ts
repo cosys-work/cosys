@@ -25,6 +25,7 @@ export type FileRef = {
 export type Pieces = Pick<Remote, 'nameOf' | 'get' | 'put'>;
 /** Pieces in the store a log is in, or in another. An engine only adds, so a piece kept here stays. */
 export declare const enginePieces: (engine: Engine) => Pieces;
+/** The bytes of a file: all at once, or in runs of any length, so that a large one need not fit in memory. */
 export type Source = Uint8Array | Iterable<Uint8Array> | AsyncIterable<Uint8Array>;
 /** Keeps a file's pieces. Append a record with the answer in its body once this has returned. */
 export declare function putFile(to: Pieces, source: Source, type: string): Promise<FileRef>;
@@ -51,6 +52,10 @@ export declare function sendFile(from: Pieces, to: Pieces, file: Pick<FileRef, '
 }>;
 /** A body without its files' keys, for a reader that may know of a file and not open it. */
 export declare function withoutFileKeys(body: unknown): unknown;
+/**
+ * Whether a value in a body names a file kept by `putFile`. It looks at the form alone, and not at whether
+ * the pieces are held.
+ */
 export declare function isFile(x: unknown): x is FileRef;
 /** Every file that a body names, however deep. */
 export declare function filesIn(body: unknown): FileRef[];

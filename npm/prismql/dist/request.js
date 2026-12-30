@@ -6,7 +6,7 @@
  * @module
  */
 import { fail, list, object, text } from './guard.js';
-import { modelOf, valueRefusal } from './schema.js';
+import { canUpsert, isVersioned, modelOf, valueRefusal, } from './schema.js';
 export { RequestError } from './guard.js';
 /** Every operation's name. */
 export const OPS = [
@@ -16,6 +16,8 @@ export const OPS = [
     'groupBy',
     'create',
     'update',
+    'updateMany',
+    'upsert',
     'delete',
 ];
 /** What `asks` says of a request for every record about its entity, up to the time it was made. */
@@ -26,8 +28,6 @@ export const ALL = '*';
 export const MAX_DEPTH = 4;
 /** Prisma's operations PrismQL leaves out, and why. */
 const LEFT_OUT = {
-    upsert: 'upsert decides from an absence; create, then settle duplicates with a unique field',
-    updateMany: 'updateMany decides from a changing set; read the ids, then update each',
     deleteMany: 'deleteMany decides from a changing set; read the ids, then delete each',
     findFirst: 'findFirst is findMany with orderBy and take: 1',
     count: 'count is aggregate with _count',
@@ -249,17 +249,36 @@ export function parseRequest(schema, x) {
             break;
         }
         case 'update': {
-            if (!m.update)
-                fail('request.op', `${concept} records are not replaced`);
+            if (!isVersioned(m))
+                fail('request.op', noVersions(concept));
             const a = object(p, r['args'], ['where', 'data']);
             const w = object(`${p}.where`, a['where'], ['id', 'alsoReplaces']);
             text(`${p}.where.id`, w['id']);
             if (w['alsoReplaces'] !== undefined)
                 list(`${p}.where.alsoReplaces`, w['alsoReplaces']).forEach((e, i) => text(`${p}.where.alsoReplaces[${i}]`, e));
-            const data = object(`${p}.data`, a['data']);
-            if (Object.keys(data).length === 0)
-                fail(`${p}.data`, 'changes nothing');
-            parseData(m, `${p}.data`, data, []);
+            parseChange(m, `${p}.data`, a['data']);
+            break;
+        }
+        case 'updateMany': {
+            if (!isVersioned(m))
+                fail('request.op', noVersions(concept));
+            const a = object(p, r['args'], ['where', 'data', 'asHeld']);
+            if (a['asHeld'] !== true)
+                fail(`${p}.asHeld`, 'is not true: updateMany acts on what this device holds now');
+            if (a['where'] !== undefined)
+                parseWhere(schema, m, `${p}.where`, a['where'], 1);
+            parseChange(m, `${p}.data`, a['data']);
+            break;
+        }
+        case 'upsert': {
+            if (!isVersioned(m))
+                fail('request.op', noVersions(concept));
+            if (!canUpsert(m))
+                fail('request.op', `${concept} has a unique field, which a commitment settles; create it, then update`);
+            const a = object(p, r['args'], ['where', 'create', 'update']);
+            text(`${p}.where.entity`, object(`${p}.where`, a['where'], ['entity'])['entity']);
+            parseData(m, `${p}.create`, object(`${p}.create`, a['create']), []);
+            parseChange(m, `${p}.update`, a['update']);
             break;
         }
         case 'delete': {
@@ -276,6 +295,13 @@ export function parseRequest(schema, x) {
         }
     }
     return { op, concept, args: (r['args'] ?? {}) };
+}
+const noVersions = (concept) => `${concept} has no versions, so its records are not replaced: its archetype is not versioned`;
+function parseChange(m, path, x) {
+    const data = object(path, x);
+    if (Object.keys(data).length === 0)
+        fail(path, 'changes nothing');
+    parseData(m, path, data, []);
 }
 /** What a request asks for: `'everything'`, or the ids of records, each once. */
 function parseAsks(path, v) {

@@ -9,11 +9,16 @@
  */
 import type { Readable } from '../kernel/log.js';
 import { type Among, type AsHeld, type Current, type Settled } from './answer.js';
+/**
+ * Which numbers to follow over time: those at `path` in the records of a concept. A record without a number
+ * there is passed over.
+ */
 export interface Points extends Among {
     readonly concept: string;
     /** The number to follow. */
     readonly path: string;
 }
+/** Numbers over time, gathered into buckets of one length. */
 export interface Series extends Points {
     /** The length of a bucket, in the units of the records' stamps. */
     readonly every: number;
@@ -23,12 +28,14 @@ export interface Series extends Points {
      */
     readonly offset?: number;
 }
+/** One number, with the record it is from, whose it is and its stamp. */
 export interface Point {
     readonly id: string;
     readonly entity: string;
     readonly at: number;
     readonly value: number;
 }
+/** How many numbers fell in one bucket, and the least and greatest of them. */
 export interface Bucket {
     /** Where the bucket begins. */
     readonly at: number;
@@ -36,6 +43,7 @@ export interface Bucket {
     readonly least: number;
     readonly greatest: number;
 }
+/** A bucket with everything a chart needs of it. */
 export interface Window extends Bucket {
     readonly mean: number;
     readonly sum: number;
@@ -60,6 +68,7 @@ export declare function points(log: Readable, q: Points): Promise<Settled<Point[
  * many, a least at most this, a greatest at least this. A bucket stays and its bounds only widen.
  */
 export declare function buckets(log: Readable, s: Series): Promise<Settled<Bucket[]>>;
+/** What `windows` works out for each bucket, and what it does where there is none. */
 export interface WindowQuery extends Series, Current {
     /** Percentiles to work out, each above 0 and at most 100. */
     readonly percentiles?: readonly number[];
@@ -77,6 +86,7 @@ export declare function means(log: Readable, s: Series & Current): Promise<AsHel
 })[]>>;
 /** The last value of each entity, up to `to` when that is given. */
 export declare function latest(log: Readable, q: Points & Current): Promise<AsHeld<Point[]>>;
+/** A number, and how it differs from the one before it. */
 export interface Change extends Point {
     /** The value before this one, of the same entity. */
     readonly before: Point;
@@ -95,6 +105,7 @@ export declare function moving(log: Readable, q: Points & Current & {
     readonly mean: number;
     readonly count: number;
 })[]>>;
+/** A number of one series beside the latest of another. */
 export interface Match {
     readonly left: Point;
     /** The other series' last value at or before it, for the same entity, if one is near enough. */

@@ -38,6 +38,7 @@ import {
   closedRows,
   type Named,
   inRanges,
+  mayScan,
   Log,
   type LogScan,
   type Lost,
@@ -70,6 +71,7 @@ import {
   hasWholeText,
   normal,
   packTile,
+  plainCopy,
   TileError,
   type Shapes,
   type Tile,
@@ -89,6 +91,10 @@ export type Draft = Omit<Rec, 'id' | 'author'>;
 /** What a record is about and what it says: the part that is sealed. */
 export type Content = Pick<Rec, 'entity' | 'body'>;
 
+/**
+ * What a redaction or a move of keys reached. When `left` is not empty, some content made from those records
+ * can still be read.
+ */
 export interface Moved {
   /** The records whose key was moved now, with those made from them. */
   readonly moved: readonly string[];
@@ -96,6 +102,10 @@ export interface Moved {
   readonly left: readonly string[];
 }
 
+/**
+ * What a `SealedLog` is opened with. `engine`, `vault`, `door` and `content` are required, and `kindsOf`
+ * gives the last of them.
+ */
 export interface SealedLogOptions {
   readonly engine: Engine;
   readonly vault: Vault;
@@ -367,6 +377,10 @@ export type Explained = { readonly id: string; readonly says: string } & (
 /** How many records that were turned away are remembered. */
 const TURNED = 1000;
 
+/**
+ * A log whose records are each encrypted under a key of their own and signed, so that one can be redacted and
+ * the log still holds together. `PenLog.open` makes one when it is given a vault.
+ */
 export class SealedLog implements Readable {
   readonly sealed = true as const;
   private readonly log: Log;
@@ -594,11 +608,14 @@ export class SealedLog implements Readable {
       endsAtRequest: true,
       signs: {
         author: this.signer?.author ?? null,
-        add: async (draft) => {
-          const [id = ''] = await this.append([draft]);
-          const [added] = await this.scan({ ids: [id] });
-          if (!added) throw new PenError(`${id} was added and is not held`);
-          return added;
+        add: async (drafts) => {
+          const ids = await this.append(drafts);
+          const held = new Map((await this.scan({ ids })).map((r) => [r.id, r]));
+          return ids.map((id) => {
+            const added = held.get(id);
+            if (!added) throw new PenError(`${id} was added and is not held`);
+            return added;
+          });
         },
       },
       append: (records) =>
@@ -622,6 +639,26 @@ export class SealedLog implements Readable {
           for (const r of records) this.signed.add(`${author} ${r.id}`);
         }),
       scan: (s) => this.scan(s),
+      mark: async () => `${await this.log.mark()}.${this.epoch}`,
+      addedSince: async (mark) => {
+        const [number = '', epoch] = mark.split('.');
+        // What was opened before may be closed now, or the other way round.
+        if (Number(epoch) !== this.epoch) return null;
+        const ids = await this.log.idsSince(number);
+        const came = ids && (await this.scan({ ids }));
+        if (!came) return null;
+        // A commitment is shown from its signature on, which may come in a later write than it did.
+        const had = new Set(ids);
+        const signed = came.flatMap((r) => {
+          const target = r.concept === SIGNATURE ? r.refs[0]?.target : undefined;
+          return target !== undefined && !had.has(target) ? [target] : [];
+        });
+        const added =
+          signed.length > 0 ? [...came, ...(await this.scan({ ids: [...new Set(signed)] }))] : came;
+        return Number(epoch) === this.epoch ? added : null;
+      },
+      onLost: (forget) => this.onLost(forget),
+      onChange: (changed) => this.onChange(changed),
     };
   }
 
@@ -963,9 +1000,10 @@ export class SealedLog implements Readable {
       ? from.partsOf(ids)
       : from.parts(s.concepts, s.ranges, [], s.entities));
     const out: Rec[] = [];
+    const may = mayScan(s);
     for (const { tile, rows, closed } of parts)
       for (const at of [...rows, ...closedRows(closed)]) {
-        if (!inRanges(tile, at, s.ranges ?? {})) continue;
+        if (!may(tile, at) || !inRanges(tile, at, s.ranges ?? {})) continue;
         const r = tile.record(at);
         if (inScan(s, r)) out.push(r);
       }
@@ -1117,7 +1155,10 @@ export class SealedLog implements Readable {
       const out = new Map<string, Opened | null>();
       if (this.doubt.size > 0) return out;
       const read: [string, Opened, number][] = [];
-      for (const [concept, ids] of byConcept) {
+      for (const [concept, all] of byConcept) {
+        // A copy is taken once whoever keeps it has looked whether something was closed meanwhile. Until then it may
+        // hold what was redacted since, and the epoch does not tell a reader that began after the redaction.
+        const ids = all.filter((id) => !this.copying.has(id));
         const keys = await copies.keys(ids, this.shapeOf(concept));
         for (const id of await copies.without(keys, sought)) {
           out.set(id, null);
@@ -1132,6 +1173,8 @@ export class SealedLog implements Readable {
             moved: none,
             invalid: none,
           };
+          // However it came to be there, a copy with the content of a redacted record is not read.
+          if (o.tile.ids.some((r, at) => this.redacted.has(r) && !o.redacted.has(at))) continue;
           read.push([id, o, bytes.length]);
           out.set(id, o);
         }
@@ -1173,17 +1216,16 @@ export class SealedLog implements Readable {
       await copies.keep(from.id, name, from.ids, { bytes, redacted: [...o.redacted] }, open);
     } catch {
       // The log can still be read without it, only slower.
+    }
+    try {
+      // Something was closed while it was being written, and was looked for among the copies before this one.
+      if (epoch !== this.epoch) await copies.destroy(from.id, [name]);
+    } catch (e) {
+      this.doubt.add(from.ids[0] as string);
+      throw e;
     } finally {
       this.copying.delete(from.id);
     }
-    // Something was closed while it was being written, and was looked for among the copies before this one.
-    if (epoch !== this.epoch)
-      try {
-        await copies.destroy(from.id, [name]);
-      } catch (e) {
-        this.doubt.add(from.ids[0] as string);
-        throw e;
-      }
   }
 
   /** The copies that hold something closed since they were made. */
@@ -1420,7 +1462,11 @@ const signedBy = (r: Rec): string => `${r.author} ${r.refs[0]?.target}`;
 
 /** Content as a tile holds it, or a throw when it holds what JSON or Rust cannot. */
 function plainOf(c: Content): Content {
-  const plain = normal({ id: '', concept: '', author: '', stamp: 0, refs: [], ...c });
+  const copy = plainCopy(c.body);
+  const plain =
+    copy !== undefined && typeof c.entity === 'string' && hasWholeText(c.entity)
+      ? { entity: c.entity, body: copy }
+      : normal({ id: '', concept: '', author: '', stamp: 0, refs: [], ...c });
   if (!hasWholeText(plain.body)) throw new PenError(HALVED);
   const { entity, body } = plain;
   // A sent record could otherwise pass for one that is closed.

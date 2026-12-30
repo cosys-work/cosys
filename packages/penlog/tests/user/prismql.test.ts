@@ -1,6 +1,6 @@
 import { generateSigningKey, sha256Hex } from '@cosys/crypto';
 import { CONCEPTS, PresenceCodec } from '@cosys/macer';
-import { grantRefs } from '@cosys/meta';
+import { grantRefs, versioned } from '@cosys/meta';
 import {
   clientOf,
   contentOf,
@@ -37,13 +37,12 @@ const schema = defineSchema({
     seal,
   },
   reading: {
-    concept: { ...about, name: 'reading', archetype: 'numerical', roles: ['sensor'] },
+    concept: { ...about, name: 'reading', archetype: versioned('numerical'), roles: ['sensor'] },
     fields: {
       degrees: { type: 'number', min: -90 },
       place: { type: 'string', oneOf: ['roof', 'cellar'] },
     },
     relations: { sensor: { kind: 'one', concept: 'sensor', role: 'sensor' } },
-    update: true,
     delete: 'deletionRequest',
     seal,
   },

@@ -32,6 +32,10 @@ export interface Dense {
     /** `NaN` where a cell is unknown. */
     readonly data: Float64Array;
 }
+/**
+ * The part of an array that lies in a box, with what is not known of it. A cell that is missing or contested
+ * is `NaN`.
+ */
 export interface Slice extends Dense {
     /** Cells no record gives. It only falls. */
     readonly missing: number;
@@ -50,6 +54,7 @@ export interface Ring {
     readonly plus: (a: number, b: number) => number;
     readonly times: (a: number, b: number) => number;
 }
+/** Ordinary arithmetic: products added up, as in multiplying matrices. */
 export declare const SUM_PRODUCT: Ring;
 /** Shortest paths: a path's steps are added up, and the shortest one is kept. */
 export declare const MIN_SUM: Ring;
@@ -71,6 +76,7 @@ type Gaps = Pick<Slice, 'missing' | 'contested'>;
  * that arrives changes it. A sum that has an unknown cell in it is unknown.
  */
 export declare function sums(log: Readable, grid: Grid, box: Box, axes: readonly number[]): Promise<AsHeld<Dense & Gaps>>;
+/** The least and the greatest number found. */
 export interface Extremes {
     readonly least: number;
     readonly greatest: number;

@@ -54,7 +54,7 @@ describe('over HTTP', () => {
     expect(
       await told(await post('/person/findMany', {}, { 'content-type': 'text/plain' })),
     ).toEqual([415, 'not-json']);
-    for (const path of ['/reading/update', '/person/upsert', '/toString/findMany', '/person'])
+    for (const path of ['/reading/update', '/reading/upsert', '/toString/findMany', '/person'])
       expect(await told(await post(path, {}))).toEqual([404, 'no-such-operation']);
   });
 

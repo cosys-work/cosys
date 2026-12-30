@@ -137,9 +137,9 @@ export const bool: Codec<boolean> = {
     return j;
   },
 };
-export const uint8 = uintCodec(0xff, (item) => item.getUint8());
-export const uint16 = uintCodec(0xffff, (item) => item.getUint16());
-export const uint32 = uintCodec(0xffffffff, (item) => item.getUint32());
+export const uint8: Codec<number> = uintCodec(0xff, (item) => item.getUint8());
+export const uint16: Codec<number> = uintCodec(0xffff, (item) => item.getUint16());
+export const uint32: Codec<number> = uintCodec(0xffffffff, (item) => item.getUint32());
 export const uint64: Codec<bigint> = {
   toItem: (n) => CBOR.Int(n),
   fromItem: (item) => item.getUint64(),

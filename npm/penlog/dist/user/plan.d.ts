@@ -13,6 +13,7 @@
 export type Way = 'fixed' | 'up' | 'down';
 /** Counts are added up, and of the greatest or least the greatest or least is kept. */
 export type Join = 'key' | 'sum' | 'max' | 'min';
+/** What `judge` says of a plan: that its answer only grows, or that it needs a close, and why. */
 export type Verdict = {
     readonly standing: 'free';
     /** One for each column of the answer, with its name where the plan gives one. */
@@ -38,6 +39,7 @@ export type Verdict = {
     readonly why: string;
     readonly tables: readonly string[];
 };
+/** What a plan reads of one table. */
 export interface Read {
     readonly table: string;
     /** Every column the plan reads of it, for a condition or for the answer. */

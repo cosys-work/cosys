@@ -10,8 +10,13 @@
 
 import { PenError } from '@cosys/meta';
 
+/** One thing in an engine's map: an ASCII key and the bytes under it. */
 export type Entry = readonly [key: string, value: Uint8Array];
 
+/**
+ * An ordered map that is only ever added to: what PenLog keeps a log in. To write one for another database,
+ * hold it to `engineLaws` in `@cosys/penlog/testing`.
+ */
 export interface Engine {
   /** The values held under these keys, in their order; `null` where there is none. */
   read(keys: readonly string[]): Promise<(Uint8Array | null)[]>;
@@ -37,12 +42,35 @@ const above = (prefix: string): string =>
     ? '\x7f'
     : prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
 
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** An engine in memory, for tests and for a log that need not outlive the program. */
 export function memoryEngine(): Engine {
   const map = new Map<string, Uint8Array>();
+  // The keys in order. Those written since the last range are at the end, and are sorted in by the next one.
+  let keys: string[] = [];
+  /** The place of the first key at or above `from`. */
+  const placeOf = (from: string): number => {
+    let [low, high] = [0, keys.length];
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if ((keys[mid] as string) < from) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
   return {
-    read: async (keys) => keys.map((k) => map.get(k) ?? null),
-    range: async (prefix) =>
-      [...map].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)),
+    read: async (wanted) => wanted.map((k) => map.get(k) ?? null),
+    range: async (prefix) => {
+      if (keys.length < map.size) {
+        const fresh = [...map.keys()].slice(keys.length);
+        keys = [...keys, ...fresh].sort(byText);
+      }
+      const out: Entry[] = [];
+      for (let i = placeOf(prefix); keys[i]?.startsWith(prefix); i++)
+        out.push([keys[i] as string, map.get(keys[i] as string) as Uint8Array]);
+      return out;
+    },
     write: async (entries) => {
       const taken = entries.find(([k]) => map.has(k));
       if (taken) throw held(taken[0]);
@@ -51,6 +79,7 @@ export function memoryEngine(): Engine {
   };
 }
 
+/** What PenLog gives a statement as a parameter: a key as text, or bytes. */
 export type SqlValue = string | Uint8Array;
 
 /**

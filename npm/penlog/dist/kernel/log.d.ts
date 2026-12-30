@@ -35,6 +35,9 @@ export declare const OPEN: ReadonlySet<string>;
 export type Range = readonly [low: number | null, high: number | null];
 /** Ranges by path. A record without a number at the path is outside every range of it. */
 export type Ranges = Readonly<Record<string, Range>>;
+/**
+ * What a scan of a log asks for: PrismQL's conditions, and ranges that numbers in the record have to lie in.
+ */
 export interface LogScan extends Scan {
     readonly ranges?: Ranges;
 }
@@ -45,6 +48,7 @@ export type DoorAnswer = string | null | typeof NOT_YET;
 /** A door said `NOT_YET`. The same record may be let in later. */
 export declare class NotYetError extends PenError {
 }
+/** What a `Log` is opened with. Only `engine` and `door` are required. */
 export interface LogOptions {
     readonly engine: Engine;
     /**
@@ -90,6 +94,7 @@ export interface Part {
      */
     readonly closed?: Closed;
 }
+/** The rows of a tile whose content cannot be read, by the reason why. */
 export interface Closed {
     readonly sealed: readonly number[];
     readonly redacted: readonly number[];
@@ -97,6 +102,7 @@ export interface Closed {
     /** Opened, and not what a record of its concept holds. */
     readonly invalid: readonly number[];
 }
+/** All the closed rows of a part, whatever the reason. None when nothing in it is closed. */
 export declare const closedRows: (closed: Closed | undefined) => number[];
 /** The records an answer went without because their content was taken away, by id. */
 export interface Lost {
@@ -124,6 +130,7 @@ export interface Readable {
     /** Calls back when content that was readable is no longer, so that no copy of it is kept. */
     onLost?(forget: () => void): void;
 }
+/** What a pull can be given besides the source and the place to go on from. */
 export interface PullOptions {
     /** Told after each share that was taken in, of the tiles this pull is after. */
     readonly progress?: ((now: {
@@ -131,6 +138,10 @@ export interface PullOptions {
         readonly of: number;
     }) => void) | undefined;
 }
+/**
+ * What a pull brought. A tile that was refused or has to wait does not stop the others, so look at all three
+ * lists.
+ */
 export interface Pulled {
     /** Records that were not held before. */
     readonly taken: number;
@@ -176,7 +187,17 @@ export interface Named {
     readonly concept: string;
     readonly rows: readonly number[];
 }
+/** What a tile says of a row without putting its record together: whether the scan can want it. */
+export declare const mayScan: (s: Scan) => ((tile: Tile, at: number) => boolean);
+/**
+ * Whether a row's numbers lie in all of these ranges. A row with no number at one of the paths does not pass.
+ */
 export declare const inRanges: (tile: Tile, at: number, ranges: Ranges) => boolean;
+/**
+ * A log whose records are kept as they are given, neither encrypted nor signed. It is PrismQL's store as
+ * well. `PenLog.open` makes one when it is given no vault, and `SealedLog` is the one whose records can be
+ * redacted.
+ */
 export declare class Log implements Store, Readable {
     /** Its records are open, where a `SealedLog`'s are encrypted and signed. */
     readonly sealed: false;
@@ -184,6 +205,7 @@ export declare class Log implements Store, Readable {
     readonly store: Store;
     /** PrismQL's `delete` needs a request in every log. */
     readonly endsAtRequest = true;
+    private readonly watchers;
     private readonly engine;
     private readonly door;
     private readonly content;
@@ -213,6 +235,13 @@ export declare class Log implements Store, Readable {
     private writeNumbered;
     /** The number of the last write, or 0. Numbers have no gaps, so it is found by halving. */
     private lastNumber;
+    /** Changes with what is held, whichever program wrote it: every write that brings a record or a key has a number. */
+    readonly mark: () => Promise<string>;
+    /** The ids of the records that came after a mark, or `null` when a key came too, or a tile of them is not here. */
+    idsSince(mark: string): Promise<string[] | null>;
+    /** Calls `changed` after each write that came through this log, and gives a function that stops it. */
+    readonly onChange: (changed: () => void) => (() => void);
+    readonly addedSince: (mark: string) => Promise<readonly Rec[] | null>;
     /** The writes after one number, up to another. */
     private writesOf;
     /** The number a point stands for, or `null` when it is not in this log's past. */

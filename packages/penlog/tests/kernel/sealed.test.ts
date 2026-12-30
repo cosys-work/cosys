@@ -175,8 +175,13 @@ describe('a sealed log', () => {
     expect((await reader.parts([COMMITMENT])).flatMap((p) => p.rows)).toEqual([]);
     await log.store.append([close]);
     const signatures = await new Log({ engine, door }).scan({ concepts: [SIGNATURE] });
+    const { mark, addedSince } = reader.store as Required<typeof reader.store>;
+    const before = await mark();
     await send(reader, signatures);
     expect(await reader.store.scan({ concepts: [COMMITMENT] })).toEqual([close]);
+    // It came earlier, and is shown only now.
+    expect(await addedSince(before)).toContainEqual(close);
+    expect(await addedSince(await mark())).toEqual([]);
   });
 
   it('writes nothing without a signer, or with one that has another key', async () => {

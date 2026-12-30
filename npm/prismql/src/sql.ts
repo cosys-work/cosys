@@ -148,6 +148,11 @@ export function sqlStore({ dialect, run }: SqlStoreOptions): Store {
 
   return {
     scan,
+    // No row is ever changed or removed, so there are as many as before only when they are the same.
+    mark: async () => {
+      const [row] = await run(`select count(*) as n from ${ROWS}`, [], ['n']);
+      return String(row?.['n']);
+    },
     append: async (records) => {
       if (records.length === 0) return;
       const mine = new Map<string, Rec>();

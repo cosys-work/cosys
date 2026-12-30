@@ -13,6 +13,7 @@ export * from './store';
 export { contentOf } from './content';
 export * from './commitment';
 export * from './engine';
+export * from './latest';
 export { clientOf } from './client';
 export type {
   AggregateOf,
@@ -20,6 +21,7 @@ export type {
   Client,
   Delegate,
   FindManyOf,
+  LatestOf,
   IncludeOf,
   RowOf,
   WhereOf,

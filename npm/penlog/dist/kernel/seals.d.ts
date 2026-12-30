@@ -28,13 +28,21 @@
  */
 import { type Rec } from '@cosys/meta';
 import { type DoorAnswer } from './log.js';
+/** The concept of a seal: a record that lists which records count and which do not. */
 export declare const SEAL = "seal@1";
+/** The concept of a stamp, by which a key agrees to seals and says what it had seen. */
 export declare const STAMP = "stamp@1";
+/** The role that points from a seal or a stamp to what is sealed: a group's id, or any name agreed ahead. */
 export declare const OF = "of";
+/** The role that points from a seal to an earlier one of the same, whose lists it takes over. */
 export declare const EXTENDS = "extends";
+/** The role that points from a seal to a record that counts. */
 export declare const COUNTS = "counts";
+/** The role that points from a seal to a record that does not count. */
 export declare const REFUSES = "refuses";
+/** The role that points from a stamp to a seal its author agrees to, and so to all that the seal extends. */
 export declare const AGREES = "agrees";
+/** The role that points from a stamp to a record its author had seen by the stamp's time. */
 export declare const SAW = "saw";
 type Refs = Rec['refs'];
 type Head = Pick<Rec, 'id' | 'concept' | 'author' | 'stamp' | 'refs'>;

@@ -5,9 +5,10 @@
  *
  * @module
  */
-import type { Engine, ReadOutcome, WriteOutcome } from './engine.js';
-import type { ReadOptions, Scalar } from './request.js';
-import type { Field, Model, Relation, Schema } from './schema.js';
+import type { Engine, ManyOutcome, ReadOutcome, UpsertOutcome, WriteOutcome } from './engine.js';
+import { Latest } from './latest.js';
+import { type ReadOptions, type Scalar } from './request.js';
+import { type Field, type Model, type Relation, type Schema, type VersionedModel } from './schema.js';
 export type Value<F extends Field> = F extends {
     type: 'number';
 } ? number : F extends {
@@ -163,7 +164,24 @@ export type UniqueWhere<M extends Model> = {
         [P in K]: Value<M['fields'][P]>;
     };
 }[U & keyof M['fields']] : never);
-/** One concept's operations. `update` and `delete` exist only where the schema allows them. */
+/** What `latest` takes for one concept: which of the current versions, and as of when. */
+export type LatestOf<S extends Schema, M extends Model> = Omit<FindManyOf<S, M>, 'versions' | 'under' | 'asHeld'>;
+/** What `upsert` takes, for a concept that has it. */
+export interface UpsertOf<M extends Model> {
+    where: {
+        entity: string;
+    };
+    create: Data<M>;
+    update: Partial<Data<M>>;
+}
+/** `Then` for a concept that has `upsert`: one with versions, and no field that is unique. */
+export type IfUpsert<M extends Model, Then> = M extends VersionedModel ? M extends {
+    unique: readonly [unknown, ...unknown[]];
+} ? unknown : Then : unknown;
+/**
+ * One concept's operations. `update`, `updateMany`, `upsert` and `latest` exist only where the archetype is versioned, and `delete`
+ * where the schema allows it.
+ */
 export type Delegate<S extends Schema, M extends Model> = {
     findMany<const A extends FindManyOf<S, M>>(args?: A): Promise<ReadOutcome<RowOf<S, M, A>[]>>;
     findUnique(args: {
@@ -181,9 +199,7 @@ export type Delegate<S extends Schema, M extends Model> = {
             entity: string;
         } & Data<M>;
     }): Promise<WriteOutcome<RowOf<S, M, unknown>>>;
-} & (M extends {
-    update: true;
-} ? {
+} & (M extends VersionedModel ? {
     update(args: {
         where: {
             id: string;
@@ -191,7 +207,21 @@ export type Delegate<S extends Schema, M extends Model> = {
         };
         data: Partial<Data<M>>;
     }): Promise<WriteOutcome<RowOf<S, M, unknown>>>;
-} : unknown) & (M extends {
+    /**
+     * A new version of each current one that matches, among those that this device holds: all of them, or none when one would
+     * be refused.
+     */
+    updateMany(args: {
+        where?: WhereOf<S, M>;
+        data: Partial<Data<M>>;
+        asHeld: true;
+    }): Promise<ManyOutcome>;
+    /** The current versions, from what this device holds. Await it for one answer, or subscribe for each new one. */
+    latest<const A extends LatestOf<S, M>>(args?: A): Latest<ReadOutcome<RowOf<S, M, A>[]>>;
+} : unknown) & IfUpsert<M, {
+    /** A new version of the entity's current one, or its first when none is held here. */
+    upsert(args: UpsertOf<M>): Promise<UpsertOutcome<RowOf<S, M, unknown>>>;
+}> & (M extends {
     delete: true;
 } ? {
     delete(args: {

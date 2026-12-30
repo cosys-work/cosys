@@ -6,7 +6,7 @@
  * @module
  */
 import { type Op } from './request.js';
-import { type Schema } from './schema.js';
+import { type Model, type Schema } from './schema.js';
 /** A JSON Schema. */
 export type JsonSchema = boolean | {
     readonly [keyword: string]: unknown;
@@ -23,6 +23,8 @@ export interface Operation {
     /** The JSON Schema of its arguments, a reference into `definitionsOf`. */
     readonly args: JsonSchema;
 }
+/** Whether a concept has an operation. */
+export declare function allows(m: Model, op: Op): boolean;
 /** Every operation the schema gives. One a concept does not allow is absent. */
 export declare const operationsOf: (schema: Schema) => readonly Operation[];
 /** Every JSON Schema the operations refer to, by name. */

@@ -26,11 +26,20 @@ import { bit, has, within } from './bits.ts';
 import { NOT_YET, type DoorAnswer } from './log.ts';
 import type { Order } from './order.ts';
 
+/** The concept of a record that begins a group or changes who is in it. */
 export const MEMBERSHIP = 'membership@1';
+/** The role that points from a change to an earlier one its author knew. */
 export const KNOWS = 'knows';
+/** The role that points from a change to the key of a new member. */
 export const ADDS = 'adds';
+/** The role that points from a change to the key of a new member who may change the group too. */
 export const MANAGES = 'manages';
+/** The role that points from a change to the key of someone who is out. */
 export const REMOVES = 'removes';
+/**
+ * The role that points from any other record to the changes its author knew. Whether the author belonged is
+ * asked as of these.
+ */
 export const EPOCH = 'epoch';
 
 type Refs = Rec['refs'];
@@ -46,6 +55,7 @@ export interface Epoch {
   readonly heads: readonly string[];
 }
 
+/** What one change does to a group, by the keys of those it is about. */
 export interface Changes {
   readonly adds?: readonly string[];
   readonly manages?: readonly string[];

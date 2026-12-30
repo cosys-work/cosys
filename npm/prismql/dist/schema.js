@@ -78,6 +78,8 @@ export function defineSchema(schema) {
         catch (e) {
             bad(e.message);
         }
+        if (Object.hasOwn(m, 'update'))
+            bad('update is no longer said here: give the concept a versioned archetype');
         const key = conceptKey(m.concept);
         if (keys.has(key))
             bad(`${key} is declared twice or is the engine's own`);
@@ -107,8 +109,8 @@ export function defineSchema(schema) {
                 bad('a bound is on a required number field');
             if (m.bound.min > 0)
                 bad('a bound starts from an empty sum, so min is zero or below');
-            if (m.update || m.delete)
-                bad('a bounded concept corrects by a new entry, never in place');
+            if (isVersioned(m) || m.delete)
+                bad('a bounded concept corrects by a new entry, so it is not versioned and has no delete');
         }
         if (m.asks) {
             const basis = Object.hasOwn(m.fields, 'basis') ? m.fields['basis'] : undefined;
@@ -119,7 +121,7 @@ export function defineSchema(schema) {
             if (Object.hasOwn(m.fields, 'asks') || Object.hasOwn(m.relations ?? {}, 'asks'))
                 bad('asks is what the request asks for, so nothing else takes that name');
             // What was ended would come back.
-            if (m.update || m.delete)
+            if (isVersioned(m) || m.delete)
                 bad('a request is not changed or ended');
         }
         if (typeof m.delete === 'string') {
@@ -150,8 +152,18 @@ export function defineSchema(schema) {
 }
 /** The model of a name, or `undefined`; never a property inherited from `Object`. */
 export const modelOf = (schema, name) => Object.hasOwn(schema, name) ? schema[name] : undefined;
+/** Whether the records of a concept have versions, so that a later one may take the place of an earlier. */
+export const isVersioned = (m) => {
+    const { archetype } = m.concept;
+    return typeof archetype === 'object' && archetype._tag === 'versioned';
+};
+/**
+ * Whether a concept has `upsert`. A unique value is held by whichever record a commitment chooses, so there nothing can be made
+ * or updated at once.
+ */
+export const canUpsert = (m) => isVersioned(m) && !m.unique?.length;
 /** Whether a concept lets a later record replace or end one. */
-export const hasLater = (m) => m.update === true || Boolean(m.delete);
+export const hasLater = (m) => isVersioned(m) || Boolean(m.delete);
 /** Why a value does not fit a field, or `null`. */
 export function valueRefusal(f, v) {
     switch (f.type) {

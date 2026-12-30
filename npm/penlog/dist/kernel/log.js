@@ -76,6 +76,7 @@ function rowsBut({ count, repeats }) {
     const not = new Set(repeats);
     return Array.from({ length: count }, (_, at) => at).filter((at) => !not.has(at));
 }
+/** All the closed rows of a part, whatever the reason. None when nothing in it is closed. */
 export const closedRows = (closed) => closed ? [...closed.sealed, ...closed.redacted, ...closed.moved, ...closed.invalid] : [];
 /** A tile holds at most this many records, and about this many bytes. */
 const MOST_RECORDS = 4096;
@@ -106,7 +107,22 @@ const mayHold = (meta, ranges) => Object.entries(ranges).every(([path, [low, hig
     const zone = meta.zones[path];
     return !!zone && (low === null || zone[1] >= low) && (high === null || zone[0] <= high);
 });
+/** What a tile says of a row without putting its record together: whether the scan can want it. */
+export const mayScan = (s) => {
+    const [ids, entities] = [s.ids && new Set(s.ids), s.entities && new Set(s.entities)];
+    return (tile, at) => (!s.concepts || s.concepts.includes(tile.concept)) &&
+        (!ids || ids.has(tile.ids[at])) &&
+        (!entities || entities.has(tile.entities[at]));
+};
+/**
+ * Whether a row's numbers lie in all of these ranges. A row with no number at one of the paths does not pass.
+ */
 export const inRanges = (tile, at, ranges) => Object.entries(ranges).every(([path, range]) => within(tile.value(path, at), range));
+/**
+ * A log whose records are kept as they are given, neither encrypted nor signed. It is PrismQL's store as
+ * well. `PenLog.open` makes one when it is given no vault, and `SealedLog` is the one whose records can be
+ * redacted.
+ */
 export class Log {
     /** Its records are open, where a `SealedLog`'s are encrypted and signed. */
     sealed = false;
@@ -114,6 +130,7 @@ export class Log {
     store = this;
     /** PrismQL's `delete` needs a request in every log. */
     endsAtRequest = true;
+    watchers = new Set();
     engine;
     door;
     content;
@@ -243,6 +260,8 @@ export class Log {
         await this.engine.write([...entries, [numberKey(n), utf8(write)]]);
         this.number = n;
         this.sure = true;
+        for (const changed of this.watchers)
+            changed();
     }
     /** The number of the last write, or 0. Numbers have no gaps, so it is found by halving. */
     async lastNumber() {
@@ -264,6 +283,30 @@ export class Log {
         this.number = Math.max(this.number, low);
         return low;
     }
+    /** Changes with what is held, whichever program wrote it: every write that brings a record or a key has a number. */
+    mark = async () => String(await this.lastNumber());
+    /** The ids of the records that came after a mark, or `null` when a key came too, or a tile of them is not here. */
+    async idsSince(mark) {
+        const from = Number(mark);
+        const writes = await this.writesOf(from, await this.lastNumber());
+        if (writes.some((w) => w.keys !== undefined))
+            return null;
+        const names = [...new Set(writes.flatMap((w) => w.tiles ?? []))];
+        const away = names.filter((id) => !this.cache.get(id));
+        const held = await this.engine.read(away.map((id) => key('t', id)));
+        if (held.some((x) => x === null))
+            return null;
+        return (await this.load(names)).flatMap((t) => [...t.ids]);
+    }
+    /** Calls `changed` after each write that came through this log, and gives a function that stops it. */
+    onChange = (changed) => {
+        this.watchers.add(changed);
+        return () => void this.watchers.delete(changed);
+    };
+    addedSince = async (mark) => {
+        const ids = await this.idsSince(mark);
+        return ids && this.scan({ ids });
+    };
     /** The writes after one number, up to another. */
     async writesOf(after, upTo) {
         const out = [];
@@ -411,8 +454,9 @@ export class Log {
         if (lists.some((x) => x?.length === 0))
             return [];
         const ranges = s.ranges ?? {};
+        const may = mayScan(s);
         const keep = (tile, at, out) => {
-            if (!inRanges(tile, at, ranges))
+            if (!may(tile, at) || !inRanges(tile, at, ranges))
                 return;
             const r = tile.record(at);
             if (inScan(s, r))

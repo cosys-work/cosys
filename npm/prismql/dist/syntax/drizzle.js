@@ -1,7 +1,8 @@
 /**
  * Drizzle's queries as JSON. It is the one `db.query` takes (relational queries, version 2):
  * `{ reading: { findMany: { where: { glucose: { gte: 180 } }, with: { patient: true } } } }`. Beside it stand
- * the builder's `select`, `insert`, `$count`, and `update` and `delete` of one record by its id.
+ * the builder's `select`, `insert`, `$count`, `update`, and `delete` of one record by its id. An `update` by `id` alone replaces
+ * that version. By any other filter it is `updateMany`, and an `insert` with `onConflictDoUpdate` is `upsert`.
  *
  * A filter means what it means in SQL: a comparison with a field that has no value is neither true
  * nor false, so `ne` and `NOT` pass over records without one.
@@ -183,11 +184,23 @@ export function drizzleRequest(schema, json, options) {
             return selected(m, args('fields', 'where', 'groupBy', 'orderBy', 'limit'), where, request);
         case '$count':
             return request('aggregate', { where: where(args('where')), _count: true }, (v) => v._count);
-        case 'insert':
-            return request('create', { data: args('values')['values'] });
+        case 'insert': {
+            const a = args('values', 'onConflictDoUpdate');
+            if (a['onConflictDoUpdate'] === undefined)
+                return request('create', { data: a['values'] });
+            const at = 'onConflictDoUpdate';
+            const { target, set } = object(at, a[at], ['target', 'set']);
+            if (target !== 'entity')
+                fail(`${at}.target`, 'is not entity');
+            const { entity, ...create } = object('values', a['values']);
+            return request('upsert', { where: { entity }, create, update: set });
+        }
         case 'update': {
             const a = args('set', 'where');
-            return request('update', { where: id(a), data: a['set'] });
+            const w = object('where', a['where']);
+            if (isOneId(w))
+                return request('update', { where: id(a), data: a['set'] });
+            return request('updateMany', { where: where(a), data: a['set'] });
         }
         case 'delete': {
             const a = args('where', 'request');
@@ -200,6 +213,13 @@ export function drizzleRequest(schema, json, options) {
             return fail(`query.${concept}`, `no query ${op}`);
     }
 }
+/** Whether a filter is one id and nothing else. */
+const isOneId = (w) => {
+    const [[k, v] = [], ...more] = Object.entries(w);
+    if (k !== 'id' || more.length > 0)
+        return false;
+    return typeof v !== 'object' || (v !== null && Object.keys(v).join() === 'eq');
+};
 const selecting = (columns) => Object.fromEntries(['id', ...columns].map((c) => [c, true]));
 /** `select`, as rows of the names it gives: a read of the records, or a fold over them. */
 function selected(m, a, where, request) {
