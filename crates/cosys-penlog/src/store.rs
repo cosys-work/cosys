@@ -1,0 +1,681 @@
+//! Records in an engine: which tile holds each, what points at what, and the number of each write. The keys
+//! are those of `@cosys/penlog`'s `Log`. Nothing is judged in this file;
+//! `Log` does that before anything reaches it.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Map, Value};
+
+use crate::engine::{lock, Engine, EngineError, Entry};
+use crate::interest::Interest;
+use crate::json::canonical_json;
+use crate::log::LogError;
+use crate::record::Record;
+use crate::sealed::Key;
+use crate::tile::{size_in, Tile};
+
+/// A tile holds at most this many records, and about this much text.
+const MOST_RECORDS: usize = 4096;
+pub(crate) const MOST_BYTES: usize = 1 << 20;
+/// Tiles kept at hand, by the size of their bytes.
+const CACHE: usize = 64 << 20;
+/// Times a write is done again when another program on the same store wrote first.
+const TRIES: usize = 5;
+/// Numbered writes read at once.
+const READ: u64 = 500;
+
+/// What one write brought, for whoever follows the log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Event {
+    /// Tiles whose records were not all held before.
+    pub(crate) tiles: Vec<String>,
+    /// Records that keys came for.
+    pub(crate) keys: Vec<String>,
+}
+
+/// What this device worked out about a tile. Never taken from a remote.
+struct Meta {
+    count: usize,
+    size: usize,
+    /// Rows whose record another tile already gave.
+    repeats: HashSet<usize>,
+    /// The tiles a cut made this one from.
+    from: Vec<String>,
+}
+
+/// Some rows of a tile.
+pub(crate) type Part = (Arc<Tile>, Vec<usize>);
+
+pub(crate) struct Store {
+    engine: Box<dyn Engine>,
+    tiles: Mutex<Cache>,
+    writing: Mutex<()>,
+    /// A number known to be written, from which the last one is looked for.
+    known: AtomicU64,
+}
+
+/// The tiles that had come by a point in the past, or `None` to read the log as it is now.
+pub(crate) type Among<'a> = Option<&'a HashSet<String>>;
+
+pub(crate) fn same(a: &Record, b: &Record) -> bool {
+    // A number may come back from JSON as another kind of number, so the text is what is compared.
+    a.id == b.id && canonical_json(&a.to_json()) == canonical_json(&b.to_json())
+}
+
+impl Store {
+    pub(crate) fn new(engine: Box<dyn Engine>) -> Self {
+        Store { engine, tiles: Mutex::new(Cache::default()), writing: Mutex::new(()), known: AtomicU64::new(0) }
+    }
+
+    // Writing.
+
+    /// Keeps tiles at hand that were just written, since what was written is soon read.
+    fn remember(&self, tiles: impl Iterator<Item = Tile>) {
+        let mut cache = lock(&self.tiles);
+        tiles.for_each(|tile| cache.put(Arc::new(tile)));
+    }
+
+    /// Adds records, all or none, and gives the number of the write. One already held is a no-op.
+    pub(crate) fn append(&self, records: &[Record]) -> Result<Option<u64>, LogError> {
+        self.exclusive(|| {
+            let mut fresh: BTreeMap<&str, &Record> = BTreeMap::new();
+            let held = self.held(records.iter().map(|r| r.id.as_str()))?;
+            for r in records {
+                match held.get(&r.id).or(fresh.get(r.id.as_str()).copied()) {
+                    Some(have) if !same(have, r) => return Err(LogError::Conflict(r.id.clone())),
+                    Some(_) => {}
+                    None => drop(fresh.insert(&r.id, r)),
+                }
+            }
+            let mut by_concept: BTreeMap<&str, Vec<Record>> = BTreeMap::new();
+            for r in fresh.into_values() {
+                by_concept.entry(&r.concept).or_default().push(r.clone());
+            }
+            let tiles: Vec<Tile> =
+                by_concept.into_values().map(pack).collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect();
+            let mut entries: Vec<Entry> = tiles.iter().flat_map(|tile| entries_of(tile, &HashSet::new())).collect();
+            let names: Vec<String> = tiles.iter().map(|tile| tile.id.clone()).collect();
+            if names.is_empty() {
+                return Ok(None);
+            }
+            let n = self.last()? + 1;
+            entries.push(self.numbered(n, "tiles", names)?);
+            self.engine.write(&entries)?;
+            self.remember(tiles.into_iter());
+            Ok(Some(n))
+        })
+    }
+
+    /// Takes tiles that `Log` has judged, in one write, since each write waits for the disk. Gives for each
+    /// how many of its records were not held before, or the record that is held as another.
+    pub(crate) fn take(&self, tiles: &[(String, Tile)]) -> Result<Vec<Result<usize, LogError>>, LogError> {
+        self.exclusive(|| {
+            let marks: Vec<String> = tiles.iter().map(|(_, tile)| key(&["x", &tile.id])).collect();
+            let seen = self.engine.read(&marks)?;
+            let mut held = self.held(tiles.iter().flat_map(|(_, t)| &t.records).map(|r| r.id.as_str()))?;
+            let mut written = HashSet::new();
+            let mut entries: Vec<Entry> = Vec::new();
+            let mut names = Vec::new();
+            let mut out = Vec::new();
+            for (((name, tile), mark), seen) in tiles.iter().zip(marks).zip(seen) {
+                let mut repeats = HashSet::new();
+                let mut other = None;
+                for (at, r) in tile.records.iter().enumerate() {
+                    match held.get(&r.id) {
+                        Some(have) if !same(have, r) => other = other.or(Some(r.id.clone())),
+                        Some(_) => drop(repeats.insert(at)),
+                        None => {}
+                    }
+                }
+                if let Some(id) = other {
+                    out.push(Err(LogError::Conflict(id)));
+                    continue;
+                }
+                if *name != tile.id {
+                    entries.push((key(&["x", name]), Vec::new()));
+                }
+                let fresh = tile.records.len() - repeats.len();
+                if fresh > 0 {
+                    entries.extend(entries_of(tile, &repeats));
+                    names.push(tile.id.clone());
+                    held.extend(tile.records.iter().map(|r| (r.id.clone(), r.clone())));
+                    written.insert(&tile.id);
+                } else if seen.is_none() && written.insert(&tile.id) {
+                    entries.push((mark, Vec::new()));
+                }
+                out.push(Ok(fresh));
+            }
+            if !names.is_empty() {
+                entries.push(self.numbered(self.last()? + 1, "tiles", names)?);
+            }
+            if !entries.is_empty() {
+                self.engine.write(&entries)?;
+            }
+            self.remember(tiles.iter().filter(|(_, tile)| written.contains(&tile.id)).map(|(_, tile)| tile.clone()));
+            Ok(out)
+        })
+    }
+
+    /// Notes that keys came for these records, so that whoever follows the log looks at them again.
+    pub(crate) fn note_keys(&self, records: &[String]) -> Result<(), LogError> {
+        self.exclusive(|| Ok(self.engine.write(&[self.numbered(self.last()? + 1, "keys", records.to_vec())?])?))
+    }
+
+    /// Packs a concept's small tiles into large ones. The small ones stay, and are no longer read in a scan.
+    pub(crate) fn cut(&self, concept: &str) -> Result<(), LogError> {
+        self.exclusive(|| {
+            let mut small = self.live(Some(&[concept.to_owned()]), None)?;
+            small.retain(|(_, m)| m.count < MOST_RECORDS / 2 && m.size < MOST_BYTES / 2);
+            let records = self.open(&small)?.iter().flat_map(|(t, rows)| rows.iter().map(|&at| t.records[at].clone())).collect();
+            let tiles = pack(records)?;
+            if small.len() < 2 || tiles.len() >= small.len() {
+                return Ok(());
+            }
+            let names: Vec<String> = tiles.iter().map(|t| key(&["m", concept, &t.id])).collect();
+            if self.engine.read(&names)?.iter().any(Option::is_some) {
+                // One of them is here already, with repeats of its own. The next records change what is packed.
+                return Ok(());
+            }
+            let from: Vec<&str> = small.iter().map(|(id, _)| id.as_str()).collect();
+            let marks: Vec<String> = tiles.iter().map(|t| key(&["x", &t.id])).collect();
+            let mut entries = Vec::new();
+            for ((tile, seen), mark) in tiles.iter().zip(self.engine.read(&marks)?).zip(marks) {
+                entries.push((key(&["t", &tile.id]), tile.bytes.clone()));
+                entries.push((key(&["m", concept, &tile.id]), meta(tile, &HashSet::new(), &from)));
+                if seen.is_none() {
+                    entries.push((mark, Vec::new()));
+                }
+            }
+            let covers = text(&json!(tiles.iter().map(|t| &t.id).collect::<Vec<_>>()));
+            entries.extend(from.iter().map(|id| (key(&["v", concept, id]), covers.clone())));
+            Ok(self.engine.write(&entries)?)
+        })
+    }
+
+    /// One write at a time here. Another program on the same store may still write first, which the engine
+    /// refuses: the work is then done again from what is held now.
+    fn exclusive<T>(&self, work: impl Fn() -> Result<T, LogError>) -> Result<T, LogError> {
+        let _turn = lock(&self.writing);
+        let mut last = work();
+        for _ in 1..TRIES {
+            match last {
+                Err(LogError::Engine(EngineError::Held(_))) => last = work(),
+                _ => break,
+            }
+        }
+        last
+    }
+
+    // Numbers.
+
+    /// The number of the last write, or 0. Numbers have no gaps, so it is found by halving.
+    pub(crate) fn last(&self) -> Result<u64, LogError> {
+        let holds = |n: u64| -> Result<bool, LogError> { Ok(self.engine.read(&[number(n)])?[0].is_some()) };
+        let mut low = self.known.load(Ordering::Relaxed);
+        let mut step = 1;
+        while holds(low + step)? {
+            low += step;
+            step *= 2;
+        }
+        let mut above = low + step;
+        while above - low > 1 {
+            let middle = low + (above - low) / 2;
+            if holds(middle)? {
+                low = middle;
+            } else {
+                above = middle;
+            }
+        }
+        self.known.fetch_max(low, Ordering::Relaxed);
+        Ok(low)
+    }
+
+    /// The entry that says what a write brings, under its number. Its id tells it from the write of the same number in a
+    /// copy of this store that went another way.
+    fn numbered(&self, n: u64, what: &str, mut names: Vec<String>) -> Result<Entry, LogError> {
+        let id = crate::signed::hex(&Key::random()?.as_bytes()[..16]);
+        let mut write = Map::from_iter([("id".to_owned(), Value::from(id))]);
+        if n == 1 {
+            // A log from before writes had numbers: what it held counts as brought by the first.
+            let mut old = Vec::new();
+            for (k, v) in self.engine.range("m/")? {
+                if read_meta(&v)?.from.is_empty() {
+                    old.push(last_of(&k)?);
+                }
+            }
+            if what == "tiles" {
+                old.append(&mut names);
+                names = old;
+            } else if !old.is_empty() {
+                write.insert("tiles".into(), old.into());
+            }
+        }
+        write.insert(what.to_owned(), names.into());
+        Ok((number(n), text(&Value::Object(write))))
+    }
+
+    /// The point a write made, and what it brought.
+    pub(crate) fn event(&self, n: u64) -> Result<(String, Event), LogError> {
+        let found = self.engine.read(&[number(n)])?.pop().flatten().ok_or(LogError::Damaged)?;
+        read_write(n, &found)
+    }
+
+    /// The tiles that came in the writes after one number, up to another.
+    pub(crate) fn came(&self, after: u64, up_to: u64) -> Result<Vec<String>, LogError> {
+        let mut out = Vec::new();
+        for from in (after + 1..=up_to).step_by(READ as usize) {
+            let numbers: Vec<u64> = (from..=up_to.min(from + READ - 1)).collect();
+            let keys: Vec<String> = numbers.iter().map(|&n| number(n)).collect();
+            for (n, found) in numbers.into_iter().zip(self.engine.read(&keys)?) {
+                out.extend(read_write(n, &found.ok_or(LogError::Damaged)?)?.1.tiles);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The point this log has reached, or `None` when nothing was written yet.
+    pub(crate) fn point(&self) -> Result<Option<String>, LogError> {
+        match self.last()? {
+            0 => Ok(None),
+            n => Ok(Some(self.event(n)?.0)),
+        }
+    }
+
+    /// The number a point stands for, or `None` when it is not in this log's past.
+    pub(crate) fn number_of(&self, point: Option<&str>) -> Result<Option<u64>, LogError> {
+        let Some(point) = point else { return Ok(Some(0)) };
+        let Some(n) = point.split_once('.').and_then(|(n, _)| n.parse::<u64>().ok()).filter(|n| *n > 0) else {
+            return Ok(None);
+        };
+        let Some(found) = self.engine.read(&[number(n)])?.pop().flatten() else { return Ok(None) };
+        Ok((read_write(n, &found)?.0 == point).then_some(n))
+    }
+
+    pub(crate) fn name_point(&self, name: &str, point: Option<&str>) -> Result<(), LogError> {
+        Ok(self.engine.write(&[(key(&["s", name]), text(&json!(point)))])?)
+    }
+
+    pub(crate) fn named_points(&self) -> Result<BTreeMap<String, Option<String>>, LogError> {
+        let all = self.engine.range("s/")?;
+        all.iter().map(|(k, v)| Ok((last_of(k)?, parse(v)?.as_str().map(str::to_owned)))).collect()
+    }
+
+    /// The names and bytes that another device asks for.
+    pub(crate) fn names(&self) -> Result<Vec<String>, LogError> {
+        self.names_among(None)
+    }
+
+    pub(crate) fn names_among(&self, among: Among) -> Result<Vec<String>, LogError> {
+        Ok(self.live(None, among)?.into_iter().map(|(id, _)| id).collect())
+    }
+
+    /// The tiles with something in them that an interest takes, of those given or of all to be read now.
+    pub(crate) fn names_for(&self, interest: Option<&Interest>, given: Option<Vec<String>>) -> Result<Vec<String>, LogError> {
+        let Some(interest) = interest else { return given.map_or_else(|| self.names(), Ok) };
+        if let Some(given) = given {
+            let mut out = Vec::new();
+            for some in given.chunks(8) {
+                out.extend(self.load(some)?.iter().filter(|tile| interest.wants(tile)).map(|tile| tile.id.clone()));
+            }
+            return Ok(out);
+        }
+        let concepts: Vec<String> = interest.concepts.iter().cloned().collect();
+        let mut out: BTreeSet<String> = self.live(Some(&concepts), None)?.into_iter().map(|(id, _)| id).collect();
+        let mut about = Vec::new();
+        for target in &interest.targets {
+            about.extend(self.pointing(target, None)?);
+        }
+        out.extend(self.places(about.iter().map(String::as_str), None)?.into_iter().map(|(tile, _)| tile.id.clone()));
+        Ok(out.into_iter().collect())
+    }
+
+    /// Notes that a tile had nothing for this log, so that a source that is listed whole is not read again.
+    pub(crate) fn pass_over(&self, name: &str, interest: &Interest) -> Result<(), LogError> {
+        let note = key(&["o", name, &interest.mark()]);
+        self.exclusive(|| match self.engine.read(std::slice::from_ref(&note))?[0] {
+            Some(_) => Ok(()),
+            None => Ok(self.engine.write(&[(note.clone(), Vec::new())])?),
+        })
+    }
+
+    pub(crate) fn bytes(&self, tile: &str) -> Result<Option<Vec<u8>>, LogError> {
+        Ok(self.engine.read(&[key(&["t", tile])])?.pop().flatten())
+    }
+
+    /// The records a tile brought when it came.
+    pub(crate) fn brought(&self, tile: &str) -> Result<Vec<Record>, LogError> {
+        let tile = self.load(&[tile.to_owned()])?.remove(0);
+        let name = key(&["m", &tile.records[0].concept, &tile.id]);
+        let meta = read_meta(&self.engine.read(&[name])?.pop().flatten().ok_or(LogError::Damaged)?)?;
+        Ok(rows_of(&tile, &meta).into_iter().map(|at| tile.records[at].clone()).collect())
+    }
+
+    // Reading.
+
+    /// The tiles to read for these concepts, or for all.
+    pub(crate) fn parts(&self, concepts: Option<&[String]>, among: Among) -> Result<Vec<Part>, LogError> {
+        self.open(&self.live(concepts, among)?)
+    }
+
+    /// Where these records are. One that is not held is left out.
+    pub(crate) fn places<'i>(&self, ids: impl Iterator<Item = &'i str>, among: Among) -> Result<Vec<Part>, LogError> {
+        let ids: BTreeSet<&str> = ids.collect();
+        let keys: Vec<String> = ids.iter().map(|id| key(&["r", id])).collect();
+        let mut by_tile: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for found in self.engine.read(&keys)?.into_iter().flatten() {
+            let place = parse(&found)?;
+            let (Some(tile), Some(at)) = (place[0].as_str(), place[1].as_u64()) else { return Err(LogError::Damaged) };
+            if among.is_some_and(|among| !among.contains(tile)) {
+                continue;
+            }
+            by_tile.entry(tile.to_owned()).or_default().push(at as usize);
+        }
+        let names: Vec<String> = by_tile.keys().cloned().collect();
+        let parts: Vec<Part> = self.load(&names)?.into_iter().zip(by_tile.into_values()).collect();
+        if parts.iter().any(|(tile, rows)| rows.iter().any(|&at| at >= tile.records.len())) {
+            return Err(LogError::Damaged);
+        }
+        Ok(parts)
+    }
+
+    pub(crate) fn held<'i>(&self, ids: impl Iterator<Item = &'i str>) -> Result<HashMap<String, Record>, LogError> {
+        let parts = self.places(ids, None)?;
+        let records = parts.iter().flat_map(|(tile, rows)| rows.iter().map(|&at| tile.records[at].clone()));
+        Ok(records.map(|r| (r.id.clone(), r)).collect())
+    }
+
+    /// The ids of the records that point at one, with this role or with any.
+    pub(crate) fn pointing(&self, target: &str, role: Option<&str>) -> Result<Vec<String>, LogError> {
+        let whole: Vec<&str> = ["l", target].into_iter().chain(role).collect();
+        let found = self.engine.range(&format!("{}/", key(&whole)))?;
+        found.iter().map(|(k, _)| last_of(k)).collect()
+    }
+
+    /// Whether a tile, or the name a remote has it under, was taken before, or had nothing for this interest.
+    pub(crate) fn seen(&self, names: &[String], interest: Option<&Interest>) -> Result<Vec<bool>, LogError> {
+        let keys: Vec<String> = names.iter().map(|n| key(&["x", n])).collect();
+        let mut seen: Vec<bool> = self.engine.read(&keys)?.iter().map(Option::is_some).collect();
+        if let Some(mark) = interest.map(Interest::mark) {
+            let notes: Vec<String> = names.iter().map(|n| key(&["o", n, &mark])).collect();
+            for (seen, note) in seen.iter_mut().zip(self.engine.read(&notes)?) {
+                *seen |= note.is_some();
+            }
+        }
+        Ok(seen)
+    }
+
+    /// Notes that tiles held here are elsewhere under these names.
+    pub(crate) fn note_seen(&self, names: impl Iterator<Item = String>) -> Result<(), LogError> {
+        let names: Vec<String> = names.collect();
+        self.exclusive(|| {
+            // Some are noted already when another mailbox takes the place of the one they were sent to.
+            let new = names.iter().zip(self.seen(&names, None)?).filter(|(_, seen)| !seen);
+            let notes: Vec<Entry> = new.map(|(name, _)| (key(&["x", name]), Vec::new())).collect();
+            Ok(self.engine.write(&notes)?)
+        })
+    }
+
+    /// The tiles that a remote with these may lack, with their bytes.
+    pub(crate) fn unsent(&self, there: impl Fn(&str) -> bool) -> Result<Vec<Arc<Tile>>, LogError> {
+        let mut all = HashMap::new();
+        for (k, v) in self.engine.range("m/")? {
+            all.insert(last_of(&k)?, read_meta(&v)?);
+        }
+        // A tile made by a cut says nothing new once the tiles it was made from have been sent.
+        fn known(id: &str, all: &HashMap<String, Meta>, there: &dyn Fn(&str) -> bool) -> bool {
+            there(id) || all.get(id).is_some_and(|m| !m.from.is_empty() && m.from.iter().all(|x| known(x, all, there)))
+        }
+        let mine: Vec<String> = self.names()?.into_iter().filter(|id| !known(id, &all, &there)).collect();
+        self.load(&mine)
+    }
+
+    /// The tiles whose records no larger tile covers.
+    fn live(&self, concepts: Option<&[String]>, among: Among) -> Result<Vec<(String, Meta)>, LogError> {
+        let read = |letter: &str| -> Result<Vec<Entry>, LogError> {
+            let prefixes: BTreeSet<String> = match concepts {
+                Some(concepts) => concepts.iter().map(|c| format!("{}/", key(&[letter, c]))).collect(),
+                None => BTreeSet::from([format!("{letter}/")]),
+            };
+            let mut out = Vec::new();
+            for prefix in prefixes {
+                out.extend(self.engine.range(&prefix)?);
+            }
+            Ok(out)
+        };
+        let mut metas = BTreeMap::new();
+        for (k, v) in read("m")? {
+            metas.insert(last_of(&k)?, read_meta(&v)?);
+        }
+        let covers = read("v")?;
+        // A tile that a cut made since is as good, when every record in it had come by then.
+        fn in_time(id: &str, metas: &BTreeMap<String, Meta>, among: &HashSet<String>) -> bool {
+            among.contains(id)
+                || metas.get(id).is_some_and(|m| !m.from.is_empty() && m.from.iter().all(|x| in_time(x, metas, among)))
+        }
+        let known: HashSet<String> =
+            metas.keys().filter(|id| among.is_none_or(|among| in_time(id, &metas, among))).cloned().collect();
+        let mut covered = HashSet::new();
+        for (k, v) in covers {
+            // A cut made between the two reads names tiles the first did not see, so its marks wait.
+            if texts(&parse(&v)?).ok_or(LogError::Damaged)?.iter().all(|id| known.contains(id)) {
+                covered.insert(last_of(&k)?);
+            }
+        }
+        Ok(metas.into_iter().filter(|(id, _)| known.contains(id) && !covered.contains(id)).collect())
+    }
+
+    fn open(&self, found: &[(String, Meta)]) -> Result<Vec<Part>, LogError> {
+        let ids: Vec<String> = found.iter().map(|(id, _)| id.clone()).collect();
+        let tiles = self.load(&ids)?.into_iter().zip(found);
+        Ok(tiles.map(|(tile, (_, meta))| (tile.clone(), rows_of(&tile, meta))).collect())
+    }
+
+    pub(crate) fn load(&self, ids: &[String]) -> Result<Vec<Arc<Tile>>, LogError> {
+        let mut at: HashMap<&str, Arc<Tile>> = HashMap::new();
+        {
+            let mut cache = lock(&self.tiles);
+            at.extend(ids.iter().filter_map(|id| Some((id.as_str(), cache.get(id)?))));
+        }
+        let missing: Vec<&String> = ids.iter().filter(|id| !at.contains_key(id.as_str())).collect();
+        if !missing.is_empty() {
+            let keys: Vec<String> = missing.iter().map(|id| key(&["t", id])).collect();
+            for (id, bytes) in missing.into_iter().zip(self.engine.read(&keys)?) {
+                let tile = Tile::read(&bytes.ok_or(LogError::Damaged)?).map_err(|_| LogError::Damaged)?;
+                if tile.id != *id {
+                    return Err(LogError::Damaged);
+                }
+                let tile = Arc::new(tile);
+                lock(&self.tiles).put(tile.clone());
+                at.insert(id, tile);
+            }
+        }
+        Ok(ids.iter().map(|id| at[id.as_str()].clone()).collect())
+    }
+}
+
+fn rows_of(tile: &Tile, meta: &Meta) -> Vec<usize> {
+    (0..tile.records.len()).filter(|at| !meta.repeats.contains(at)).collect()
+}
+
+/// Tiles in the order of stamps and ids, cut where `@cosys/penlog` cuts them.
+fn pack(mut records: Vec<Record>) -> Result<Vec<Tile>, LogError> {
+    records.sort_by(|a, b| a.stamp.cmp(&b.stamp).then_with(|| a.id.cmp(&b.id)));
+    let mut out = Vec::new();
+    let mut now: Vec<Record> = Vec::new();
+    let mut size = 0;
+    for r in records {
+        let more = size_in(canonical_json(&r.to_json()).encode_utf16().count(), &r);
+        if now.len() == MOST_RECORDS || (!now.is_empty() && size + more > MOST_BYTES) {
+            out.push(Tile::pack(std::mem::take(&mut now)).map_err(LogError::Tile)?);
+            size = 0;
+        }
+        now.push(r);
+        size += more;
+    }
+    if !now.is_empty() {
+        out.push(Tile::pack(now).map_err(LogError::Tile)?);
+    }
+    Ok(out)
+}
+
+fn entries_of(tile: &Tile, repeats: &HashSet<usize>) -> Vec<Entry> {
+    let concept = &tile.records[0].concept;
+    let mut out = vec![
+        (key(&["t", &tile.id]), tile.bytes.clone()),
+        (key(&["x", &tile.id]), Vec::new()),
+        (key(&["m", concept, &tile.id]), meta(tile, repeats, &[])),
+    ];
+    for (at, r) in tile.records.iter().enumerate().filter(|(at, _)| !repeats.contains(at)) {
+        out.push((key(&["r", &r.id]), text(&json!([tile.id, at]))));
+        // What is sealed names no entity here, and would add one entry in two that says nothing.
+        if !r.entity.is_empty() {
+            out.push((key(&["e", &r.entity, concept, &r.id]), Vec::new()));
+        }
+        let links: BTreeSet<String> = r.refs.iter().map(|x| key(&["l", &x.target, &x.role, &r.id])).collect();
+        out.extend(links.into_iter().map(|link| (link, Vec::new())));
+    }
+    out
+}
+
+fn meta(tile: &Tile, repeats: &HashSet<usize>, from: &[&str]) -> Vec<u8> {
+    let stamps = || tile.records.iter().map(|r| r.stamp);
+    let repeats: BTreeSet<usize> = repeats.iter().copied().collect();
+    text(&json!({
+        "count": tile.records.len(),
+        "size": tile.bytes.len(),
+        "zones": { "@stamp": [stamps().min(), stamps().max()] },
+        "repeats": repeats,
+        "from": from,
+    }))
+}
+
+fn read_meta(bytes: &[u8]) -> Result<Meta, LogError> {
+    let value = parse(bytes)?;
+    let number = |name: &str| value[name].as_u64().map(|n| n as usize);
+    let read = || {
+        let repeats = value["repeats"].as_array()?.iter().map(|n| Some(n.as_u64()? as usize)).collect::<Option<_>>()?;
+        Some(Meta { count: number("count")?, size: number("size")?, repeats, from: texts(&value["from"])? })
+    };
+    read().ok_or(LogError::Damaged)
+}
+
+fn text(value: &Value) -> Vec<u8> {
+    value.to_string().into_bytes()
+}
+
+fn parse(bytes: &[u8]) -> Result<Value, LogError> {
+    serde_json::from_slice(bytes).map_err(|_| LogError::Damaged)
+}
+
+fn texts(value: &Value) -> Option<Vec<String>> {
+    value.as_array()?.iter().map(|x| Some(x.as_str()?.to_owned())).collect()
+}
+
+fn read_write(n: u64, bytes: &[u8]) -> Result<(String, Event), LogError> {
+    let value = parse(bytes)?;
+    let id = value["id"].as_str().ok_or(LogError::Damaged)?;
+    let of = |name: &str| value.get(name).map_or(Some(Vec::new()), texts).ok_or(LogError::Damaged);
+    Ok((format!("{n}.{id}"), Event { tiles: of("tiles")?, keys: of("keys")? }))
+}
+
+fn number(n: u64) -> String {
+    format!("n/{n}")
+}
+
+/// Parts joined by slashes, each escaped as JavaScript's `encodeURIComponent` does.
+fn key(parts: &[&str]) -> String {
+    let mut out = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            out.push('/');
+        }
+        for byte in part.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+                out.push(byte as char);
+            } else {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    out
+}
+
+/// The last part of a key, as it was before it was escaped.
+fn last_of(key: &str) -> Result<String, LogError> {
+    let part = &key[key.rfind('/').map_or(0, |at| at + 1)..];
+    let mut bytes = Vec::with_capacity(part.len());
+    let mut rest = part.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        rest = after;
+        if first != b'%' {
+            bytes.push(first);
+            continue;
+        }
+        let (pair, after) = rest.split_at_checked(2).ok_or(LogError::Damaged)?;
+        let pair = std::str::from_utf8(pair).map_err(|_| LogError::Damaged)?;
+        bytes.push(u8::from_str_radix(pair, 16).map_err(|_| LogError::Damaged)?);
+        rest = after;
+    }
+    String::from_utf8(bytes).map_err(|_| LogError::Damaged)
+}
+
+/// Tiles read lately. The one not used for longest goes first.
+#[derive(Default)]
+struct Cache {
+    held: HashMap<String, (Arc<Tile>, u64)>,
+    clock: u64,
+    size: usize,
+}
+
+impl Cache {
+    fn get(&mut self, id: &str) -> Option<Arc<Tile>> {
+        self.clock += 1;
+        let (tile, used) = self.held.get_mut(id)?;
+        *used = self.clock;
+        Some(tile.clone())
+    }
+    fn put(&mut self, tile: Arc<Tile>) {
+        self.clock += 1;
+        self.size += tile.bytes.len();
+        if let Some((old, _)) = self.held.insert(tile.id.clone(), (tile, self.clock)) {
+            self.size -= old.bytes.len();
+        }
+        while self.size > CACHE && self.held.len() > 1 {
+            let oldest = self.held.iter().min_by_key(|(_, (_, used))| *used).map(|(id, _)| id.clone());
+            if let Some((old, _)) = oldest.and_then(|id| self.held.remove(&id)) {
+                self.size -= old.bytes.len();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::MemoryEngine;
+
+    #[test]
+    fn keys_are_escaped_as_javascript_escapes_them_and_come_back() {
+        // Node: ["r", "a/b %é~'😀"].map(encodeURIComponent).join('/')
+        let odd = "a/b %é~'😀";
+        assert_eq!(key(&["r", odd]), "r/a%2Fb%20%25%C3%A9~'%F0%9F%98%80");
+        assert_eq!(last_of(&key(&["r", odd])).unwrap(), odd);
+        assert_eq!(last_of("r/").unwrap(), "");
+        assert!(last_of("r/%G").is_err());
+    }
+
+    #[test]
+    fn the_last_number_is_found() {
+        let store = Store::new(Box::new(MemoryEngine::default()));
+        for n in 0..40 {
+            assert_eq!(store.last().unwrap(), n);
+            store.note_keys(&[format!("r{n}")]).unwrap();
+            let (point, event) = store.event(n + 1).unwrap();
+            assert_eq!(event, Event { tiles: vec![], keys: vec![format!("r{n}")] });
+            assert_eq!(store.number_of(Some(&point)).unwrap(), Some(n + 1));
+            assert_eq!(store.number_of(Some(&format!("{point}0"))).unwrap(), None);
+        }
+    }
+}

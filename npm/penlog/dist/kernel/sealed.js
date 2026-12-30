@@ -1,0 +1,1181 @@
+/**
+ * A log whose records can be redacted. Each record's instance data, its entity and its
+ * body, is sealed under a key of its own; the key is in a vault and the sealed record is in the log.
+ * What MACER says of the record stays readable: its concept, author, stamp and refs.
+ *
+ * A key belongs to someone. Moving it is a record that names its next owner. It ends the reading of
+ * everyone who had the key, until the next owner hands it out again, so the vault keeps a key under the
+ * step that gave it. A redaction is the move to the null group, which nobody is in. The move is added,
+ * the key is destroyed, and nothing is taken out of the log: whoever knew that the record exists still
+ * does, and learns that it was moved or redacted.
+ *
+ * Content is opened in memory only. Tiles, and all that leaves the device, hold it sealed.
+ *
+ * @module
+ */
+import { CBOR } from '@cosys/cbor';
+import { bytesToHex, DecryptionError, hexToBytes, KEY_BYTES, NONCE_BYTES, open as unseal, randomKey, seal, sha256Hex, } from '@cosys/crypto';
+import { toBase64 } from '@cosys/crypto/base64';
+import { PenError } from '@cosys/meta';
+import { ATTEST, canonicalJson, COMMITMENT, inScan } from '@cosys/prismql';
+import { Cache } from './cache.js';
+import { Copies } from './copies.js';
+import { closedRows, inRanges, Log, MADE_FROM, } from './log.js';
+import { contentBytes, readContent } from './content.js';
+import { HEX, isSigned, isText, messageOf, signedId, } from './signed.js';
+import { bytesOfBase64, decodeTile, hasWholeText, normal, packTile, TileError, } from './tile.js';
+import { Together } from './together.js';
+/** The record that moves a key. It points at the record in `moves`, and in `under` at the step it follows. */
+export const KEY_MOVE = 'key-move@1';
+/** The record that signs a commitment. PrismQL names a commitment by its content, without a signature. */
+export const SIGNATURE = 'signature@1';
+const isObj = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
+const SEALED = '@sealed';
+const REDACTED = '@redacted';
+const MOVED = '@moved';
+const INVALID = '@invalid';
+const RESERVED = [SEALED, REDACTED, MOVED, INVALID];
+const UNREADABLE = "what was sealed is not a record's content";
+/** The vault's name for a key that waits to be handed to the owner this step names. */
+const waiting = (step) => `to ${step}`;
+/**
+ * The vault's name for a key that was made before its record. It names the author too: whoever has read a record can
+ * seal another under the same key, and redacting that one must not reach this one's key.
+ */
+const madeFor = (author, hash) => `key ${author} ${hash}`;
+/** Each key seals one record once, so the nonce need not differ. */
+const NONCE = new Uint8Array(NONCE_BYTES);
+const OPENED = 64 << 20;
+/** A tile with fewer records and fewer bytes than these is as quick to open as to look up. */
+const WORTH_A_COPY = 256;
+const WORTH_A_COPY_BYTES = 64 << 10;
+/** How many keys are made ahead of their records, at most. */
+const SPARES = 64;
+/** How many tiles are gone through at once, at most. */
+const READ_AT_ONCE = 64;
+const encoder = new TextEncoder();
+/** Bound into the seal, so that the sealed content cannot be passed off as another record's. */
+const about = (r) => messageOf('penlog-seal/1', r);
+function envelopeOf(body) {
+    if (!isObj(body))
+        return null;
+    const { [SEALED]: text, key } = body;
+    const content = bytesOfBase64(text);
+    return content && typeof key === 'string' && HEX.test(key) ? { content, key } : null;
+}
+/** The hash of the key of a stored record, or `null` when it is not sealed. */
+const keyIn = (body) => isObj(body) && typeof body[SEALED] === 'string' && typeof body['key'] === 'string'
+    ? body['key']
+    : null;
+/** What a record's envelope says, read in place in its tile. */
+function envelopeIn(tile, at) {
+    const content = tile.bytes(SEALED, at);
+    const key = content && tile.bytes('key', at);
+    return content && key?.length === KEY_BYTES ? { content, key: bytesToHex(key) } : null;
+}
+function moveOf(r) {
+    const [a, b, ...more] = r.refs;
+    if (a?.role !== 'moves' || b?.role !== 'under' || more.length > 0 || !isObj(r.body))
+        return null;
+    const { to } = r.body;
+    return to === null || (typeof to === 'string' && isText(to))
+        ? { id: r.id, author: r.author, record: a.target, under: b.target, to }
+        : null;
+}
+/** What the author of a sealed record, a move or a signature signs; `null` when it is none of them. */
+function signedPart(r) {
+    if (![r.concept, ...r.refs.flatMap((x) => [x.role, x.target])].every(isText))
+        return null;
+    if (r.concept === KEY_MOVE) {
+        const move = moveOf({ ...r, id: '' });
+        if (!move)
+            return null;
+        const to = CBOR.Array();
+        if (move.to !== null)
+            to.add(CBOR.String(move.to));
+        return { message: messageOf('penlog-move/1', r, to), fields: 'signature,to' };
+    }
+    if (r.concept === SIGNATURE)
+        return r.refs.length === 1 && r.refs[0]?.role === 'signs'
+            ? { message: messageOf('penlog-signature/1', r), fields: 'signature' }
+            : null;
+    const envelope = envelopeOf(r.body);
+    return (envelope && {
+        message: messageOf('penlog-record/1', r, CBOR.Bytes(envelope.content), CBOR.Bytes(hexToBytes(envelope.key))),
+        fields: `${SEALED},key,signature`,
+    });
+}
+/** Stored open, as PrismQL writes them, and read only once their author's signature is held too. */
+const OPEN = new Set([COMMITMENT, ATTEST]);
+const NOT_SEALED = new Set([...OPEN, KEY_MOVE, SIGNATURE]);
+/** Whether a tile came from a sealed log; `null` when it holds only what every log keeps open. */
+export function isSealed(tile) {
+    if (OPEN.has(tile.concept))
+        return null;
+    if (NOT_SEALED.has(tile.concept))
+        return true;
+    return envelopeIn(tile, 0) !== null;
+}
+const ownToo = (x) => ({
+    ...x,
+    concepts: [...(x.concepts ?? []), ...NOT_SEALED],
+});
+/**
+ * A sealed log is also read in Rust, whose text cannot hold half a character. Devices that
+ * judged such a record differently would hold different logs.
+ */
+const HALVED = 'its body holds half a character';
+const FORGED = 'its author did not sign it';
+/** Why a record is not what its author signed, or `null`. */
+function malformed(r, native) {
+    if (!HEX.test(r.author))
+        return 'its author is not a public key';
+    if (OPEN.has(r.concept)) {
+        const { id, concept, author, stamp, entity, refs, body } = r;
+        if (!hasWholeText(body))
+            return HALVED;
+        const text = canonicalJson({ concept, author, stamp, entity, refs, body });
+        return id === sha256Hex(encoder.encode(text)) ? null : 'its id is not the hash of its content';
+    }
+    if (r.entity !== '')
+        return 'its entity is not sealed';
+    const part = signedPart(r);
+    if (!part || !isObj(r.body) || Object.keys(r.body).sort().join() !== part.fields)
+        return r.concept === KEY_MOVE
+            ? 'a move names one record, one step and one owner'
+            : r.concept === SIGNATURE
+                ? 'a signature names one record'
+                : 'it is not sealed';
+    const signature = bytesOfBase64(r.body['signature']);
+    if (signature?.length !== 64)
+        return 'it is not signed';
+    if (r.id !== signedId(part.message, signature))
+        return 'its id is not the hash of its content';
+    return isSigned(r.author, part.message, signature, native) ? null : FORGED;
+}
+/** How many records that were turned away are remembered. */
+const TURNED = 1000;
+export class SealedLog {
+    sealed = true;
+    log;
+    vault;
+    shapes;
+    member;
+    signer;
+    nativeCheck;
+    content;
+    /** Ids signed here a moment ago, whose signatures need no second look. */
+    mine = new Set();
+    /** The commitments that their authors signed, each as `<author> <id>`. */
+    signed = new Set();
+    /** The records known to be redacted here, each with the moves that did it. */
+    redacted = new Map();
+    /** The records whose key has moved, each with the steps that its owners hold it under now. */
+    moved = new Map();
+    /** Every record that a held move names, itself held or not. Only these can have another owner than their author. */
+    named = new Set();
+    /** Those with a move that `member` may still come to count, which are looked at each time. */
+    undecided = new Set();
+    /** The number of the last write that all of this was worked out from. */
+    at = 0;
+    opened;
+    copies;
+    /** Records closed since the copies were last gone through. While there are any, no copy is read. */
+    doubt = new Set();
+    copying = new Set();
+    /** Counts the times that what can be read has changed. */
+    epoch = 0;
+    listeners = [];
+    watchers = new Set();
+    /** Records that the door did not take, and why. */
+    turned = new Map();
+    last = Promise.resolve();
+    /** Keys that the vault holds already, for records to come. They are not known again after a restart. */
+    spares = [];
+    /** How many keys were used since the log was opened. No more than that are made ahead. */
+    used = 0;
+    /** Keys of records written at the same time, kept in one write. */
+    keep = new Together(async (given) => {
+        await this.vault.put(new Map(given.flatMap((keys) => [...keys])));
+        return given.map(() => undefined);
+    }, 4096);
+    constructor(o) {
+        if (o.interest && o.interest.entities)
+            throw new PenError('a sealed record hides its entity, so it cannot be asked for by that');
+        this.log = new Log({
+            engine: o.engine,
+            // Its bodies are sealed, so nobody could search by them.
+            filters: false,
+            door: (r) => {
+                const wrong = this.mine.has(r.id) ? null : malformed(r, o.nativeCheck);
+                const said = wrong ?? o.door(r);
+                this.turned.delete(r.id);
+                // Anybody can put an id on something else. That says nothing of the record that has it.
+                if (said !== null && (wrong === null || wrong === FORGED))
+                    this.turned.set(r.id, said);
+                const [oldest] = this.turned.keys();
+                if (this.turned.size > TURNED)
+                    this.turned.delete(oldest);
+                return said;
+            },
+            ...(o.memory !== undefined && { memory: o.memory }),
+            ...(o.interest && { interest: ownToo(o.interest) }),
+        });
+        this.opened = new Cache(o.memory ?? OPENED);
+        this.copies = o.copies && new Copies(o.copies, o.vault, (o.memory ?? OPENED) / 8);
+        this.signer = o.signer;
+        this.nativeCheck = o.nativeCheck;
+        this.content = o.content;
+        this.vault = o.vault;
+        this.shapes = o.shapes ?? {};
+        this.member = o.member ?? ((who, owner) => who === owner);
+    }
+    /** Opens the log, and finishes any redaction that was cut short. */
+    static async open(options) {
+        const log = new SealedLog(options);
+        await log.settle();
+        return log;
+    }
+    // Writing.
+    /**
+     * Reads, seals, signs and adds records, all or none, and gives their ids. The same draft given twice is two
+     * records, since each has a key of its own. A ref's role and target stay readable, so a target is an
+     * id and never a name.
+     */
+    async append(drafts) {
+        const { author } = this.writer();
+        const ready = drafts.map((draft) => {
+            const { id: _, entity, body, ...open } = normal({ ...draft, author, id: '' });
+            if (NOT_SEALED.has(open.concept))
+                throw new PenError(`${open.concept} is not a concept to seal`);
+            const read = this.admitted(open.concept, { entity, body });
+            return { open, plain: contentBytes(read.entity, read.body) };
+        });
+        // A key without its record opens nothing. A record without its key could never be read. So the keys are in the
+        // vault first, most often since an earlier save.
+        const keys = await this.newKeys(ready.length, author);
+        const sealed = ready.map(({ open, plain }, i) => {
+            const key = keys[i];
+            return {
+                ...open,
+                entity: '',
+                body: { [SEALED]: toBase64(seal(key, NONCE, plain, about(open))), key: sha256Hex(key) },
+            };
+        });
+        const records = await this.sign(sealed);
+        await this.write(records);
+        return records.map((r) => r.id);
+    }
+    /** Keys that the vault holds. When the ones made ahead run out it is given more, in one write. */
+    async newKeys(count, author) {
+        const out = this.spares.splice(-count, count);
+        const missing = count - out.length;
+        const ahead = Math.min(this.used, SPARES);
+        this.used += count;
+        if (missing === 0)
+            return out;
+        const made = Array.from({ length: missing + ahead }, randomKey);
+        const named = new Map(made.map((key) => [madeFor(author, sha256Hex(key)), key]));
+        await this.keep.add(named, named.size);
+        this.spares.push(...made.splice(missing));
+        return [...out, ...made];
+    }
+    /**
+     * The keys held under these names, each given by the step it belongs to. `records` are those whose own key may be
+     * among them, with the hash of it.
+     */
+    async heldKeys(steps, records) {
+        const asked = new Set(steps);
+        const own = new Map();
+        for (const r of records) {
+            if (r.key !== null && asked.has(r.id))
+                own.set(madeFor(r.author, r.key), r.id);
+        }
+        const held = await this.vault.get([...asked, ...own.keys()]);
+        return new Map([...held].map(([name, key]) => [own.get(name) ?? name, key]));
+    }
+    /** These records with the hash of their keys. */
+    async keysOf(ids) {
+        return (await this.log.scan({ ids })).map((r) => ({
+            id: r.id,
+            author: r.author,
+            key: keyIn(r.body),
+        }));
+    }
+    /** What is sealed, once `content` has read it here as every other device will. */
+    admitted(concept, given) {
+        const textOf = (c) => {
+            const { entity, body } = plainOf(c);
+            return canonicalJson({ entity, body });
+        };
+        // Before anything looks at it, so that what is read is what JSON can hold.
+        textOf(given);
+        const read = this.read(concept, given);
+        if ('why' in read)
+            throw new PenError(`${concept} is refused: ${read.why}`);
+        const text = textOf(read);
+        const out = JSON.parse(text);
+        const again = this.read(concept, JSON.parse(text));
+        if ('why' in again || textOf(again) !== text)
+            throw new PenError(`${concept} is refused: what was read of it does not read the same again`);
+        return out;
+    }
+    read(concept, given) {
+        try {
+            const read = this.content(concept, given);
+            return read ? plainOf(read) : { why: 'its concept is not known here' };
+        }
+        catch (e) {
+            return { why: e instanceof Error ? e.message : String(e) };
+        }
+    }
+    writer() {
+        if (!this.signer)
+            throw new PenError('nobody signs for this log, so it cannot be written to');
+        return this.signer;
+    }
+    async sign(drafts) {
+        const { sign } = this.writer();
+        const out = [];
+        for (const draft of drafts) {
+            const part = signedPart(draft);
+            if (!part)
+                throw new PenError(`a ${draft.concept} record cannot be signed`);
+            const signature = await sign(part.message);
+            const body = { ...draft.body, signature: toBase64(signature) };
+            const r = { ...draft, body, id: signedId(part.message, signature) };
+            // Every one is looked at: other devices refuse a tile for one bad signature in it, so a fault in
+            // the signer would cost them the good records too, and nobody here would know.
+            const why = malformed(r, this.nativeCheck);
+            if (why !== null)
+                throw new PenError(`what was signed here is refused: ${why}`);
+            out.push(r);
+        }
+        return out;
+    }
+    async write(signed, more = []) {
+        for (const r of signed)
+            this.mine.add(r.id);
+        try {
+            await this.log.append([...signed, ...more]);
+        }
+        finally {
+            for (const r of signed)
+                this.mine.delete(r.id);
+        }
+        this.tell();
+    }
+    /**
+     * This log as PrismQL's store. PrismQL takes the log itself and finds it. A record is added sealed, through `signs`, and
+     * its door reads it as any other. Commitments are stored open and signed beside, and shown once their signature is held,
+     * so `append` takes them and nothing else.
+     */
+    get store() {
+        return {
+            signs: {
+                author: this.signer?.author ?? null,
+                add: async (draft) => {
+                    const [id = ''] = await this.append([draft]);
+                    const [added] = await this.scan({ ids: [id] });
+                    if (!added)
+                        throw new PenError(`${id} was added and is not held`);
+                    return added;
+                },
+            },
+            append: (records) => this.inTurn(async () => {
+                const other = records.find((r) => !OPEN.has(r.concept));
+                if (other)
+                    throw new PenError(`${other.concept} is added sealed, by \`append\``);
+                const { author } = this.writer();
+                if (records.some((r) => r.author !== author))
+                    throw new PenError('a commitment is signed by its own author');
+                const signatures = await this.sign(records.map((r) => ({
+                    concept: SIGNATURE,
+                    author,
+                    stamp: r.stamp,
+                    entity: '',
+                    refs: [{ role: 'signs', target: r.id }],
+                    body: {},
+                })));
+                await this.write(signatures, records);
+                for (const r of records)
+                    this.signed.add(`${author} ${r.id}`);
+            }),
+            scan: (s) => this.scan(s),
+        };
+    }
+    /**
+     * Moves the keys of these records to another owner, or with `null` to nobody, which redacts them.
+     * The author owns a record's key at first, and an owner is a public key
+     * or the name of a group that `member` knows. From here on the record is closed to whoever is not the
+     * new owner, on this device and on each that pulls the move. `handover` gives the keys to send to
+     * the new owner, and `handed` destroys them here once the new owner has them.
+     *
+     * What was made from these records and says so in a `made-from` ref goes with them, where this signer
+     * owns it. What someone else owns is named in `left`, and is theirs to move or redact.
+     */
+    move(ids, by) {
+        return this.inTurn(async () => {
+            const { author } = this.writer();
+            const asked = new Set(ids);
+            const made = await this.madeFrom(asked);
+            const custody = await this.custodyOf([...asked, ...made]);
+            const moves = [];
+            const left = [];
+            for (const id of [...asked, ...made]) {
+                const now = custody.get(id);
+                if (!now) {
+                    if (made.has(id))
+                        continue;
+                    throw new PenError(`${id} is not a sealed record held here`);
+                }
+                if (now.redactions.length > 0) {
+                    if (by.to === null || made.has(id))
+                        continue;
+                    throw new PenError(`${id} was redacted, so its key has no owner`);
+                }
+                if (made.has(id) && now.tips.every((t) => t.owner === by.to))
+                    continue;
+                const mine = now.tips.filter((t) => this.member(author, t.owner));
+                const steps = mine.map((t) => t.step);
+                const held = by.to === null ? null : await this.heldKeys(steps, await this.keysOf([id]));
+                const tip = held ? mine.find((t) => held.has(t.step)) : mine[0];
+                if (!tip) {
+                    if (made.has(id)) {
+                        left.push(id);
+                        continue;
+                    }
+                    // Moved on without it, the key would be lost: every other holder destroys theirs.
+                    throw new PenError(mine.length === 0
+                        ? `${author} does not own the key of ${id}`
+                        : `the key of ${id} is not held here, so it cannot be handed on`);
+                }
+                moves.push({
+                    concept: KEY_MOVE,
+                    author,
+                    stamp: by.stamp,
+                    entity: '',
+                    refs: [
+                        { role: 'moves', target: id },
+                        { role: 'under', target: tip.step },
+                    ],
+                    body: { to: by.to },
+                });
+            }
+            // The fact is written before the key goes, so a power cut between the two leaves work to
+            // finish and never a record that cannot be read for no stated reason.
+            if (moves.length > 0) {
+                await this.write(await this.sign(moves));
+                await this.catchUp();
+                this.tell();
+            }
+            return { moved: moves.map((m) => m.refs[0]?.target), left: left.sort() };
+        });
+    }
+    /** What was made from these records, and what was made from that in turn. */
+    async madeFrom(ids) {
+        const out = new Set();
+        for (let next = [...ids]; next.length > 0;) {
+            const wanted = new Set(next);
+            next = (await this.log.scan({ targets: next })).flatMap((r) => r.refs.some((x) => x.role === MADE_FROM && wanted.has(x.target)) &&
+                !ids.has(r.id) &&
+                !out.has(r.id)
+                ? [r.id]
+                : []);
+            for (const id of next)
+                out.add(id);
+        }
+        return out;
+    }
+    /** Moves the keys to the null group. What was sealed under them cannot be opened again. */
+    redact(ids, by) {
+        return this.move(ids, { ...by, to: null });
+    }
+    /** Packs small tiles into large ones, as `Log.cut` does. */
+    cut(concept) {
+        return this.log.cut(concept);
+    }
+    // Sharing.
+    /** Sends the remote the tiles it may lack, with everything in them sealed. No key is sent. */
+    push(remote) {
+        return this.log.push(remote);
+    }
+    /** This log as a source for another device, as `Log.served` gives it, with everything in it sealed. */
+    served() {
+        return this.log.served();
+    }
+    /**
+     * Takes the tiles not seen before, the newest first, and destroys the key of every record they redact. What has come can
+     * be read while the rest is on its way, and nothing waits for the source but this.
+     */
+    async pull(remote, place, options = {}) {
+        const share = (take) => this.inTurn(async () => {
+            try {
+                await take();
+            }
+            finally {
+                await this.catchUp();
+                this.tell();
+            }
+        });
+        try {
+            return await this.log.pullInShares(remote, place, options, share);
+        }
+        finally {
+            // Also when nothing came: another program may have written a redaction to the same store.
+            await share(async () => undefined);
+        }
+    }
+    /**
+     * The keys held of these records, to hand to a reader over a channel that keeps them secret. Each is
+     * named by the step it is held under: the record's id, or that of the move that gave it.
+     */
+    async keys(ids) {
+        const steps = ids.flatMap((id) => this.placesOf(id));
+        return this.heldKeys(steps, await this.keysOf(ids));
+    }
+    /**
+     * The keys of these records that were moved here to another owner and wait to be sent to them. They
+     * no longer open anything in this log.
+     */
+    async handover(ids) {
+        const steps = ids.flatMap((id) => (this.moved.has(id) ? this.placesOf(id) : []));
+        const keys = await this.vault.get(steps.map(waiting));
+        return new Map(steps.flatMap((step) => {
+            const key = keys.get(waiting(step));
+            return key ? [[step, key]] : [];
+        }));
+    }
+    /**
+     * Destroys the keys that waited for these records' new owner. Call it once the owner says that they
+     * have them: nobody else can give the key back. A later move of the key does the same.
+     */
+    handed(ids) {
+        return this.inTurn(() => this.vault.destroy(ids.flatMap((id) => this.placesOf(id)).map(waiting)));
+    }
+    /** The names a record's key may be held under now. */
+    placesOf(id) {
+        return this.redacted.has(id) ? [] : (this.moved.get(id) ?? [id]);
+    }
+    /**
+     * Takes keys from another holder. One is left out, and named, when its record or the move that gave
+     * it is not held here yet, when the key has moved on or was destroyed since, or when the key is not
+     * the one the record was sealed under.
+     */
+    accept(keys) {
+        return this.inTurn(async () => {
+            const recordOf = new Map((await this.log.scan({ ids: [...keys.keys()] })).map((r) => [
+                r.id,
+                r.concept === KEY_MOVE ? moveOf(r).record : r.id,
+            ]));
+            const held = new Map((await this.keysOf([...new Set(recordOf.values())])).map((r) => [r.id, r.key]));
+            const good = new Map([...keys].filter(([step, key]) => {
+                const id = recordOf.get(step);
+                return (id !== undefined && this.placesOf(id).includes(step) && held.get(id) === sha256Hex(key));
+            }));
+            if (good.size > 0) {
+                // Noted first. Cut short here, whoever follows the log looks once more at what is still closed.
+                const named = new Set([...good.keys()].map((step) => recordOf.get(step)));
+                await this.log.noteKeys([...named].sort());
+            }
+            await this.vault.put(good);
+            if (good.size > 0)
+                this.changed(new Set([...good.keys()].map((step) => recordOf.get(step))));
+            if (good.size > 0)
+                this.tell();
+            return { taken: good.size, refused: [...keys.keys()].filter((step) => !good.has(step)) };
+        });
+    }
+    /**
+     * Destroys every key that the log says was redacted or has moved on. Opening, moving and pulling do
+     * it already, each for what is new. This goes through everything again: call it after one of them threw, or
+     * when `member` has learned who acts for whom.
+     */
+    settle() {
+        return this.inTurn(() => this.finish());
+    }
+    /**
+     * Checks every record held here once more: that its id is the hash of its content, and that its author signed
+     * it. A record is checked when it comes in and a tile is checked against its name when it is read, so reading
+     * does not do this. It finds what somebody changed in the store itself.
+     */
+    async verify() {
+        // Without the native check, so that this finds what that let through as well.
+        const point = await this.log.point();
+        const found = await (await this.log.asOf(point)).found();
+        const refused = [];
+        let records = 0;
+        for (const { id } of found)
+            for (const tile of await this.log.tiles([id])) {
+                records += tile.count;
+                for (const [at, record] of tile.ids.entries()) {
+                    const why = malformed(tile.record(at));
+                    if (why !== null)
+                        refused.push({ id: record, why });
+                }
+            }
+        return { point, records, refused };
+    }
+    // Reading.
+    /** Every tile in the ranges, but for those that a copy kept in `copies` says cannot match. */
+    parts(concepts, ranges, clues) {
+        return this.over(this.log).parts(concepts, ranges, clues);
+    }
+    /** The tiles that may hold these entities, by the copies kept. `null` without `copies`. */
+    partsAbout(concept, entities) {
+        return this.over(this.log).partsAbout(concept, entities);
+    }
+    /**
+     * The tiles not yet `seen`, as they are stored: ids, concepts, authors, stamps and links can be read,
+     * and the rest is closed. The log's own records of keys, signatures and commitments are left out.
+     */
+    async *unread(seen, concepts) {
+        for await (const part of this.log.unread(seen, concepts))
+            if (!NOT_SEALED.has(part.tile.concept))
+                yield part;
+    }
+    partsOf(ids) {
+        return this.over(this.log).partsOf(ids);
+    }
+    /** The point this log has reached, as `Log.point` gives it. */
+    point() {
+        return this.log.point();
+    }
+    /** Names the point this log has reached, as `Log.snapshot` does. */
+    snapshot(name) {
+        return this.log.snapshot(name);
+    }
+    snapshots() {
+        return this.log.snapshots();
+    }
+    /**
+     * The records held here by a point, opened with the keys held now. So what was redacted or moved since
+     * is closed in every snapshot too, and a key that came later opens what had already come.
+     */
+    async asOf(point) {
+        const past = await this.log.asOf(point);
+        return { ...this.over(past), ids: () => past.ids() };
+    }
+    /**
+     * The records that match, opened. One that cannot be opened has no entity to match, and stands with
+     * an empty one and a body that says why: `{ '@sealed': true }`, or `{ '@moved': [...] }` or
+     * `{ '@redacted': [...] }` with the moves that closed it, or `{ '@invalid': why }` when it opened and is not what its
+     * concept holds.
+     */
+    scan(s) {
+        return this.over(this.log).scan(s);
+    }
+    /** Reads the sealed log, or its past, with what it holds opened. */
+    over(log) {
+        const reader = {
+            parts: async (concepts, ranges = {}, clues = [], entities) => this.openFound(await log.found(concepts, ranges), { clues, ...(entities && { entities }) }),
+            partsAbout: async (concept, entities) => this.copies ? this.openFound(await log.found([concept]), { entities }) : null,
+            partsOf: async (ids) => this.openAll(await log.partsOf(ids)),
+            scan: (s) => this.scanIn({ log, ...reader }, s),
+            lostOf: (concept) => this.lostIn(log, concept),
+            onLost: (forget) => this.onLost(forget),
+        };
+        return reader;
+    }
+    async scanIn(from, s) {
+        if ([s.ids, s.targets, s.entities, s.concepts].some((x) => x?.length === 0))
+            return [];
+        const ids = s.ids ?? (s.targets && (await from.log.scan({ targets: s.targets })).map((r) => r.id));
+        const parts = await (ids
+            ? from.partsOf(ids)
+            : from.parts(s.concepts, s.ranges, [], s.entities));
+        const out = [];
+        for (const { tile, rows, closed } of parts)
+            for (const at of [...rows, ...closedRows(closed)]) {
+                if (!inRanges(tile, at, s.ranges ?? {}))
+                    continue;
+                const r = tile.record(at);
+                if (inScan(s, r))
+                    out.push(r);
+            }
+        return out;
+    }
+    /** The records of a concept that were redacted, and those whose key moved away from here. */
+    lostOf(concept) {
+        return this.lostIn(this.log, concept);
+    }
+    async lostIn(log, concept) {
+        const { redacted, moved } = this;
+        const idsOf = async (ids) => (await log.scan({ ids: [...ids], concepts: [concept] })).map((r) => r.id).sort();
+        const keys = await this.vault.get([...moved.values()].flat());
+        const away = [...moved].filter(([, steps]) => !steps.some((s) => keys.has(s)));
+        return {
+            redacted: await idsOf(redacted.keys()),
+            moved: await idsOf(away.map(([id]) => id)),
+        };
+    }
+    onLost(forget) {
+        this.listeners.push(forget);
+    }
+    /**
+     * Calls `changed` after each save, pull, move or key that came through this log, and gives a function that stops it.
+     * What another program writes to the same store is seen at the next of these.
+     */
+    onChange(changed) {
+        this.watchers.add(changed);
+        return () => void this.watchers.delete(changed);
+    }
+    tell() {
+        for (const changed of this.watchers)
+            changed();
+    }
+    /** @internal Counts the times that records held before could be read, or could not, otherwise than until then. */
+    get era() {
+        return this.epoch;
+    }
+    /** What became of a record, or why it cannot be read here. */
+    async explain(id) {
+        const [r] = await this.scan({ ids: [id] });
+        if (!r)
+            return { id, ...(await this.absent(id)) };
+        const by = this.redacted.get(id);
+        if (by) {
+            const moves = await this.log.scan({ ids: by });
+            return {
+                id,
+                state: 'redacted',
+                by: moves.map(({ author, stamp }) => ({ author, stamp })),
+                says: 'Its key was destroyed, so nobody can read it again.',
+            };
+        }
+        const body = isObj(r.body) ? r.body : {};
+        if (Object.hasOwn(body, MOVED)) {
+            const to = ((await this.custodyOf([id])).get(id)?.tips ?? []).map((t) => t.owner);
+            return { id, state: 'moved', to, says: 'It belongs to someone else now.' };
+        }
+        if (Object.hasOwn(body, INVALID)) {
+            const why = String(body[INVALID]);
+            return { id, state: 'invalid', why, says: `It cannot be shown: ${why}.` };
+        }
+        if (Object.hasOwn(body, SEALED))
+            return { id, state: 'sealed', author: r.author, says: 'It is waiting for its key.' };
+        return { id, state: 'open', says: 'It can be read here.' };
+    }
+    async absent(id) {
+        const [held] = await this.log.scan({ ids: [id] });
+        if (held) {
+            const says = 'It is waiting for the signature of its author.';
+            return { state: 'unsigned', author: held.author, says };
+        }
+        const said = this.turned.get(id);
+        if (typeof said === 'string')
+            return { state: 'refused', why: said, says: `It was refused: ${said}.` };
+        if (said !== undefined)
+            return { state: 'waiting', says: 'It came, and is waiting for permission.' };
+        const namedBy = (await this.log.scan({ targets: [id] })).map((r) => r.id).sort();
+        return namedBy.length > 0
+            ? { state: 'awaited', namedBy, says: 'It has not arrived yet.' }
+            : { state: 'unknown', says: 'Nothing here has heard of it.' };
+    }
+    async openAll(parts) {
+        const out = [];
+        for (const { tile, rows } of parts)
+            out.push(this.partOf(await this.openTile(tile), rows));
+        return out;
+    }
+    partOf(o, held) {
+        const { tile } = o;
+        const rows = OPEN.has(tile.concept)
+            ? held.filter((at) => this.signed.has(`${tile.authors[at]} ${tile.ids[at]}`))
+            : held;
+        if (o.sealed.size + o.redacted.size + o.moved.size + o.invalid.size === 0)
+            return { tile, rows };
+        const sealed = rows.filter((at) => o.sealed.has(at));
+        const redacted = rows.filter((at) => o.redacted.has(at));
+        const moved = rows.filter((at) => o.moved.has(at));
+        const invalid = rows.filter((at) => o.invalid.has(at));
+        const closed = new Set([...sealed, ...redacted, ...moved, ...invalid]);
+        if (closed.size === 0)
+            return { tile, rows };
+        return {
+            tile,
+            rows: rows.filter((at) => !closed.has(at)),
+            closed: { sealed, redacted, moved, invalid },
+        };
+    }
+    /** Opens these tiles: from memory, or a copy, or the log. One that cannot hold what is sought may be left out. */
+    async openFound(found, sought) {
+        const out = new Map();
+        for (const { id } of found) {
+            const hit = this.opened.get(id);
+            if (hit)
+                out.set(id, hit);
+        }
+        const away = found.filter(({ id }) => !out.has(id));
+        if (this.copies)
+            for (const [id, o] of await this.fromCopies(this.copies, away, sought))
+                out.set(id, o);
+        const rest = away.flatMap(({ id }) => (out.has(id) ? [] : [id]));
+        for (const tile of await this.log.tiles(rest))
+            out.set(tile.id, await this.openTile(tile));
+        return found.flatMap(({ id, rows }) => {
+            const o = out.get(id);
+            return o ? [this.partOf(o, rows)] : [];
+        });
+    }
+    /** What the copies give of these tiles, with `null` for one that cannot hold what is sought. */
+    async fromCopies(copies, found, sought) {
+        const byConcept = new Map();
+        for (const { id, concept } of found) {
+            const ids = byConcept.get(concept);
+            if (ids)
+                ids.push(id);
+            else
+                byConcept.set(concept, [id]);
+        }
+        for (;;) {
+            const { epoch } = this;
+            const out = new Map();
+            if (this.doubt.size > 0)
+                return out;
+            const read = [];
+            for (const [concept, ids] of byConcept) {
+                const keys = await copies.keys(ids, this.shapeOf(concept));
+                for (const id of await copies.without(keys, sought)) {
+                    out.set(id, null);
+                    keys.delete(id);
+                }
+                for (const [id, { bytes, redacted }] of await copies.read(keys)) {
+                    const none = new Set();
+                    const o = {
+                        tile: decodeTile(bytes),
+                        sealed: none,
+                        redacted: new Set(redacted),
+                        moved: none,
+                        invalid: none,
+                    };
+                    read.push([id, o, bytes.length]);
+                    out.set(id, o);
+                }
+            }
+            // Something was closed meanwhile, and a copy may have held it.
+            if (epoch !== this.epoch)
+                continue;
+            for (const [id, o, size] of read)
+                this.opened.set(id, o, size);
+            return out;
+        }
+    }
+    shapeOf(concept) {
+        return sha256Hex(encoder.encode(canonicalJson(this.shapes[concept] ?? {}))).slice(0, 32);
+    }
+    /** What is closed in a tile with these records. A copy made in one state is not read in another. */
+    stateOf(ids) {
+        const closed = ids.flatMap((id) => {
+            const by = this.redacted.get(id);
+            const steps = by ?? this.moved.get(id);
+            return steps ? [[id, by ? REDACTED : MOVED, ...steps]] : [];
+        });
+        return sha256Hex(encoder.encode(JSON.stringify(closed))).slice(0, 32);
+    }
+    /** Keeps a copy of a tile that was opened whole, but for what is redacted. */
+    async keepCopy(copies, from, o, bytes) {
+        if (NOT_SEALED.has(from.concept))
+            return;
+        if (from.count < WORTH_A_COPY && bytes.length < WORTH_A_COPY_BYTES)
+            return;
+        // Nor one with a record that is not valid here: a later version of the app may know its concept.
+        const closed = o.sealed.size + o.moved.size + o.invalid.size;
+        if (closed + this.doubt.size > 0 || this.copying.has(from.id))
+            return;
+        const { epoch } = this;
+        const name = `${this.shapeOf(from.concept)}/${this.stateOf(from.ids)}`;
+        this.copying.add(from.id);
+        try {
+            const { tile } = o;
+            const open = tile.ids.flatMap((_, at) => (o.redacted.has(at) ? [] : [tile.record(at)]));
+            await copies.keep(from.id, name, from.ids, { bytes, redacted: [...o.redacted] }, open);
+        }
+        catch {
+            // The log can still be read without it, only slower.
+        }
+        finally {
+            this.copying.delete(from.id);
+        }
+        // Something was closed while it was being written, and was looked for among the copies before this one.
+        if (epoch !== this.epoch)
+            try {
+                await copies.destroy(from.id, [name]);
+            }
+            catch (e) {
+                this.doubt.add(from.ids[0]);
+                throw e;
+            }
+    }
+    /** The copies that hold something closed since they were made. */
+    async staleCopies(copies) {
+        const holding = await copies.holding(this.doubt);
+        const out = new Map();
+        for (const [id, names] of holding) {
+            const [tile] = await this.log.tiles([id]);
+            const state = this.stateOf(tile.ids);
+            const stale = names.filter((n) => !n.endsWith(`/${state}`));
+            if (stale.length > 0)
+                out.set(id, stale);
+        }
+        return out;
+    }
+    async openTile(tile) {
+        const hit = this.opened.get(tile.id);
+        if (hit)
+            return hit;
+        for (;;) {
+            const { epoch } = this;
+            const envelopes = tile.ids.map((_, at) => envelopeIn(tile, at));
+            // The sealed bytes are read in the tile, so that no text is made of them.
+            const stored = tile.ids.map((_, at) => tile.record(at, envelopes[at] !== null));
+            const own = stored.map((r, at) => ({ ...r, key: envelopes[at]?.key ?? null }));
+            const places = tile.ids.map((id, at) => (envelopes[at] ? this.placesOf(id) : []));
+            const keys = await this.heldKeys(places.flat(), own);
+            const sealed = new Set();
+            const redacted = new Set();
+            const moved = new Set();
+            const invalid = new Set();
+            const records = stored.map((r, at) => {
+                const envelope = envelopes[at];
+                if (!envelope)
+                    return r;
+                const by = this.redacted.get(r.id);
+                if (by) {
+                    redacted.add(at);
+                    return { ...r, body: { [REDACTED]: by } };
+                }
+                const place = places[at]?.find((step) => keys.has(step));
+                const found = place === undefined ? null : unsealed(r, envelope, keys.get(place));
+                const read = found && !('why' in found) ? this.read(r.concept, found) : found;
+                if (read && 'why' in read) {
+                    invalid.add(at);
+                    return { ...r, body: { [INVALID]: read.why } };
+                }
+                if (read)
+                    return { ...r, ...read };
+                const steps = this.moved.get(r.id);
+                if (steps && place === undefined) {
+                    moved.add(at);
+                    return { ...r, body: { [MOVED]: steps } };
+                }
+                sealed.add(at);
+                return { ...r, body: { [SEALED]: true } };
+            });
+            const { bytes } = packTile(records, this.shapes[tile.concept] ?? {});
+            const found = { tile: decodeTile(bytes), sealed, redacted, moved, invalid };
+            // A key came or went meanwhile, so this may be out of date already.
+            if (epoch !== this.epoch)
+                continue;
+            this.opened.set(tile.id, found, bytes.length);
+            if (this.copies)
+                await this.keepCopy(this.copies, tile, found, bytes);
+            return found;
+        }
+    }
+    // Custody.
+    /** The owners of these records' keys. */
+    async custodyOf(ids) {
+        const moves = await this.log.scan({ targets: ids, concepts: [KEY_MOVE] });
+        return this.custody(moves.map((r) => moveOf(r)), ids);
+    }
+    /** The owners of the keys of the records named, by all the moves that name them. */
+    async custody(moves, named) {
+        const after = new Map();
+        for (const move of moves) {
+            const list = after.get(move.under);
+            if (list)
+                list.push(move);
+            else
+                after.set(move.under, [move]);
+        }
+        const out = new Map();
+        for (const r of await this.log.scan({ ids: [...named] })) {
+            const key = keyIn(r.body);
+            if (key === null)
+                continue;
+            const made = madeFor(r.author, key);
+            const tips = [];
+            const redactions = [];
+            let undecided = false;
+            const steps = [{ step: r.id, owner: r.author, by: r.author, under: null }];
+            // A step is reached from the one it follows, so what counts only grows as moves arrive. Two
+            // moves under one step are both followed, and one of them to nobody is enough.
+            for (const at of steps) {
+                const { step, owner } = at;
+                const under = (after.get(step) ?? []).filter((m) => m.record === r.id);
+                const next = under.filter((m) => this.member(m.author, owner));
+                undecided ||= next.length < under.length;
+                if (next.length === 0)
+                    tips.push(at);
+                for (const m of next)
+                    if (m.to === null)
+                        redactions.push(m.id);
+                    else
+                        steps.push({ step: m.id, owner: m.to, by: m.author, under: step });
+            }
+            out.set(r.id, { made, steps, tips, redactions: redactions.sort(), undecided });
+        }
+        return out;
+    }
+    /** Works out who may read what from the whole log, and destroys the keys that nobody may use here any more. */
+    async finish() {
+        // Read first. What is written meanwhile is then looked at twice, and never missed.
+        const { at } = await this.log.since(null);
+        const signatures = await this.log.scan({ concepts: [SIGNATURE] });
+        for (const r of signatures)
+            this.signed.add(signedBy(r));
+        const moves = (await this.log.scan({ concepts: [KEY_MOVE] })).map((r) => moveOf(r));
+        for (const { record } of moves)
+            this.named.add(record);
+        await this.learn(await this.custody(moves, this.named));
+        this.at = at;
+    }
+    /**
+     * Does for what was written since what `finish` does for everything, so that it costs as much as what is new.
+     * When it throws, the next call does the same again. Both ways end alike, in any order and however it was split.
+     */
+    async catchUp() {
+        const { at, tiles } = await this.log.since(this.at);
+        const touched = new Set(this.undecided);
+        for (let i = 0; i < tiles.length; i += READ_AT_ONCE)
+            for (const tile of await this.log.tiles(tiles.slice(i, i + READ_AT_ONCE)))
+                for (const [row, id] of tile.ids.entries()) {
+                    if (tile.concept === KEY_MOVE) {
+                        const { record } = moveOf(tile.record(row));
+                        this.named.add(record);
+                        touched.add(record);
+                    }
+                    else if (tile.concept === SIGNATURE)
+                        this.signed.add(signedBy(tile.record(row)));
+                    // Its move came first.
+                    else if (this.named.has(id))
+                        touched.add(id);
+                }
+        if (touched.size > 0)
+            await this.learn(await this.custodyOf([...touched]));
+        this.at = at;
+    }
+    /** Takes in who owns these records' keys, and brings the vault and the copies to it. */
+    async learn(found) {
+        const all = [...found];
+        const fresh = new Set();
+        for (const [id, c] of all) {
+            const gone = c.redactions.length > 0;
+            if (!gone && c.steps.length === 1)
+                continue;
+            const [to, now] = gone
+                ? [this.redacted, c.redactions]
+                : [this.moved, c.tips.map((t) => t.step).sort()];
+            if (to.get(id)?.join() !== now.join())
+                fresh.add(id);
+            to.set(id, now);
+            if (gone)
+                this.moved.delete(id);
+        }
+        if (this.copies)
+            for (const id of fresh)
+                this.doubt.add(id);
+        if (fresh.size > 0)
+            this.changed(fresh);
+        await this.carry(all.flatMap(([id, c]) => (this.moved.has(id) ? [c] : [])));
+        const dead = all.flatMap(([id, c]) => {
+            const live = new Set(this.placesOf(id));
+            const past = c.steps.filter((x) => !live.has(x.step));
+            return [
+                ...past.flatMap(({ step }) => [step, waiting(step)]),
+                ...(live.has(id) ? [] : [c.made]),
+            ];
+        });
+        if (this.copies && this.doubt.size > 0) {
+            for (const [tile, names] of await this.staleCopies(this.copies))
+                await this.copies.destroy(tile, names);
+        }
+        if (dead.length > 0)
+            await this.vault.destroy(dead);
+        this.doubt.clear();
+        // Last, so that one stays on the list until its keys are as they should be.
+        for (const [id, c] of all)
+            if (c.undecided)
+                this.undecided.add(id);
+            else
+                this.undecided.delete(id);
+    }
+    /**
+     * Keeps what a move leaves here before the old name of the key is destroyed. An owner who held it
+     * already goes on holding it, and whoever moved it away keeps it aside for the new owner.
+     */
+    async carry(moved) {
+        const me = this.signer?.author;
+        if (me === undefined)
+            return;
+        const wanted = moved.flatMap(({ made, steps, tips }) => tips.flatMap((tip) => {
+            const mine = this.member(me, tip.owner);
+            if (!mine && tip.by !== me)
+                return [];
+            // An owner may have read it under any earlier step. For another owner only the last one counts.
+            const from = mine
+                ? steps.map((s) => s.step).filter((s) => s !== tip.step)
+                : tip.under === null
+                    ? []
+                    : [tip.under];
+            // The first step is the record, whose key may have its other name.
+            const names = from.flatMap((s) => (s === steps[0]?.step ? [s, made] : [s]));
+            return [{ from: names, to: mine ? tip.step : waiting(tip.step) }];
+        }));
+        if (wanted.length === 0)
+            return;
+        const held = await this.vault.get([...new Set(wanted.flatMap((w) => w.from))]);
+        const kept = new Map(wanted.flatMap(({ from, to }) => {
+            const key = from.map((s) => held.get(s)).find((k) => k);
+            return key ? [[to, key]] : [];
+        }));
+        if (kept.size > 0)
+            await this.vault.put(kept);
+    }
+    /** What was opened under the old state is dropped here and by whoever keeps answers made of it. */
+    changed(ids) {
+        this.epoch++;
+        this.copies?.forget();
+        this.opened.drop(({ tile }) => tile.ids.some((id) => ids.has(id)));
+        for (const forget of this.listeners)
+            forget();
+    }
+    inTurn(work) {
+        const mine = this.last.then(work);
+        this.last = mine.catch(() => undefined);
+        return mine;
+    }
+}
+/** The author and the commitment that a signature is for, as `signed` holds them. */
+const signedBy = (r) => `${r.author} ${r.refs[0]?.target}`;
+/** Content as a tile holds it, or a throw when it holds what JSON or Rust cannot. */
+function plainOf(c) {
+    const plain = normal({ id: '', concept: '', author: '', stamp: 0, refs: [], ...c });
+    if (!hasWholeText(plain.body))
+        throw new PenError(HALVED);
+    const { entity, body } = plain;
+    // A sent record could otherwise pass for one that is closed.
+    const taken = RESERVED.find((f) => isObj(body) && Object.hasOwn(body, f));
+    if (taken)
+        throw new PenError(`${taken} is not a name for a field`);
+    return { entity, body };
+}
+/** What was sealed, or why it is no content at all, or `null` when the key is missing or another record's. */
+function unsealed(r, envelope, key) {
+    if (!key || sha256Hex(key) !== envelope.key)
+        return null;
+    try {
+        return plainOf(readContent(unseal(key, NONCE, envelope.content, about(r))));
+    }
+    catch (e) {
+        // Whoever sealed it sealed something else than a record.
+        if (e instanceof DecryptionError ||
+            e instanceof SyntaxError ||
+            e instanceof TypeError ||
+            e instanceof TileError ||
+            e instanceof PenError)
+            return { why: UNREADABLE };
+        throw e;
+    }
+}

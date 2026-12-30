@@ -189,7 +189,7 @@ jobs:
         run: |
           set -e
           for crate in cosys-parquet cosys-datafusion-core cosys-flight-core cosys-datafusion cosys-flight \
-            piroh prelay cosys-plugin-media cosys-plugin-pdf; do
+            piroh prelay cosys-plugin-media cosys-plugin-pdf cosys-penlog; do
             version=$(grep -m1 '^version' "crates/$crate/Cargo.toml" | cut -d'"' -f2)
             code=$(curl -s -A cosys-publish-workflow -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")
             if [ "$code" = "200" ]; then

@@ -1,6 +1,6 @@
 {
   "name": "@cosys/log",
-  "version": "0.6.5",
+  "version": "0.7.0",
   "description": "A typed logger: declared codes, primitive fields only, a queue that never blocks, and a sink you supply.",
   "ring": [
     "surface"
@@ -14,8 +14,8 @@
     }
   },
   "dependencies": {
-    "@cosys/crypto": "0.6.5",
-    "@cosys/record": "0.6.5"
+    "@cosys/crypto": "0.7.0",
+    "@cosys/record": "0.7.0"
   },
   "license": "Apache-2.0",
   "files": [
