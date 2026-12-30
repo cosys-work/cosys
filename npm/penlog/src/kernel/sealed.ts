@@ -645,7 +645,16 @@ export class SealedLog implements Readable {
         // What was opened before may be closed now, or the other way round.
         if (Number(epoch) !== this.epoch) return null;
         const ids = await this.log.idsSince(number);
-        const added = ids && (await this.scan({ ids }));
+        const came = ids && (await this.scan({ ids }));
+        if (!came) return null;
+        // A commitment is shown from its signature on, which may come in a later write than it did.
+        const had = new Set(ids);
+        const signed = came.flatMap((r) => {
+          const target = r.concept === SIGNATURE ? r.refs[0]?.target : undefined;
+          return target !== undefined && !had.has(target) ? [target] : [];
+        });
+        const added =
+          signed.length > 0 ? [...came, ...(await this.scan({ ids: [...new Set(signed)] }))] : came;
         return Number(epoch) === this.epoch ? added : null;
       },
       onLost: (forget) => this.onLost(forget),
@@ -1146,7 +1155,10 @@ export class SealedLog implements Readable {
       const out = new Map<string, Opened | null>();
       if (this.doubt.size > 0) return out;
       const read: [string, Opened, number][] = [];
-      for (const [concept, ids] of byConcept) {
+      for (const [concept, all] of byConcept) {
+        // A copy is taken once whoever keeps it has looked whether something was closed meanwhile. Until then it may
+        // hold what was redacted since, and the epoch does not tell a reader that began after the redaction.
+        const ids = all.filter((id) => !this.copying.has(id));
         const keys = await copies.keys(ids, this.shapeOf(concept));
         for (const id of await copies.without(keys, sought)) {
           out.set(id, null);
@@ -1202,17 +1214,16 @@ export class SealedLog implements Readable {
       await copies.keep(from.id, name, from.ids, { bytes, redacted: [...o.redacted] }, open);
     } catch {
       // The log can still be read without it, only slower.
+    }
+    try {
+      // Something was closed while it was being written, and was looked for among the copies before this one.
+      if (epoch !== this.epoch) await copies.destroy(from.id, [name]);
+    } catch (e) {
+      this.doubt.add(from.ids[0] as string);
+      throw e;
     } finally {
       this.copying.delete(from.id);
     }
-    // Something was closed while it was being written, and was looked for among the copies before this one.
-    if (epoch !== this.epoch)
-      try {
-        await copies.destroy(from.id, [name]);
-      } catch (e) {
-        this.doubt.add(from.ids[0] as string);
-        throw e;
-      }
   }
 
   /** The copies that hold something closed since they were made. */
