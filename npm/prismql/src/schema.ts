@@ -113,7 +113,24 @@ const BASES = ['administrative', 'legal'];
  * A request to delete, as a concept to put in a schema: `deletionRequest: { ...deletionRequest, seal }`. It is about the same
  * entity as the records it asks for, lists them in `asks` or says `'everything'` there, and says on what basis and why. Decide in `access`, and in the log's door, who may write one.
  */
-export const deletionRequest = {
+export const deletionRequest: {
+  readonly concept: {
+    readonly name: 'deletion-request';
+    readonly version: 1;
+    readonly metatype: 'organisational';
+    readonly archetype: 'categorical';
+  };
+  readonly fields: {
+    readonly basis: {
+      readonly type: 'string';
+      readonly oneOf: readonly ['administrative', 'legal'];
+    };
+    readonly reason: { readonly type: 'string' };
+    /** The number of the order or the case, where there is one. */
+    readonly reference: { readonly type: 'string'; readonly optional: true };
+  };
+  readonly asks: true;
+} = {
   concept: {
     name: 'deletion-request',
     version: 1,
@@ -123,11 +140,10 @@ export const deletionRequest = {
   fields: {
     basis: { type: 'string', oneOf: ['administrative', 'legal'] },
     reason: { type: 'string' },
-    /** The number of the order or the case, where there is one. */
     reference: { type: 'string', optional: true },
   },
   asks: true,
-} as const satisfies Model;
+};
 
 /** Thrown when a schema cannot be served as declared. */
 export class SchemaError extends Error {

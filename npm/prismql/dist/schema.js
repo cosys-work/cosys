@@ -49,7 +49,6 @@ export const deletionRequest = {
     fields: {
         basis: { type: 'string', oneOf: ['administrative', 'legal'] },
         reason: { type: 'string' },
-        /** The number of the order or the case, where there is one. */
         reference: { type: 'string', optional: true },
     },
     asks: true,
