@@ -1,6 +1,6 @@
 [package]
 name = "cosys-datafusion-core"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "SQL and Substrait plans over tables you pass in as JSON, run by DataFusion. Queries only."
 license = "Apache-2.0"
