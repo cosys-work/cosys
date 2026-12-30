@@ -56,14 +56,35 @@ const plan = await engine.produceSubstrait!({ visits }, 'SELECT n FROM visits WH
 await engine.runSubstrait!({ visits }, plan); // => [{ n: 4 }, { n: 5 }]
 ```
 
+Rows that are asked about many times are handed over once, as columns in Arrow's layout, and stay in the addon until
+nothing refers to them:
+
+```ts
+const text = new TextEncoder().encode('IlamJomsom');
+const batch = engine.hold!(2, [
+  { name: 'town', type: 'text', data: text, offsets: Int32Array.of(0, 4, 10) },
+  { name: 'n', type: 'int', data: BigInt64Array.of(3n, 5n) },
+  // The second row has no value: one bit for each that has, the lowest first.
+  { name: 'rain', type: 'real', data: Float64Array.of(1.5, 0), valid: Uint8Array.of(0b01) },
+]);
+const wet = await engine.produceSubstrait!(
+  { t: { columns: [['town', 'text'], ['n', 'int'], ['rain', 'real']], rows: [] } },
+  'SELECT town, rain FROM t WHERE n >= 3 ORDER BY n',
+);
+await engine.runBatches!({ t: [{ batch }] }, wet); // => [{ town: 'Ilam', rain: 1.5 }, { town: 'Jomsom', rain: null }]
+await engine.runBatches!({ t: [{ batch, rows: Uint32Array.of(1) }] }, wet); // => [{ town: 'Jomsom', rain: null }]
+engine.hold!(3, [{ name: 'n', type: 'int', data: BigInt64Array.of(3n) }]); // throws
+```
+
 ## Rules
 
 - `loadDataFusion(env)` gives `null` when there is no addon. Check for it.
-- A column is `text`, `int` or `bool`, and a cell may be `null`. There is no decimal input type: scale to whole numbers, or cast from text in the query.
+- A column is `text`, `int`, `real` (a 64-bit float) or `bool`, and a cell may be `null`. There is no decimal input type: scale to whole numbers.
 - A row's cells follow the order of `columns`. A cell of the wrong type is an error.
-- Tables are sent as JSON on every call and forgotten afterwards. Send only the rows a query needs.
+- Tables given to `query` and `runSubstrait` are sent as JSON on every call and forgotten afterwards. Send only the rows a query needs, or `hold` them.
+- A batch is a copy, so changing the arrays afterwards changes nothing. A table has one batch at least, and all of its batches have the same columns.
 - Whole numbers past `Number.MAX_SAFE_INTEGER` lose precision.
-- `runSubstrait` and `produceSubstrait` are missing on an older addon, which is why they are optional.
+- `runSubstrait`, `produceSubstrait`, `hold` and `runBatches` are missing on an older addon, which is why they are optional.
 - Without `ORDER BY`, rows come in no fixed order.
 
 More: [README](../../README.md).

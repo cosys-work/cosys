@@ -1,7 +1,8 @@
 /**
  * DataFusion over caller-supplied tables, through the `cosys-datafusion` addon in this
  * repository: tables arrive as JSON
- * (`{ "<name>": { "columns": [["<col>", "text" | "int" | "bool"], ...], "rows": [[...], ...] } }`),
+ * (`{ "<name>": { "columns": [["<col>", "text" | "int" | "real" | "bool"], ...], "rows": [[...], ...] } }`),
+ * or as batches of columns laid out as Arrow's, which the addon holds, so that asking again hands nothing over;
  * SQL runs in DataFusion, rows come back as objects. Values reach SQL only as table rows, never
  * spliced into its text. Queries only: SQL or a Substrait plan that would define a table, write or
  * change the session is refused, and a plan reads only the tables handed in, by name. The addon is built from `crates/cosys-datafusion` and placed at
@@ -19,11 +20,34 @@ import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** The type of a table's column, as the addon reads it. */
-export type ColumnType = 'text' | 'int' | 'bool';
+export type ColumnType = 'text' | 'int' | 'real' | 'bool';
 /** One table handed in: its columns in order, and each row's values in that order. */
 export interface Table {
   readonly columns: readonly (readonly [string, ColumnType])[];
   readonly rows: readonly (readonly (string | number | boolean | null)[])[];
+}
+/** A column as Arrow lays it out. */
+export type Column = {
+  readonly name: string;
+  /** One bit for each row that has a value, the lowest first. Left out when every row has one. */
+  readonly valid?: Uint8Array;
+} & (
+  | { readonly type: 'int'; readonly data: BigInt64Array }
+  | { readonly type: 'real'; readonly data: Float64Array }
+  /** One bit for each row, the lowest first. */
+  | { readonly type: 'bool'; readonly data: Uint8Array }
+  /** The UTF-8 of all rows one after another, where each begins, and where the last ends. */
+  | { readonly type: 'text'; readonly data: Uint8Array; readonly offsets: Int32Array }
+);
+/** Rows the addon holds, from `hold`, until nothing refers to them. */
+export interface Batch {
+  readonly batch: unique symbol;
+}
+/** A batch to read, and which of its rows. */
+export interface Part {
+  readonly batch: Batch;
+  /** Left out, all are read. */
+  readonly rows?: Uint32Array;
 }
 /** One row of a result, its values by column name. */
 export type Row = Readonly<Record<string, string | number | boolean | null>>;
@@ -38,6 +62,16 @@ export interface ViewEngine {
    * the loaded addon exports it.
    */
   runSubstrait?(tables: Readonly<Record<string, Table>>, plan: Uint8Array): Promise<Row[]>;
+  /**
+   * Hands columns over once, for any number of `runBatches`. They are copied and checked: a column that
+   * is too short or text that is not UTF-8 throws. Present only where the loaded addon exports it.
+   */
+  hold?(rows: number, columns: readonly Column[]): Batch;
+  /**
+   * As `runSubstrait`, over batches. A table has one batch at least, which may have no rows, since the
+   * batches say what its columns are.
+   */
+  runBatches?(tables: Readonly<Record<string, readonly Part[]>>, plan: Uint8Array): Promise<Row[]>;
   /**
    * Produces Substrait plan bytes for `sql` over the same tables, under the same read-only rule as
    * `query`. Present only where the loaded addon exports it.
@@ -83,6 +117,11 @@ export function loadDataFusion(
     query(tables: string, sql: string): Promise<string>;
     querySubstrait?(tables: string, plan: Buffer): Promise<string>;
     sqlToSubstrait?(tables: string, sql: string): Promise<Buffer>;
+    Batch?: new (rows: number, columns: readonly object[]) => Batch;
+    queryBatches?(
+      parts: readonly { table: string; batch: Batch; rows?: Uint32Array }[],
+      plan: Buffer,
+    ): Promise<string>;
   };
   const engine: ViewEngine = {
     query: async (tables, sql) =>
@@ -94,6 +133,28 @@ export function loadDataFusion(
   if (addon.sqlToSubstrait)
     engine.produceSubstrait = async (tables, sql) =>
       new Uint8Array(await addon.sqlToSubstrait!(JSON.stringify(tables), sql));
+  if (addon.Batch && addon.queryBatches) {
+    const Held = addon.Batch;
+    engine.hold = (rows, columns) =>
+      new Held(
+        rows,
+        columns.map((c) => ({
+          name: c.name,
+          type: c.type,
+          data: bytesOf(c.data),
+          ...(c.type === 'text' && { offsets: bytesOf(c.offsets) }),
+          ...(c.valid && { valid: bytesOf(c.valid) }),
+        })),
+      );
+    engine.runBatches = async (tables, plan) => {
+      const parts = Object.entries(tables).flatMap(([table, all]) => {
+        if (all.length === 0) throw new Error(`${table} has no batch`);
+        return all.map((p) => ({ table, ...p }));
+      });
+      return JSON.parse(await addon.queryBatches!(parts, Buffer.from(plan))) as Row[];
+    };
+  }
   return engine;
 }
 
+const bytesOf = (a: ArrayBufferView): Buffer => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
