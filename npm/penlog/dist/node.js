@@ -1,0 +1,71 @@
+/**
+ * A log in a folder, opened in one line. It needs Node 22.13 or later, for the SQLite that comes with it, and no package.
+ *
+ * @module
+ */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { hmacSha256, KEY_BYTES } from '@cosys/crypto';
+import { PenError } from '@cosys/meta';
+import { encryptedEngine } from './kernel/disk.js';
+import { engineSql, sqlEngine } from './kernel/engine.js';
+import { kindsOf } from './kernel/kinds.js';
+import { PenLog } from './kernel/open.js';
+import { encryptedVault, sqlVault, vaultSql } from './kernel/vault.js';
+/**
+ * Opens the log in this folder, and makes both when they are not there. All of it is encrypted: the log in `pen.db`, and
+ * the key of each record in `vault.db`, which has to be left out of backups that keep old versions. Without a `door`
+ * it takes records of its own `signer` and nobody else's.
+ */
+export async function openFolder(folder, o) {
+    const { key, kinds, ...rest } = o;
+    if (key.length !== KEY_BYTES)
+        throw new PenError(`a folder's key has ${KEY_BYTES} bytes`);
+    const keyFor = (use) => hmacSha256(key, new TextEncoder().encode(`penlog-folder/1 ${use}`));
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const open = [];
+    const close = () => {
+        for (const db of open.splice(0))
+            db.close();
+    };
+    const file = (name, statements) => {
+        const db = new DatabaseSync(join(folder, name));
+        open.push(db);
+        for (const statement of ['pragma busy_timeout = 5000', ...statements])
+            db.exec(statement);
+        return runner(db);
+    };
+    try {
+        const under = sqlEngine({
+            dialect: 'sqlite',
+            run: file('pen.db', [
+                'pragma journal_mode = wal',
+                'pragma synchronous = full',
+                ...engineSql('sqlite'),
+            ]),
+        });
+        const vault = sqlVault({ run: file('vault.db', vaultSql()) });
+        const log = await PenLog.open({
+            door: (r) => (r.author === o.signer?.author ? null : 'only its owner writes in this log'),
+            ...rest,
+            ...kindsOf(kinds),
+            engine: await encryptedEngine({ under, key: keyFor('log') }),
+            vault: encryptedVault({ under: vault, key: keyFor('vault') }),
+        });
+        return Object.assign(log, { close });
+    }
+    catch (e) {
+        close();
+        throw e;
+    }
+}
+function runner(db) {
+    const kept = new Map();
+    return async (text, params) => {
+        const statement = kept.get(text) ?? db.prepare(text);
+        kept.set(text, statement);
+        // It gives no rows for a statement that has none.
+        return statement.all(...params);
+    };
+}

@@ -1,0 +1,313 @@
+/**
+ * The log: MACER records in, MACER records out, kept as tiles. It is a `Store` in PrismQL's sense, so
+ * PrismQL runs over it unchanged.
+ *
+ * Every write adds entries and none changes one:
+ *
+ * | key | holds |
+ * | --- | --- |
+ * | `t/<tile>` | a tile's bytes |
+ * | `f/<tile>` | which values its records may hold (`filter.ts`) |
+ * | `b/<piece>` | a piece of a file, encrypted (`files.ts`) |
+ * | `x/<tile>` | that the tile was taken, so it is not fetched again |
+ * | `m/<concept>/<tile>` | what this device worked out about a tile: counts, zones, repeats |
+ * | `v/<concept>/<tile>` | that larger tiles now hold this tile's records |
+ * | `r/<record>` | where a record is |
+ * | `n/<number>` | what one write brought: tiles, or keys for records. Numbers have no gaps |
+ * | `s/<name>` | the point in the log that a snapshot names |
+ * | `e/<entity>/<concept>/<record>`, `l/<target>/<role>/<record>` | the records of an entity, and those that point at a target |
+ *
+ * `r/<record>` is written with the record, so a record has one home, whichever program wrote it first.
+ *
+ * @module
+ */
+import { PenError, type Rec } from '@cosys/meta';
+import { type Scan, type Store } from '@cosys/prismql';
+import type { Engine } from './engine.js';
+import { type Clue } from './filter.js';
+import { type Interest, type Lack, type Takes } from './interest.js';
+import type { Remote, TileSource } from './remote.js';
+import { type Shapes, type Tile } from './tile.js';
+/** Lowest and highest value allowed, either of them open. */
+export type Range = readonly [low: number | null, high: number | null];
+/** Ranges by path. A record without a number at the path is outside every range of it. */
+export type Ranges = Readonly<Record<string, Range>>;
+export interface LogScan extends Scan {
+    readonly ranges?: Ranges;
+}
+/** Said by a door of a record that what is held now does not allow, such as before its grant has come. */
+export declare const NOT_YET: unique symbol;
+/** What a door says of a record: `null` lets it in, a text says why it never may, and `NOT_YET` has it wait. */
+export type DoorAnswer = string | null | typeof NOT_YET;
+/** A door said `NOT_YET`. The same record may be let in later. */
+export declare class NotYetError extends PenError {
+}
+export interface LogOptions {
+    readonly engine: Engine;
+    /**
+     * Judges every record before it is written, whether it was appended here or pulled from a remote.
+     * Every device has to answer alike on the same records, or they come to hold different logs.
+     */
+    readonly door: (r: Rec) => DoorAnswer;
+    /**
+     * What to take from others, everything when absent. A tile comes whole, with whatever else is in it, and
+     * what is appended here is kept either way. It may be widened when the log is next opened, and the next
+     * pull then lists each source whole once.
+     */
+    readonly interest?: Interest;
+    /** Which fields of a concept's body get a packed column in the tiles this device writes. */
+    readonly shapes?: Shapes;
+    /**
+     * How many bytes of tiles to keep in memory, 64 MB when absent. A search is slow when it does not fit
+     * all that it looks through: 100,000 vectors of 128 numbers take about 60 MB, and their records more.
+     */
+    readonly memory?: number;
+    /** Whether to keep beside each tile which values it may hold, for searches by value. Yes when absent. */
+    readonly filters?: boolean;
+}
+/**
+ * The role of a ref to the record that this one was made from: an embedding, a transcript, a small
+ * picture. It says something of the other's content, so a redaction or a move of that one reaches it.
+ */
+export declare const MADE_FROM = "made-from";
+/** A tile a reader should read, and the rows to read in it: those that no other tile gives. */
+export interface Part {
+    readonly tile: Tile;
+    readonly rows: readonly number[];
+    /**
+     * Rows whose record exists and whose body cannot be read: no key has come yet, the record was
+     * redacted, or its key moved to someone else. They are kept out of `rows`, so a reader of content never takes one for an empty body.
+     */
+    readonly closed?: Closed;
+}
+export interface Closed {
+    readonly sealed: readonly number[];
+    readonly redacted: readonly number[];
+    readonly moved: readonly number[];
+    /** Opened, and not what a record of its concept holds. */
+    readonly invalid: readonly number[];
+}
+export declare const closedRows: (closed: Closed | undefined) => number[];
+/** The records an answer went without because their content was taken away, by id. */
+export interface Lost {
+    /** Redacted: nobody can read them again. Only grows. */
+    readonly redacted: readonly string[];
+    /** Their key moved to another owner, and has not been handed to this device since. */
+    readonly moved: readonly string[];
+}
+/** What the readers of user space need: a `Log`, or a `SealedLog` opened with the keys held here. */
+export interface Readable {
+    /**
+     * The tiles of these concepts, all of them when absent. One that cannot hold a record inside the
+     * ranges and with the clues may be left out, so the caller still tests each record.
+     */
+    parts(concepts?: readonly string[], ranges?: Ranges, clues?: readonly Clue[]): Promise<Part[]>;
+    /**
+     * The records of these entities, by an index. `null` when they are so many that reading every tile is
+     * quicker. A log that cannot tell whose a record is has no such index.
+     */
+    partsAbout?(concept: string, entities: readonly string[]): Promise<Part[] | null>;
+    partsOf(ids: readonly string[]): Promise<Part[]>;
+    scan(s: LogScan): Promise<Rec[]>;
+    /** The records of a concept that were redacted or moved away. A log that seals nothing has none. */
+    lostOf?(concept: string): Promise<Lost>;
+    /** Calls back when content that was readable is no longer, so that no copy of it is kept. */
+    onLost?(forget: () => void): void;
+}
+export interface PullOptions {
+    /** Told after each share that was taken in, of the tiles this pull is after. */
+    readonly progress?: ((now: {
+        readonly done: number;
+        readonly of: number;
+    }) => void) | undefined;
+}
+export interface Pulled {
+    /** Records that were not held before. */
+    readonly taken: number;
+    /** Tiles that were turned away whole, and why. */
+    readonly refused: readonly {
+        readonly name: string;
+        readonly why: string;
+    }[];
+    /** Tiles that hold a record the door does not allow yet. The next pull asks for them again. */
+    readonly waiting: readonly string[];
+    /**
+     * What this log takes and the source does not, so that finding none of it there says nothing. Absent
+     * when the source does not say what it takes.
+     */
+    readonly lacks?: Lack;
+    /** What to give the next pull from the same source, so that it asks only for what came since. */
+    readonly place: Place;
+}
+/**
+ * How far a log has read a source. It is plain JSON, and may be kept anywhere: one that no longer fits the
+ * source or this log, after either was restored from a backup, costs a full list and misses nothing.
+ */
+export interface Place {
+    /** The source's point, or `null` to be given everything. */
+    readonly of: string | null;
+    /** This log's own point when it had read that far. */
+    readonly here: string | null;
+    /** Names to ask for again: they could not be read yet, or were refused. */
+    readonly again: readonly string[];
+    /** What this log took by then. The place is good for this and for any interest it contains. */
+    readonly interest: Takes;
+}
+/** The log as it stood at a point. */
+export interface Past extends Required<Pick<Readable, 'parts' | 'partsAbout' | 'partsOf' | 'scan'>> {
+    /** The tiles that `parts` would give, not yet read. */
+    found(concepts?: readonly string[], ranges?: Ranges): Promise<Named[]>;
+    /** The ids of its records. `orderOf` tells from them whether it contains what another device held. */
+    ids(): Promise<Set<string>>;
+}
+/** A tile that is named and not read yet, with the rows to read in it. */
+export interface Named {
+    readonly id: string;
+    readonly concept: string;
+    readonly rows: readonly number[];
+}
+export declare const inRanges: (tile: Tile, at: number, ranges: Ranges) => boolean;
+export declare class Log implements Store, Readable {
+    /** Its records are open, where a `SealedLog`'s are encrypted and signed. */
+    readonly sealed: false;
+    /** This log as PrismQL's store. PrismQL takes the log itself and finds it. */
+    readonly store: Store;
+    private readonly engine;
+    private readonly door;
+    readonly shapes: Shapes;
+    private readonly filters;
+    /** What this log takes from others, or `null` for everything. */
+    readonly interest: Takes;
+    private readonly wants;
+    private readonly cache;
+    private last;
+    /** The highest number known to be written, and whether it was the last when we looked. */
+    private number;
+    private sure;
+    private readonly writes;
+    constructor(options: LogOptions);
+    /**
+     * Adds records, all or none. One already held is a no-op. A different record under a held id, or a
+     * record the door refuses, is a `PenError`. Records given together share a tile, so give many. Calls
+     * made while another is being written are written together, and each still succeeds or fails alone.
+     */
+    append(records: readonly Rec[]): Promise<void>;
+    /** Writes what several callers gave, in one write. One with a conflict fails, and the others do not. */
+    private writeAll;
+    /** Writes entries with the next number, which says what they brought. */
+    private writeNumbered;
+    /** The number of the last write, or 0. Numbers have no gaps, so it is found by halving. */
+    private lastNumber;
+    /** The writes after one number, up to another. */
+    private writesOf;
+    /** The number a point stands for, or `null` when it is not in this log's past. */
+    private numberOf;
+    /**
+     * Notes that keys came for these records, so that whoever follows the log looks at them again.
+     * @internal
+     */
+    noteKeys(records: readonly string[]): Promise<void>;
+    /**
+     * The number of the last write, and the tiles that the writes after another number brought.
+     * @internal
+     */
+    since(after: number | null): Promise<{
+        readonly at: number;
+        readonly tiles: string[];
+    }>;
+    /** The point this log has reached, or `null` when nothing was written yet. It means nothing to another log. */
+    point(): Promise<string | null>;
+    /**
+     * Names the point this log has reached, and gives it. Nothing is copied: tiles never change, so the
+     * snapshot and the log share them. A name is given once.
+     */
+    snapshot(name: string): Promise<string | null>;
+    /** Every snapshot's point, by its name. */
+    snapshots(): Promise<Map<string, string | null>>;
+    /**
+     * The log as it stood at a point: the records held here by then, and none that came after. Its reading
+     * goes on unchanged while the log is written to and cut.
+     */
+    asOf(point: string | null): Promise<Past>;
+    /**
+     * Packs a concept's small tiles into large ones, in the order of their stamps. No record is added
+     * and nothing is erased: the small tiles stay, marked as covered, and are no longer read in a scan.
+     */
+    cut(concept: string): Promise<void>;
+    private cutThese;
+    scan(s: LogScan): Promise<Rec[]>;
+    /** `among` holds the tiles that had come by a point in the past. Without it the log is read as it is now. */
+    private scanIn;
+    /** The tiles to read for these concepts (all of them when absent), without those the ranges rule out. */
+    parts(concepts?: readonly string[], ranges?: Ranges, clues?: readonly Clue[]): Promise<Part[]>;
+    private partsIn;
+    /** As `Past.found`, of the log as it is now. */
+    found(concepts?: readonly string[], ranges?: Ranges): Promise<Named[]>;
+    private foundIn;
+    /** These tiles, by their ids. */
+    tiles(ids: readonly string[]): Promise<Tile[]>;
+    /** The tiles not yet `seen`, by id and one at a time: what a copy kept elsewhere has yet to take in. */
+    unread(seen: ReadonlySet<string>, concepts?: readonly string[]): AsyncGenerator<Part>;
+    /** Where these records are, for a reader that knows their ids. A record not held is left out. */
+    partsOf(ids: readonly string[]): Promise<Part[]>;
+    private partsOfIn;
+    partsAbout(concept: string, entities: readonly string[]): Promise<Part[] | null>;
+    private partsAboutIn;
+    /** The ids an index names for the scan, or `null` when only the concepts narrow it. */
+    private idsOf;
+    /** Where these records are: the tile, and the rows in it. */
+    private places;
+    private held;
+    /** The tiles whose records no larger tile covers. */
+    private live;
+    private open;
+    private load;
+    /** Sends the remote every tile whose records it may lack. Safe to repeat, and to stop halfway. */
+    push(remote: Remote): Promise<{
+        readonly sent: number;
+    }>;
+    /**
+     * This log as a source for another device, which asks for what follows the point it last had. The app
+     * carries the questions and answers between the two, and decides who may ask.
+     */
+    served(): Required<TileSource>;
+    /** The tiles with something in them that an interest takes, of those given or of all to be read now. */
+    private namesFor;
+    /**
+     * Takes every tile this device has not seen: a union, so devices that pull from each other in any
+     * order come to hold the same records. A tile is taken whole or refused whole. With the `place` that the
+     * last pull from this source gave, only what came since is asked for.
+     *
+     * The newest come first, so that a new device has something to show early. Where the door lets some wait for what is
+     * older, the rest is taken from the oldest on, and those that waited are asked for once more.
+     */
+    pull(remote: TileSource, place?: Place, options?: PullOptions): Promise<Pulled>;
+    /** @internal Each share is taken in by `share`, and nothing else is done in it: no wait for the source. */
+    pullInShares(remote: TileSource, place: Place | undefined, { progress }: PullOptions, share: (take: () => Promise<void>) => Promise<void>): Promise<Pulled>;
+    /**
+     * Takes tiles that arrived together in one write, since each write waits for the disk. Each is still
+     * taken or refused alone: the results are the number of new records, or why there are none.
+     */
+    private take;
+    /** Notes that tiles had nothing for this log, so that a source that is listed whole is not read again. */
+    private passOver;
+    private pack;
+    private readonly filterFor;
+    private entriesOf;
+    private metaOf;
+    /**
+     * One write at a time here. Another program on the same store may still write first, which the
+     * engine refuses with a `PenError`: the work is then done again from what is held now, and a
+     * conflict that is real comes back the same.
+     */
+    private exclusive;
+}
+/**
+ * Copies a log's whole store into another engine, such as from the one an app came with to one chosen
+ * later. Stop writing to the old store first. Safe to repeat after it was cut short: what is there is
+ * left, and an entry that differs is a `PenError`. The old store is not touched, and a `SealedLog`'s keys
+ * are in its vault, which stays where it is.
+ */
+export declare function copyStore(from: Engine, to: Engine): Promise<{
+    readonly copied: number;
+}>;

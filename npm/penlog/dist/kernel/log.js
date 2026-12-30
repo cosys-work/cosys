@@ -1,0 +1,969 @@
+/**
+ * The log: MACER records in, MACER records out, kept as tiles. It is a `Store` in PrismQL's sense, so
+ * PrismQL runs over it unchanged.
+ *
+ * Every write adds entries and none changes one:
+ *
+ * | key | holds |
+ * | --- | --- |
+ * | `t/<tile>` | a tile's bytes |
+ * | `f/<tile>` | which values its records may hold (`filter.ts`) |
+ * | `b/<piece>` | a piece of a file, encrypted (`files.ts`) |
+ * | `x/<tile>` | that the tile was taken, so it is not fetched again |
+ * | `m/<concept>/<tile>` | what this device worked out about a tile: counts, zones, repeats |
+ * | `v/<concept>/<tile>` | that larger tiles now hold this tile's records |
+ * | `r/<record>` | where a record is |
+ * | `n/<number>` | what one write brought: tiles, or keys for records. Numbers have no gaps |
+ * | `s/<name>` | the point in the log that a snapshot names |
+ * | `e/<entity>/<concept>/<record>`, `l/<target>/<role>/<record>` | the records of an entity, and those that point at a target |
+ *
+ * `r/<record>` is written with the record, so a record has one home, whichever program wrote it first.
+ *
+ * @module
+ */
+import { bytesToHex, randomKey } from '@cosys/crypto';
+import { PenError } from '@cosys/meta';
+import { inScan } from '@cosys/prismql';
+import { Cache } from './cache.js';
+import { filterOf, mayMatch } from './filter.js';
+import { covers as coversAll, interestOf, lackOf, markOf, wantedBy, } from './interest.js';
+import { Together } from './together.js';
+import { decodeTile, packTile, sizeIn, textOf, TileError, unfit, } from './tile.js';
+/** Said by a door of a record that what is held now does not allow, such as before its grant has come. */
+export const NOT_YET = Symbol('not yet');
+/** A door said `NOT_YET`. The same record may be let in later. */
+export class NotYetError extends PenError {
+}
+function turnedAway(id, said) {
+    if (said === null)
+        return null;
+    return said === NOT_YET
+        ? new NotYetError(`${id} is not allowed yet`)
+        : new PenError(`${id} is refused at the door: ${said}`);
+}
+/**
+ * The role of a ref to the record that this one was made from: an embedding, a transcript, a small
+ * picture. It says something of the other's content, so a redaction or a move of that one reaches it.
+ */
+export const MADE_FROM = 'made-from';
+/** Records are looked up one by one when they are fewer than one in this many. */
+const FEW = 20;
+const bodiesOf = (tile) => Array.from({ length: tile.count }, (_, at) => tile.body(at));
+const everyRows = new WeakMap();
+/** The places of all of a tile's records. */
+function everyRow(tile) {
+    let rows = everyRows.get(tile);
+    if (!rows)
+        everyRows.set(tile, (rows = Array.from({ length: tile.count }, (_, at) => at)));
+    return rows;
+}
+/** The places of a tile's records that no other tile gave before it. */
+function rowsBut({ count, repeats }) {
+    const not = new Set(repeats);
+    return Array.from({ length: count }, (_, at) => at).filter((at) => !not.has(at));
+}
+export const closedRows = (closed) => closed ? [...closed.sealed, ...closed.redacted, ...closed.moved, ...closed.invalid] : [];
+/** A tile holds at most this many records, and about this many bytes. */
+const MOST_RECORDS = 4096;
+const MOST_BYTES = 1 << 20;
+/** Decoded tiles kept at hand, by the size of their bytes. */
+const CACHE = 64 << 20;
+const FETCHES = 8;
+/** How many tiles that came from elsewhere share a write, at most. */
+const TAKEN_AT_ONCE = 256;
+/** Numbered writes read at once. */
+const READ = 500;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const utf8 = (x) => encoder.encode(JSON.stringify(x));
+const parse = (bytes) => JSON.parse(decoder.decode(bytes));
+const NOTHING = new Uint8Array(0);
+const key = (...parts) => parts.map(encodeURIComponent).join('/');
+const under = (...parts) => `${key(...parts)}/`;
+const passedBy = (name, interest) => key('o', name, markOf(interest));
+const numberKey = (n) => key('n', String(n));
+const pointOf = (n, w) => `${n}.${w.id}`;
+const lastOf = (k) => decodeURIComponent(k.slice(k.lastIndexOf('/') + 1));
+const within = (x, [low, high]) => typeof x === 'number' && (low === null || x >= low) && (high === null || x <= high);
+/** Whether some record of the tile may fall in every range. */
+const mayHold = (meta, ranges) => Object.entries(ranges).every(([path, [low, high]]) => {
+    if (!Object.hasOwn(meta.zones, path))
+        return true;
+    const zone = meta.zones[path];
+    return !!zone && (low === null || zone[1] >= low) && (high === null || zone[0] <= high);
+});
+export const inRanges = (tile, at, ranges) => Object.entries(ranges).every(([path, range]) => within(tile.value(path, at), range));
+export class Log {
+    /** Its records are open, where a `SealedLog`'s are encrypted and signed. */
+    sealed = false;
+    /** This log as PrismQL's store. PrismQL takes the log itself and finds it. */
+    store = this;
+    engine;
+    door;
+    shapes;
+    filters;
+    /** What this log takes from others, or `null` for everything. */
+    interest;
+    wants;
+    cache;
+    last = Promise.resolve();
+    /** The highest number known to be written, and whether it was the last when we looked. */
+    number = 0;
+    sure = false;
+    writes = new Together((given) => this.writeAll(given), MOST_RECORDS);
+    constructor(options) {
+        this.engine = options.engine;
+        this.door = options.door;
+        this.shapes = options.shapes ?? {};
+        this.filters = options.filters ?? true;
+        this.interest = options.interest ? interestOf(options.interest) : null;
+        this.wants = wantedBy(this.interest);
+        this.cache = new Cache(options.memory ?? CACHE);
+    }
+    // Writing.
+    /**
+     * Adds records, all or none. One already held is a no-op. A different record under a held id, or a
+     * record the door refuses, is a `PenError`. Records given together share a tile, so give many. Calls
+     * made while another is being written are written together, and each still succeeds or fails alone.
+     */
+    async append(records) {
+        const texts = new Map();
+        for (const r of records) {
+            const text = textOf(r);
+            const same = texts.get(r.id);
+            if (same !== undefined && same !== text)
+                throw conflict(r.id);
+            if (same !== undefined)
+                continue;
+            const no = turnedAway(r.id, this.door(JSON.parse(text)));
+            if (no)
+                throw no;
+            texts.set(r.id, text);
+        }
+        if (texts.size > 0)
+            await this.writes.add(texts, texts.size);
+    }
+    /** Writes what several callers gave, in one write. One with a conflict fails, and the others do not. */
+    async writeAll(given) {
+        return this.exclusive(async () => {
+            const held = await this.held([...new Set(given.flatMap((g) => [...g.keys()]))]);
+            const taken = new Map();
+            const results = given.map((texts) => {
+                const fresh = [];
+                for (const [id, text] of texts) {
+                    const have = held.get(id);
+                    const same = have === undefined ? taken.get(id) : textOf(have);
+                    if (same === undefined)
+                        fresh.push([id, text]);
+                    else if (same !== text)
+                        return conflict(id);
+                }
+                for (const [id, text] of fresh)
+                    taken.set(id, text);
+                return undefined;
+            });
+            const byConcept = new Map();
+            for (const text of taken.values()) {
+                const { concept } = JSON.parse(text);
+                const list = byConcept.get(concept);
+                if (list)
+                    list.push(text);
+                else
+                    byConcept.set(concept, [text]);
+            }
+            const tiles = [...byConcept]
+                .flatMap(([concept, list]) => this.pack(concept, list))
+                .map((made) => ({ made, tile: decodeTile(made.bytes, made.id) }));
+            const entries = tiles.flatMap(({ made, tile }) => this.entriesOf(made, tile, new Set(), []));
+            if (tiles.length > 0)
+                await this.writeNumbered(entries, { tiles: tiles.map(({ made }) => made.id) });
+            // What was written is soon read.
+            for (const { made, tile } of tiles)
+                this.cache.set(made.id, tile, made.bytes.length);
+            return results;
+        });
+    }
+    /** Writes entries with the next number, which says what they brought. */
+    async writeNumbered(entries, what) {
+        // Another program may have written since, and then the engine refuses the number and we look.
+        const n = (this.sure ? this.number : await this.lastNumber()) + 1;
+        let { tiles } = what;
+        if (n === 1) {
+            // A log from before writes had numbers: what it held counts as brought by the first.
+            const old = (await this.engine.range(under('m'))).filter(([, v]) => parse(v).from.length === 0);
+            if (old.length > 0)
+                tiles = [...old.map(([k]) => lastOf(k)), ...(tiles ?? [])];
+        }
+        const write = {
+            id: bytesToHex(randomKey().subarray(0, 16)),
+            ...what,
+            ...(tiles && { tiles }),
+        };
+        await this.engine.write([...entries, [numberKey(n), utf8(write)]]);
+        this.number = n;
+        this.sure = true;
+    }
+    /** The number of the last write, or 0. Numbers have no gaps, so it is found by halving. */
+    async lastNumber() {
+        const holds = async (n) => (await this.engine.read([numberKey(n)]))[0] !== null;
+        let low = this.number;
+        let step = 1;
+        while (await holds(low + step)) {
+            low += step;
+            step *= 2;
+        }
+        let above = low + step;
+        while (above - low > 1) {
+            const middle = low + Math.floor((above - low) / 2);
+            if (await holds(middle))
+                low = middle;
+            else
+                above = middle;
+        }
+        this.number = Math.max(this.number, low);
+        return low;
+    }
+    /** The writes after one number, up to another. */
+    async writesOf(after, upTo) {
+        const out = [];
+        for (let n = after + 1; n <= upTo; n += READ) {
+            const keys = Array.from({ length: Math.min(READ, upTo - n + 1) }, (_, i) => numberKey(n + i));
+            for (const [i, found] of (await this.engine.read(keys)).entries()) {
+                if (!found)
+                    throw new TileError(`write ${n + i} is not held`);
+                out.push(parse(found));
+            }
+        }
+        return out;
+    }
+    /** The number a point stands for, or `null` when it is not in this log's past. */
+    async numberOf(point) {
+        if (point === null)
+            return 0;
+        const n = Number(/^([1-9][0-9]{0,14})\./.exec(point)?.[1] ?? 0);
+        if (n === 0)
+            return null;
+        const [found] = await this.engine.read([numberKey(n)]);
+        return found && pointOf(n, parse(found)) === point ? n : null;
+    }
+    /**
+     * Notes that keys came for these records, so that whoever follows the log looks at them again.
+     * @internal
+     */
+    noteKeys(records) {
+        return this.exclusive(() => this.writeNumbered([], { keys: records }));
+    }
+    /**
+     * The number of the last write, and the tiles that the writes after another number brought.
+     * @internal
+     */
+    async since(after) {
+        const at = await this.lastNumber();
+        const writes = after === null ? [] : await this.writesOf(after, at);
+        return { at, tiles: writes.flatMap((w) => w.tiles ?? []) };
+    }
+    // Points in the log, and what it held at each.
+    /** The point this log has reached, or `null` when nothing was written yet. It means nothing to another log. */
+    async point() {
+        const n = await this.lastNumber();
+        const [last] = await this.writesOf(Math.max(0, n - 1), n);
+        return last ? pointOf(n, last) : null;
+    }
+    /**
+     * Names the point this log has reached, and gives it. Nothing is copied: tiles never change, so the
+     * snapshot and the log share them. A name is given once.
+     */
+    async snapshot(name) {
+        const point = await this.point();
+        await this.engine.write([[key('s', name), utf8(point)]]);
+        return point;
+    }
+    /** Every snapshot's point, by its name. */
+    async snapshots() {
+        const all = await this.engine.range(under('s'));
+        return new Map(all.map(([k, v]) => [lastOf(k), parse(v)]));
+    }
+    /**
+     * The log as it stood at a point: the records held here by then, and none that came after. Its reading
+     * goes on unchanged while the log is written to and cut.
+     */
+    async asOf(point) {
+        const n = await this.numberOf(point);
+        if (n === null)
+            throw new PenError(`${point} is not a point in this log`);
+        const among = new Set((await this.writesOf(0, n)).flatMap((w) => w.tiles ?? []));
+        return {
+            parts: (concepts, ranges, clues) => this.partsIn(among, concepts, ranges, clues),
+            found: (concepts, ranges) => this.foundIn(among, concepts, ranges),
+            partsAbout: (concept, entities) => this.partsAboutIn(among, concept, entities),
+            partsOf: (ids) => this.partsOfIn(among, ids),
+            scan: (s) => this.scanIn(among, s),
+            ids: async () => new Set((await this.partsIn(among)).flatMap(({ tile, rows }) => rows.map((at) => tile.ids[at]))),
+        };
+    }
+    /**
+     * Packs a concept's small tiles into large ones, in the order of their stamps. No record is added
+     * and nothing is erased: the small tiles stay, marked as covered, and are no longer read in a scan.
+     */
+    async cut(concept) {
+        const small = (await this.live([concept]))
+            .filter(({ meta }) => meta.count < MOST_RECORDS / 2 && meta.size < MOST_BYTES / 2)
+            .map((x) => ({ ...x, from: x.meta.zones['@stamp']?.[0] ?? 0 }))
+            .sort((a, b) => a.from - b.from || (a.id < b.id ? -1 : 1));
+        // A large log is packed some at a time: a write is whole or not at all, and an engine takes only so much in one.
+        for (let i = 0; i < small.length;) {
+            const some = [];
+            for (let size = 0; i < small.length && (some.length < 2 || size < CUT_AT_ONCE); i++) {
+                const { id, meta } = small[i];
+                some.push(id);
+                size += meta.size;
+            }
+            await this.cutThese(concept, new Set(some));
+        }
+    }
+    async cutThese(concept, some) {
+        await this.exclusive(async () => {
+            // Read again, since another write may have packed them meanwhile.
+            const all = (await this.live([concept])).filter(({ id }) => some.has(id));
+            if (all.length < 2)
+                return;
+            const texts = [];
+            for (const { tile, rows } of await this.open(all))
+                for (const at of rows)
+                    texts.push(textOf(tile.record(at)));
+            const packed = this.pack(concept, texts);
+            if (packed.length >= all.length)
+                return;
+            // What is left over can come out as the very tile it was, which then stays as it is. One with repeats
+            // would not do, since it leaves records to a tile that is packed here.
+            const same = new Set(all.filter((x) => x.meta.repeats.length === 0).map((x) => x.id));
+            const small = all.filter((x) => !same.has(x.id) || packed.every((y) => y.id !== x.id));
+            const tiles = packed.filter((x) => !same.has(x.id));
+            const from = small.map((x) => x.id);
+            const metas = await this.engine.read(tiles.map(({ id }) => key('m', concept, id)));
+            // One of them is here already, with repeats of its own. The next records change what is packed.
+            if (metas.some((m) => m !== null))
+                return;
+            const seen = await this.engine.read(tiles.map(({ id }) => key('x', id)));
+            const entries = tiles.flatMap(({ id, bytes }, i) => [
+                [key('t', id), bytes],
+                ...this.filterFor(id, decodeTile(bytes)),
+                ...(seen[i] ? [] : [[key('x', id), NOTHING]]),
+                [
+                    key('m', concept, id),
+                    utf8(this.metaOf(decodeTile(bytes), bytes.length, [], from)),
+                ],
+            ]);
+            const covers = utf8(tiles.map((x) => x.id));
+            for (const id of from)
+                entries.push([key('v', concept, id), covers]);
+            await this.engine.write(entries);
+        });
+    }
+    // Reading.
+    scan(s) {
+        return this.scanIn(null, s);
+    }
+    /** `among` holds the tiles that had come by a point in the past. Without it the log is read as it is now. */
+    async scanIn(among, s) {
+        const lists = [s.ids, s.targets, s.entities, s.concepts];
+        if (lists.some((x) => x?.length === 0))
+            return [];
+        const ranges = s.ranges ?? {};
+        const keep = (tile, at, out) => {
+            if (!inRanges(tile, at, ranges))
+                return;
+            const r = tile.record(at);
+            if (inScan(s, r))
+                out.push(r);
+        };
+        const out = [];
+        const ids = await this.idsOf(s);
+        if (ids === null) {
+            for (const { tile, rows } of await this.partsIn(among, s.concepts, ranges))
+                for (const at of rows)
+                    keep(tile, at, out);
+        }
+        else {
+            for (const [tile, places] of await this.places(ids, among))
+                for (const at of places)
+                    keep(tile, at, out);
+        }
+        return out;
+    }
+    /** The tiles to read for these concepts (all of them when absent), without those the ranges rule out. */
+    parts(concepts, ranges, clues) {
+        return this.partsIn(null, concepts, ranges, clues);
+    }
+    async partsIn(among, concepts, ranges = {}, clues = []) {
+        const found = (await this.live(concepts, among)).filter(({ meta }) => mayHold(meta, ranges));
+        if (clues.length === 0)
+            return this.open(found);
+        // A tile in memory is quicker to search than its filter is to read.
+        const away = found.filter(({ id }) => !this.cache.get(id)).map(({ id }) => id);
+        const filters = await this.engine.read(away.map((id) => key('f', id)));
+        const without = new Set(away.filter((_, i) => filters[i] && !mayMatch(filters[i], clues)));
+        return this.open(found.filter(({ id }) => !without.has(id)));
+    }
+    /** As `Past.found`, of the log as it is now. */
+    found(concepts, ranges) {
+        return this.foundIn(null, concepts, ranges);
+    }
+    async foundIn(among, concepts, ranges = {}) {
+        return (await this.live(concepts, among))
+            .filter(({ meta }) => mayHold(meta, ranges))
+            .map(({ id, concept, meta }) => ({ id, concept, rows: rowsBut(meta) }));
+    }
+    /** These tiles, by their ids. */
+    tiles(ids) {
+        return this.load(ids);
+    }
+    /** The tiles not yet `seen`, by id and one at a time: what a copy kept elsewhere has yet to take in. */
+    async *unread(seen, concepts) {
+        for (const found of await this.live(concepts))
+            if (!seen.has(found.id))
+                yield* await this.open([found]);
+    }
+    /** Where these records are, for a reader that knows their ids. A record not held is left out. */
+    partsOf(ids) {
+        return this.partsOfIn(null, ids);
+    }
+    async partsOfIn(among, ids) {
+        return [...(await this.places([...new Set(ids)], among))].map(([tile, rows]) => ({
+            tile,
+            rows,
+        }));
+    }
+    partsAbout(concept, entities) {
+        return this.partsAboutIn(null, concept, entities);
+    }
+    async partsAboutIn(among, concept, entities) {
+        const ids = (await this.idsOf({ concepts: [concept], entities }));
+        const all = (await this.live([concept], among)).reduce((n, { meta }) => n + meta.count, 0);
+        if (ids.length * FEW > all)
+            return null;
+        return (await this.partsOfIn(among, ids)).map((p) => ({
+            ...p,
+            rows: [...p.rows].sort((a, b) => a - b),
+        }));
+    }
+    /** The ids an index names for the scan, or `null` when only the concepts narrow it. */
+    async idsOf(s) {
+        if (s.ids)
+            return [...new Set(s.ids)];
+        const prefixes = s.targets?.map((t) => under('l', t)) ??
+            s.entities?.flatMap((e) => s.concepts?.map((c) => under('e', e, c)) ?? [under('e', e)]);
+        if (!prefixes)
+            return null;
+        const found = await Promise.all([...new Set(prefixes)].map((p) => this.engine.range(p)));
+        return [...new Set(found.flat().map(([k]) => lastOf(k)))];
+    }
+    /** Where these records are: the tile, and the rows in it. */
+    async places(ids, among = null) {
+        const byTile = new Map();
+        for (const found of await this.engine.read(ids.map((id) => key('r', id)))) {
+            if (!found)
+                continue;
+            const [tile, at] = parse(found);
+            if (among && !among.has(tile))
+                continue;
+            const rows = byTile.get(tile);
+            if (rows)
+                rows.push(at);
+            else
+                byTile.set(tile, [at]);
+        }
+        const tiles = await this.load([...byTile.keys()]);
+        return new Map(tiles.map((t) => [t, byTile.get(t.id)]));
+    }
+    async held(ids) {
+        const out = new Map();
+        for (const [tile, rows] of await this.places(ids))
+            for (const at of rows)
+                out.set(tile.ids[at], tile.record(at));
+        return out;
+    }
+    /** The tiles whose records no larger tile covers. */
+    async live(concepts, among = null) {
+        const read = async (letter) => (await Promise.all(concepts
+            ? [...new Set(concepts)].map((c) => this.engine.range(under(letter, c)))
+            : [this.engine.range(under(letter))])).flat();
+        const all = (await read('m')).map(([k, v]) => ({
+            id: lastOf(k),
+            concept: decodeURIComponent(k.split('/')[1]),
+            meta: parse(v),
+        }));
+        const covers = await read('v');
+        const byId = new Map(all.map((x) => [x.id, x.meta]));
+        // A tile that a cut made since is as good, when every record in it had come by then.
+        const had = new Map();
+        const inTime = (id) => {
+            let yes = had.get(id);
+            if (yes === undefined) {
+                const from = byId.get(id)?.from ?? [];
+                yes = among === null || among.has(id) || (from.length > 0 && from.every(inTime));
+                had.set(id, yes);
+            }
+            return yes;
+        };
+        const metas = all.filter(({ id }) => inTime(id));
+        const known = new Set(metas.map(({ id }) => id));
+        // A cut made between the two reads names tiles the first did not see, so its marks wait.
+        const covered = new Set(covers
+            .filter(([, v]) => parse(v).every((id) => known.has(id)))
+            .map(([k]) => lastOf(k)));
+        return metas.filter(({ id }) => !covered.has(id));
+    }
+    async open(found) {
+        const tiles = await this.load(found.map((x) => x.id));
+        return tiles.map((tile, i) => {
+            const repeats = new Set(found[i].meta.repeats);
+            const rows = everyRow(tile);
+            return { tile, rows: repeats.size ? rows.filter((at) => !repeats.has(at)) : rows };
+        });
+    }
+    async load(ids) {
+        const at = new Map();
+        for (const id of ids) {
+            const hit = this.cache.get(id);
+            if (hit)
+                at.set(id, hit);
+        }
+        const missing = ids.filter((id) => !at.has(id));
+        const bytes = missing.length ? await this.engine.read(missing.map((id) => key('t', id))) : [];
+        missing.forEach((id, i) => {
+            const found = bytes[i];
+            if (!found)
+                throw new TileError(`tile ${id} is named and not held`);
+            const tile = decodeTile(found, id);
+            at.set(id, tile);
+            this.cache.set(id, tile, found.length);
+        });
+        return ids.map((id) => at.get(id));
+    }
+    // Sharing.
+    /** Sends the remote every tile whose records it may lack. Safe to repeat, and to stop halfway. */
+    async push(remote) {
+        const there = new Set(await remote.list());
+        const all = new Map((await this.engine.range(under('m'))).map(([k, v]) => [lastOf(k), parse(v)]));
+        // A tile made by a cut says nothing new once the tiles it was made from have been sent.
+        const known = (id) => {
+            const from = all.get(id)?.from ?? [];
+            return there.has(remote.nameOf(id)) || (from.length > 0 && from.every(known));
+        };
+        const mine = (await this.live()).filter(({ id }) => !known(id));
+        await each(mine, async ({ id }) => {
+            const [bytes] = await this.engine.read([key('t', id)]);
+            if (!bytes)
+                throw new TileError(`tile ${id} is named and not held`);
+            await remote.put(id, bytes);
+        });
+        return { sent: mine.length };
+    }
+    /**
+     * This log as a source for another device, which asks for what follows the point it last had. The app
+     * carries the questions and answers between the two, and decides who may ask.
+     */
+    served() {
+        return {
+            nameOf: (tile) => tile,
+            list: () => this.namesFor(null),
+            get: async (name) => (await this.engine.read([key('t', name)]))[0] ?? null,
+            since: async (after, interest = null) => {
+                const takes = this.interest;
+                const upTo = await this.point();
+                const from = after === null ? null : await this.numberOf(after);
+                // Listed after the point was read, so what comes in between is named twice and not missed.
+                if (from === null)
+                    return { names: await this.namesFor(interest), upTo, whole: true, takes };
+                const last = (await this.numberOf(upTo));
+                const names = (await this.writesOf(from, Math.max(from, last))).flatMap((w) => w.tiles ?? []);
+                return { names: await this.namesFor(interest, names), upTo, whole: false, takes };
+            },
+        };
+    }
+    /** The tiles with something in them that an interest takes, of those given or of all to be read now. */
+    async namesFor(interest, given) {
+        if (!interest)
+            return [...(given ?? (await this.live()).map(({ id }) => id))];
+        if (given) {
+            const wanted = wantedBy(interest);
+            const out = [];
+            for (let i = 0; i < given.length; i += FETCHES)
+                for (const tile of await this.load(given.slice(i, i + FETCHES)))
+                    if (wanted(tile))
+                        out.push(tile.id);
+            return out;
+        }
+        const { concepts = [], entities = [], targets = [] } = interest;
+        const ids = await Promise.all([this.idsOf({ entities }), this.idsOf({ targets })]);
+        const about = await this.places([...new Set(ids.flatMap((x) => x ?? []))]);
+        const whole = await this.live(concepts);
+        return [...new Set([...whole.map(({ id }) => id), ...[...about.keys()].map((t) => t.id)])];
+    }
+    /**
+     * Takes every tile this device has not seen: a union, so devices that pull from each other in any
+     * order come to hold the same records. A tile is taken whole or refused whole. With the `place` that the
+     * last pull from this source gave, only what came since is asked for.
+     *
+     * The newest come first, so that a new device has something to show early. Where the door lets some wait for what is
+     * older, the rest is taken from the oldest on, and those that waited are asked for once more.
+     */
+    pull(remote, place, options = {}) {
+        return this.pullInShares(remote, place, options, (take) => take());
+    }
+    /** @internal Each share is taken in by `share`, and nothing else is done in it: no wait for the source. */
+    async pullInShares(remote, place, { progress }, share) {
+        const { interest } = this;
+        const fits = place !== undefined &&
+            coversAll(place.interest, interest) &&
+            (await this.numberOf(place.here)) !== null;
+        const tail = remote.since
+            ? await remote.since(fits ? place.of : null, interest)
+            : { names: await remote.list(), upTo: null, whole: true };
+        const names = [...new Set([...(tail.whole ? [] : (place?.again ?? [])), ...tail.names])];
+        const again = new Set();
+        const seen = await this.engine.read(names.map((n) => key('x', n)));
+        // Looked into before, and nothing in it was wanted.
+        const passed = interest ? await this.engine.read(names.map((n) => passedBy(n, interest))) : [];
+        const refused = [];
+        const waiting = new Set();
+        let taken = 0;
+        let arrived = [];
+        let size = 0;
+        const no = (name, why) => {
+            if (why instanceof NotYetError)
+                waiting.add(name);
+            else
+                refused.push({ name, why: why.message });
+            again.add(name);
+        };
+        /** Takes what has arrived so far, together. */
+        const keep = async () => {
+            const some = arrived;
+            arrived = [];
+            size = 0;
+            if (some.length === 0)
+                return;
+            await share(async () => {
+                (await this.take(some, remote)).forEach((result, i) => {
+                    const { name } = some[i];
+                    open.delete(name);
+                    if (typeof result === 'number')
+                        taken += result;
+                    else
+                        no(name, result);
+                });
+            });
+            told();
+        };
+        const wanted = names.filter((_, i) => !seen[i] && !passed[i]);
+        /** Those that nothing more is to be done for. */
+        const open = new Set(wanted);
+        const told = () => progress?.({ done: wanted.length - open.size, of: wanted.length });
+        const left = [...wanted];
+        const newestFirst = function* () {
+            while (left.length > 0)
+                yield (waiting.size > 0 ? left.shift() : left.pop());
+        };
+        const ask = (from) => each(from, async (name) => {
+            let bytes;
+            try {
+                bytes = await remote.get(name);
+            }
+            catch (e) {
+                if (!(e instanceof PenError || e instanceof TileError))
+                    throw e;
+                no(name, e);
+                return;
+            }
+            if (!bytes) {
+                again.add(name); // Listed, and not readable yet.
+                return;
+            }
+            arrived.push({ name, bytes });
+            size += bytes.length;
+            if (arrived.length >= TAKEN_AT_ONCE || size >= MOST_BYTES)
+                await keep();
+        });
+        try {
+            await ask(newestFirst());
+            await keep();
+            // What they waited for may have come after them. Each round lets in one at least, or is the last.
+            for (let before = 0; waiting.size > 0 && taken > before;) {
+                before = taken;
+                const once = wanted.filter((name) => waiting.has(name));
+                for (const name of once)
+                    again.delete(name);
+                waiting.clear();
+                await ask(once);
+                await keep();
+            }
+            // Some were listed and could not be read, so nothing was said of them.
+            if (open.size > 0)
+                progress?.({ done: wanted.length, of: wanted.length });
+        }
+        finally {
+            // Also when the source fails halfway: what came may hold a redaction.
+            await keep();
+        }
+        const here = await this.point();
+        return {
+            taken,
+            refused,
+            waiting: [...waiting].sort(),
+            ...(tail.takes !== undefined && { lacks: lackOf(interest, tail.takes) }),
+            place: { of: tail.upTo, here, again: [...again].sort(), interest },
+        };
+    }
+    /**
+     * Takes tiles that arrived together in one write, since each write waits for the disk. Each is still
+     * taken or refused alone: the results are the number of new records, or why there are none.
+     */
+    async take(arrived, remote) {
+        const results = arrived.map(() => 0);
+        const good = [];
+        const mayFail = (at, work) => {
+            try {
+                work();
+            }
+            catch (e) {
+                if (!(e instanceof PenError || e instanceof TileError))
+                    throw e;
+                results[at] = e;
+            }
+        };
+        const unwanted = [];
+        arrived.forEach(({ name, bytes }, at) => mayFail(at, () => {
+            const tile = decodeTile(bytes);
+            if (remote.nameOf(tile.id) !== name)
+                throw new TileError(`the bytes named ${name} are tile ${tile.id}`);
+            if (this.interest && !this.wants(tile)) {
+                unwanted.push(passedBy(name, this.interest));
+                return;
+            }
+            const records = Array.from({ length: tile.count }, (_, i) => tile.record(i));
+            for (const r of records) {
+                const why = unfit(r);
+                if (why !== null)
+                    throw new TileError(why);
+            }
+            good.push({ at, name, bytes, tile, records });
+        }));
+        if (unwanted.length > 0)
+            await this.passOver(unwanted);
+        if (good.length === 0)
+            return results;
+        const ids = [...new Set(good.flatMap(({ tile }) => tile.ids))];
+        const known = await this.held(ids);
+        const welcome = good.filter(({ at, records }) => {
+            mayFail(at, () => {
+                let later = null;
+                for (const r of records) {
+                    // Packed again by another device, it passed the door when it first came.
+                    const have = known.get(r.id);
+                    if (have && textOf(have) === textOf(r))
+                        continue;
+                    const no = turnedAway(r.id, this.door(r));
+                    // Looked at to the end: a record that is refused for good refuses the tile for good.
+                    if (no instanceof NotYetError)
+                        later ??= no;
+                    else if (no)
+                        throw no;
+                }
+                if (later)
+                    throw later;
+            });
+            return results[at] === 0;
+        });
+        if (welcome.length === 0)
+            return results;
+        return this.exclusive(async () => {
+            const out = [...results];
+            const seen = await this.engine.read(welcome.map(({ tile }) => key('x', tile.id)));
+            const texts = new Map([...(await this.held(ids))].map(([id, r]) => [id, textOf(r)]));
+            const written = new Set();
+            const entries = [];
+            const tiles = [];
+            welcome.forEach(({ at, name, bytes, tile, records }, i) => {
+                const { id } = tile;
+                const mark = () => {
+                    if (name !== id)
+                        entries.push([key('x', name), NOTHING]);
+                };
+                if (seen[i] || written.has(id))
+                    return mark();
+                const now = records.map(textOf);
+                const repeats = new Set();
+                for (const [row, r] of records.entries()) {
+                    const have = texts.get(r.id);
+                    if (have === undefined)
+                        continue;
+                    if (have !== now[row]) {
+                        out[at] = conflict(r.id);
+                        return;
+                    }
+                    repeats.add(row);
+                }
+                written.add(id);
+                mark();
+                if (repeats.size === tile.count) {
+                    entries.push([key('x', id), NOTHING]);
+                    return;
+                }
+                records.forEach((r, row) => texts.set(r.id, now[row]));
+                entries.push(...this.entriesOf({ id, bytes }, tile, repeats, []));
+                tiles.push(id);
+                out[at] = tile.count - repeats.size;
+            });
+            if (tiles.length > 0)
+                await this.writeNumbered(entries, { tiles });
+            else if (entries.length > 0)
+                await this.engine.write(entries);
+            return out;
+        });
+    }
+    /** Notes that tiles had nothing for this log, so that a source that is listed whole is not read again. */
+    passOver(notes) {
+        return this.exclusive(async () => {
+            const held = await this.engine.read(notes);
+            const fresh = notes.filter((_, i) => held[i] === null);
+            if (fresh.length > 0)
+                await this.engine.write(fresh.map((note) => [note, NOTHING]));
+        });
+    }
+    // Tiles and their entries.
+    pack(concept, texts) {
+        const shape = this.shapes[concept] ?? {};
+        const rows = texts
+            .map((text) => {
+            const rec = JSON.parse(text);
+            return { size: sizeIn(text.length, rec), rec };
+        })
+            .sort((a, b) => a.rec.stamp - b.rec.stamp || (a.rec.id < b.rec.id ? -1 : 1));
+        const out = [];
+        let now = [];
+        let size = 0;
+        for (const row of rows) {
+            if (now.length === MOST_RECORDS || (now.length > 0 && size + row.size > MOST_BYTES)) {
+                out.push(packTile(now, shape));
+                now = [];
+                size = 0;
+            }
+            now.push(row.rec);
+            size += row.size;
+        }
+        if (now.length > 0)
+            out.push(packTile(now, shape));
+        return out;
+    }
+    filterFor = (id, tile) => this.filters ? [[key('f', id), filterOf(bodiesOf(tile))]] : [];
+    entriesOf({ id, bytes }, tile, repeats, from) {
+        const out = [
+            [key('t', id), bytes],
+            [key('x', id), NOTHING],
+            ...this.filterFor(id, tile),
+            [key('m', tile.concept, id), utf8(this.metaOf(tile, bytes.length, [...repeats], from))],
+        ];
+        tile.ids.forEach((record, at) => {
+            if (repeats.has(at))
+                return;
+            out.push([key('r', record), utf8([id, at])]);
+            // What is sealed names no entity here, and would add an entry that says nothing. Rust adds none either.
+            if (!tile.bytes('@sealed', at))
+                out.push([key('e', tile.entities[at], tile.concept, record), NOTHING]);
+            for (const link of new Set(tile.refs(at).map((x) => key('l', x.target, x.role, record))))
+                out.push([link, NOTHING]);
+        });
+        return out;
+    }
+    metaOf(tile, size, repeats, from) {
+        const shape = this.shapes[tile.concept] ?? {};
+        const paths = Object.keys(shape).filter((p) => shape[p] === 'int' || shape[p] === 'real');
+        const zones = {};
+        for (const path of ['@stamp', ...paths]) {
+            let low = Infinity;
+            let high = -Infinity;
+            for (let at = 0; at < tile.count; at++) {
+                const x = tile.value(path, at);
+                if (typeof x !== 'number')
+                    continue;
+                if (x < low)
+                    low = x;
+                if (x > high)
+                    high = x;
+            }
+            zones[path] = low <= high ? [low, high] : null;
+        }
+        return { count: tile.count, size, zones, repeats, from };
+    }
+    /**
+     * One write at a time here. Another program on the same store may still write first, which the
+     * engine refuses with a `PenError`: the work is then done again from what is held now, and a
+     * conflict that is real comes back the same.
+     */
+    exclusive(work) {
+        const mine = this.last.then(async () => {
+            for (let tries = 0;; tries++) {
+                try {
+                    return await work();
+                }
+                catch (e) {
+                    if (!(e instanceof PenError) || e instanceof Conflict || tries === 4)
+                        throw e;
+                    this.sure = false;
+                }
+            }
+        });
+        this.last = mine.catch(() => undefined);
+        return mine;
+    }
+}
+/** About how many bytes of small tiles are packed in one write. */
+const CUT_AT_ONCE = 32 << 20;
+/** Entries copied in one write. */
+const COPIED = 500;
+/**
+ * Copies a log's whole store into another engine, such as from the one an app came with to one chosen
+ * later. Stop writing to the old store first. Safe to repeat after it was cut short: what is there is
+ * left, and an entry that differs is a `PenError`. The old store is not touched, and a `SealedLog`'s keys
+ * are in its vault, which stays where it is.
+ */
+export async function copyStore(from, to) {
+    const hex = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+    // Tiles are the bulk, so they are read a share at a time. What says that a tile is held comes last.
+    const shares = [
+        ...['t', 'b'].flatMap((l) => hex.map((h) => () => from.share?.(l, h) ?? from.range(`${l}/${h}`))),
+        ...['x/', 'f/', 'r/', 'e/', 'l/', 'm/', 'v/', 'n/', 's/', 'o/'].map((prefix) => () => from.range(prefix)),
+    ];
+    let copied = 0;
+    for (const share of shares) {
+        const all = await share();
+        for (let i = 0; i < all.length; i += COPIED) {
+            const some = all.slice(i, i + COPIED);
+            const there = await to.read(some.map(([k]) => k));
+            const missing = some.filter(([k, v], j) => {
+                const have = there[j];
+                if (!have)
+                    return true;
+                if (have.length !== v.length || !have.every((b, n) => b === v[n]))
+                    throw new PenError(`${k} is something else in the other store`);
+                return false;
+            });
+            if (missing.length > 0)
+                await to.write(missing);
+            copied += missing.length;
+        }
+    }
+    return { copied };
+}
+class Conflict extends PenError {
+}
+const conflict = (id) => new Conflict(`id ${id} already holds a different record`);
+async function each(items, work) {
+    const queue = items[Symbol.iterator]();
+    await Promise.all(Array.from({ length: FETCHES }, async () => {
+        for (const item of queue)
+            await work(item);
+    }));
+}

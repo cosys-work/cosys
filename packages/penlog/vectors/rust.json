@@ -1,0 +1,108 @@
+[
+  {
+    "key": "3f09fb8c3b037c187cb2025a5a55a288d70191b80465aadb690818dce8ce397b",
+    "opens": {
+      "body": {
+        "at": [
+          1.5,
+          1e+21,
+          5.960464477539063e-8
+        ],
+        "text": "नमस्ते"
+      },
+      "entity": "वस्तु:१"
+    },
+    "record": {
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "body": {
+        "@sealed": "Q2RFHfTglz9wKnYRPkh7W03g6wUM0xJn9i62Sa8EyaLlNyt7xCmWYmOSoWWICxZviOb1ACR2akDnKasJYqmC9XBowGM/RKUVvbzNAS2gkh/OFYMogBPEwH2z98HnfuGFDqCTolywRz6zLSwlNwukQ+snAYp+t8r9ydY6L+SqE3XJSKaoxg3vku9o+120gWl6",
+        "key": "fc84b5ddd7bcba6303b063705f71e529390f6bf034892e18bc9a21810369f0c1",
+        "signature": "HSccUPOTSJm4FqAeExAJMud4PIPUx1ghZJXQC31Exzd8fpw+k6+56zGYYtTCGEeHfoO3IThj6j8wLwmpjNSMDQ=="
+      },
+      "concept": "note@1",
+      "entity": "",
+      "id": "5bdaf6ce3b50aa9dd1c955d72870a9dfc99e9649840df8dba9cae5cc09b52300",
+      "refs": [],
+      "stamp": 1
+    }
+  },
+  {
+    "key": "05f8cdd3695bf11701cdacb8faadd022aa2fe9f3aaddf44f2352ce5f2ae71e23",
+    "opens": {
+      "body": null,
+      "entity": ""
+    },
+    "record": {
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "body": {
+        "@sealed": "JjktUmiKW5xzW5NN3/WnpAvX4kdVihS+p9od+YNkoePZUl21m/Q69UE6CXzOymYF5QfwGLYmpA8vuNBQJoSmHWp7en/1HViN35QERyFPQe8=",
+        "key": "b3aef9102b6a1406edb385cc833a4b62512c44e47e8dae7cec4b6c51921ea0ef",
+        "signature": "YmKCgPifdxwzky73e/UZk8ddqmFqRlUXnCNaeC/X/howgy8KIa0ycG4FWUQOCHVz32woYzyjzhydApkWfQFLAQ=="
+      },
+      "concept": "note@1",
+      "entity": "",
+      "id": "6c5f6d15b10c3fdb8550d0f21a9c8a11b61f5f947074b5c06843684e3272c22e",
+      "refs": [
+        {
+          "role": "supersedes",
+          "target": "5bdaf6ce3b50aa9dd1c955d72870a9dfc99e9649840df8dba9cae5cc09b52300"
+        }
+      ],
+      "stamp": -9007199254740991
+    }
+  },
+  {
+    "record": {
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "body": {
+        "signature": "GXemddBRHJKWGoxQhNmvsNYQjN27ZWDXqewRDZv4lDfPw9E7JwKc2uuuXX3PzATPK1M4nFVg3vmZaoC0uW6BDQ==",
+        "to": null
+      },
+      "concept": "key-move@1",
+      "entity": "",
+      "id": "cc90adf2b8e630b4571c8f3f72f18d6966561392cc0c5eb68ccd242e23aba092",
+      "refs": [
+        {
+          "role": "moves",
+          "target": "5bdaf6ce3b50aa9dd1c955d72870a9dfc99e9649840df8dba9cae5cc09b52300"
+        },
+        {
+          "role": "under",
+          "target": "5bdaf6ce3b50aa9dd1c955d72870a9dfc99e9649840df8dba9cae5cc09b52300"
+        }
+      ],
+      "stamp": 3
+    }
+  },
+  {
+    "record": {
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "body": {
+        "kind": "close"
+      },
+      "concept": "commitment@1",
+      "entity": "close:x",
+      "id": "c965ee9e34655a516e224a4169656c63cae64689e0a5fa8a2e1d779bf8b99300",
+      "refs": [],
+      "stamp": 4
+    }
+  },
+  {
+    "record": {
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "body": {
+        "signature": "H2ngk+pjzc6TGFSp5APaUf+eI0qw/4Mc7tVh/hXp+FSInmgMk6+4NDuFpmNIlOcYdr/lv5uiomMjkSgLfoTADA=="
+      },
+      "concept": "signature@1",
+      "entity": "",
+      "id": "af2bf09c50411a3eb985b7bdb8f7c53a2c2efd65b553f9d86290c5c33aee9200",
+      "refs": [
+        {
+          "role": "signs",
+          "target": "c965ee9e34655a516e224a4169656c63cae64689e0a5fa8a2e1d779bf8b99300"
+        }
+      ],
+      "stamp": 4
+    }
+  }
+]

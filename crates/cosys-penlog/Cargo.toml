@@ -1,0 +1,51 @@
+[package]
+name = "cosys-penlog"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "An append-only database of signed, encrypted records that can be redacted and merged in any order, on SQLite, RocksDB or Postgres."
+repository = "https://github.com/cosys-work/cosys"
+homepage = "https://cosys.work"
+readme = "README.md"
+keywords = ["database", "append-only", "local-first", "sync", "encryption"]
+categories = ["database-implementations", "cryptography"]
+include = ["src/**", "README.md", "LICENSE"]
+
+[features]
+postgres = ["dep:postgres"]
+rocksdb = ["dep:rocksdb"]
+typeql = ["dep:typeql"]
+sqlcipher = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+
+[dependencies]
+base64 = "=0.23.1"
+cbor-core = { version = "=0.10.1", default-features = false }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc"] }
+# Not ed25519-dalek's own check: it refuses signatures that ZIP-215 accepts.
+curve25519-dalek = { version = "=5.1.0", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
+getrandom = "=0.4.3"
+hmac = "=0.12.1"
+# A Postgres on the same computer.
+postgres = { version = "=0.19.15", optional = true, default-features = false }
+# No compression: it holds ciphertext.
+rocksdb = { version = "=0.25.0", optional = true, default-features = false, features = ["bindgen-runtime"] }
+# The build that links this chooses its SQLite; `sqlcipher` brings one.
+rusqlite = "=0.43.0"
+# float_roundtrip: without it a number can be read one bit away from the one JavaScript reads.
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
+sha2 = "=0.10.9"
+# TypeDB's parser and nothing else of TypeDB. MPL-2.0: used as it comes.
+typeql = { version = "=3.15.0", optional = true }
+zeroize = "=1.9.1"
+
+[dev-dependencies]
+# Rules over the graph, compiled into the app that writes them. The crate itself does without.
+ascent = { version = "=0.8.1", default-features = false }
+# Its files are what the tests look through.
+tempfile = "=3.27.0"
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+
+[[example]]
+name = "against_plain"
+required-features = ["sqlcipher"]

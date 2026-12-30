@@ -15,9 +15,11 @@
     "./packages/parquet",
     "./packages/patro",
     "./packages/peer",
+    "./packages/penlog",
     "./packages/piroh",
     "./packages/plugins",
     "./packages/posts",
+    "./packages/prismql",
     "./packages/qr"
   ]
 }

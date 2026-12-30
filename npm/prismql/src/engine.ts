@@ -1,0 +1,837 @@
+/**
+ * The engine: runs a request for a key over a store.
+ *
+ * Each request is parsed, then access-checked, then run on one of two sides. A monotone read
+ * answers at once and its answer stands. Any other read answers under a signed commitment, or defers
+ * and names the commitment it waits for, or, when asked, answers `as-held` and says so. Writes only
+ * append, so they never wait; what a unique field or a bound makes of them is settled when read.
+ *
+ * @module
+ */
+
+import {
+  check,
+  conceptKey,
+  EPOCH,
+  GRANT,
+  targets,
+  PenError,
+  PenLog,
+  type Namespace,
+  type Rec,
+  type SealKind,
+} from '@cosys/meta';
+
+import { covers, needOf, scopeOf, type CommitmentKind, type Need, type Scope } from './calm';
+import {
+  ballotOf,
+  commitmentRefusal,
+  conflicts,
+  counting,
+  rulesOf,
+  scopeOfClose,
+  signersOf,
+  subjectOf,
+  type Ballot,
+  type CommitmentBody,
+} from './commitment';
+import { aggregates, evaluate, Held, isRow, rowOf, type Row } from './evaluate';
+import { canonicalJson } from './json';
+import {
+  parseRequest,
+  RequestError,
+  type AggregateArgs,
+  type CreateArgs,
+  type ReadRequest,
+  type Request,
+  type Scalar,
+  type UpdateArgs,
+} from './request';
+import {
+  ATTEST,
+  COMMITMENT,
+  bodyRefusal,
+  modelOf,
+  type Model,
+  type Relation,
+  type Schema,
+} from './schema';
+import { storeOf, type HasStore, type Store } from './store';
+
+type Awaitable<T> = T | Promise<T>;
+
+export type Ability = 'read' | 'write';
+
+/** Who may do what. `tupleAccess` answers from relation tuples. */
+export interface Access {
+  may(key: string, ability: Ability, entity: string, asOf?: number): Awaitable<boolean>;
+}
+
+/**
+ * The access check of `@cosys/meta` over a log of grants, `read` and `write` being relations of the entity. The log is one in memory, or a
+ * store or an open PenLog, such as the one the records are in. It is read at each call, so a grant or its retraction
+ * counts as soon as it is held.
+ */
+export const tupleAccess = (grants: (() => PenLog) | HasStore, namespace: Namespace): Access => {
+  const held = async (): Promise<PenLog> => {
+    if (typeof grants === 'function') return grants();
+    const found = await storeOf(grants).scan({ concepts: [GRANT, EPOCH] });
+    return PenLog.of(found.filter((r) => r.entity !== ''));
+  };
+  return {
+    may: async (key, ability, entity, asOf) =>
+      check(await held(), namespace, key, ability, entity, asOf === undefined ? {} : { asOf }),
+  };
+};
+
+export interface EngineOptions<S extends Schema> {
+  readonly schema: S;
+  /** Where the records are kept: a store, or a PenLog as `PenLog.open` gives it, plain or sealed. */
+  readonly store: HasStore;
+  readonly access: Access;
+  /** A collision-resistant hash of text (SHA-256 in hex, say). It names records. */
+  readonly hash: (text: string) => string;
+  /** The time a new record is stamped with. */
+  readonly now: () => number;
+  /** Whether a record that arrived was signed by its author. Checked before it is admitted. */
+  readonly authentic: (r: Rec) => Awaitable<boolean>;
+}
+
+export type RefusalCode =
+  | 'bad-request'
+  | 'not-allowed'
+  | 'not-held'
+  | 'no-seal-rule'
+  | 'outside-close'
+  | 'conflicting-commitments'
+  | 'not-a-signer'
+  | 'already-attested';
+
+export interface Refusal {
+  readonly kind: 'refusal';
+  readonly code: RefusalCode;
+  readonly reason: string;
+}
+
+/** The commitment an answer stands on. */
+export interface Under {
+  readonly kind: CommitmentKind;
+  readonly subject: string;
+  readonly commitment: string;
+}
+
+/** The set of records an as-held answer was read from. */
+export interface HeldCut {
+  readonly size: number;
+  readonly digest: string;
+}
+
+/**
+ * What a read gives. `settled`: no later record takes the answer back, only extends it; with `under`
+ * it is exact and fixed by that commitment. `as-held`: this device's answer over the records in
+ * `cut`, which a later record may change.
+ */
+export type ReadOutcome<T = unknown> =
+  | {
+      readonly kind: 'response';
+      readonly standing: 'settled';
+      readonly value: T;
+      readonly under?: Under;
+    }
+  | {
+      readonly kind: 'response';
+      readonly standing: 'as-held';
+      readonly value: T;
+      readonly cut: HeldCut;
+    }
+  | {
+      readonly kind: 'deferral';
+      readonly needs: CommitmentKind;
+      readonly why: string;
+      readonly awaits: string;
+      readonly seal: SealKind;
+      /** What a signer could commit now, from the records held; `null` when nothing can be proposed. */
+      readonly proposal: CommitmentBody | null;
+    }
+  /** The commitment counts, and this device lacks some of the records it names. */
+  | { readonly kind: 'deferral'; readonly needs: 'records'; readonly missing: readonly string[] }
+  | Refusal;
+
+export type WriteOutcome<T = Row> =
+  | {
+      readonly kind: 'effect';
+      readonly record: Rec;
+      readonly value: T;
+      /** The subjects that settle whether this record holds its unique value or counts in its sum. */
+      readonly awaits: readonly string[];
+    }
+  | Refusal;
+
+export type Outcome = ReadOutcome | WriteOutcome;
+
+export interface Admitted {
+  readonly admitted: readonly string[];
+  readonly refused: readonly { readonly id: string; readonly reason: string }[];
+}
+
+const refuse = (code: RefusalCode, reason: string): Refusal => ({ kind: 'refusal', code, reason });
+
+export class Engine<const S extends Schema = Schema> {
+  readonly schema: S;
+  private readonly o: EngineOptions<S>;
+  private readonly store: Store;
+  /** Concept key (`reading@1`) to its name in the schema. */
+  private readonly names: ReadonlyMap<string, string>;
+  private last = Number.NEGATIVE_INFINITY;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(options: EngineOptions<S>) {
+    this.o = options;
+    this.store = storeOf(options.store);
+    this.schema = options.schema;
+    this.names = new Map(
+      Object.entries(options.schema).map(([n, m]) => [conceptKey((m as Model).concept), n]),
+    );
+  }
+
+  /** Runs a request, given as JSON, for `key`. Never throws for what a caller sent. */
+  async run(key: string, json: unknown): Promise<Outcome> {
+    let r: Request;
+    try {
+      r = parseRequest(this.schema, json);
+      switch (r.op) {
+        case 'create':
+          return await this.create(key, r.concept, r.args);
+        case 'update':
+          return await this.update(key, r.concept, r.args);
+        case 'delete':
+          return await this.end(key, r.concept, r.args.where.id);
+        default:
+          return await this.read(key, r, needOf(this.schema, r));
+      }
+    } catch (e) {
+      if (e instanceof RequestError) return refuse('bad-request', e.message);
+      throw e;
+    }
+  }
+
+  // Reads.
+
+  private async read(key: string, r: ReadRequest, need: Need): Promise<ReadOutcome> {
+    if (r.args.asHeld) return this.asHeld(key, r, need);
+    if (r.op !== 'findUnique' && r.args.under !== undefined)
+      return this.underClose(key, r, r.args.under);
+    if (need.standing === 'free') {
+      const held = await this.gather(key, r);
+      return { kind: 'response', standing: 'settled', value: evaluate(held, r, true) };
+    }
+    switch (need.kind) {
+      case 'choose':
+        return this.chosen(key, r as Extract<ReadRequest, { op: 'findUnique' }>, need.why);
+      case 'order':
+        return this.ordered(key, r as Extract<ReadRequest, { op: 'aggregate' }>, need.why);
+      case 'close':
+        return this.defer(await this.proposeClose(key, scopeOf(this.schema, r)), need.why);
+    }
+  }
+
+  private async asHeld(key: string, r: ReadRequest, need: Need): Promise<ReadOutcome> {
+    const respond = (value: unknown, records: readonly Rec[]): ReadOutcome => ({
+      kind: 'response',
+      standing: 'as-held',
+      value,
+      cut: {
+        size: records.length,
+        digest: this.o.hash(
+          records
+            .map((x) => x.id)
+            .sort()
+            .join('\n'),
+        ),
+      },
+    });
+    if (need.standing === 'commitment' && need.kind === 'order') {
+      const a = r as Extract<ReadRequest, { op: 'aggregate' }>;
+      const entity = a.args.where?.['entity'] as string;
+      const records = await this.readable(key, await this.entries(a.concept, entity));
+      const ballot = await this.ballot(`order:${canonicalJson([a.concept, entity])}`);
+      return respond(this.replay(a, records, this.nextOrder(ballot, records)), records);
+    }
+    if (need.standing === 'commitment' && need.kind === 'choose') {
+      const { claims, m, held } = await this.claims(key, r as never);
+      const first = claims[0];
+      return respond(first ? rowOf(held, m, first, true, false) : null, held.records);
+    }
+    const held = await this.gather(key, r);
+    return respond(evaluate(held, r, false), held.records);
+  }
+
+  private async underClose(
+    key: string,
+    r: Exclude<ReadRequest, { op: 'findUnique' }>,
+    name: string,
+  ): Promise<ReadOutcome> {
+    const subject = `close:${name}`;
+    const found = this.settledBy(await this.ballot(subject));
+    const scope = scopeOf(this.schema, r);
+    if (found === null)
+      return this.defer(await this.proposeClose(key, scope, name), `${name} is not closed yet`);
+    if ('kind' in found) return found;
+    const body = found.body as Extract<CommitmentBody, { kind: 'close' }>;
+    if (!covers(scopeOfClose(body), scope))
+      return refuse('outside-close', `${name} closes less than this reads`);
+    const cut = await this.store.scan({ ids: body.cut });
+    if (cut.length < body.cut.length) return this.missing(body.cut, cut);
+    const records = cut.filter((x) => this.inScope(scope, x));
+    if ((await this.readable(key, records)).length < records.length)
+      return refuse('not-allowed', `${name} covers records this key may not read`);
+    return {
+      kind: 'response',
+      standing: 'settled',
+      value: evaluate(new Held(this.schema, records, r.args.asOf), r, false),
+      under: { kind: 'close', subject, commitment: found.id },
+    };
+  }
+
+  private async chosen(
+    key: string,
+    r: Extract<ReadRequest, { op: 'findUnique' }>,
+    why: string,
+  ): Promise<ReadOutcome> {
+    const [field, value] = Object.entries(r.args.where)[0] as [string, Scalar];
+    const subject = subjectOf({ kind: 'choose', concept: r.concept, field, value, winner: '' });
+    const found = this.settledBy(await this.ballot(subject));
+    if (found === null) {
+      const { claims } = await this.claims(key, r);
+      const winner = claims[0]?.id;
+      const proposal: CommitmentBody | null =
+        winner === undefined ? null : { kind: 'choose', concept: r.concept, field, value, winner };
+      return this.defer({ subject, proposal, concepts: [r.concept] }, why);
+    }
+    if ('kind' in found) return found;
+    const body = found.body as Extract<CommitmentBody, { kind: 'choose' }>;
+    const m = modelOf(this.schema, r.concept) as Model;
+    const near = await this.withLater(await this.store.scan({ ids: [body.winner] }));
+    const winner = near.find((x) => x.id === body.winner);
+    if (!winner) return { kind: 'deferral', needs: 'records', missing: [body.winner] };
+    if (!(await this.o.access.may(key, 'read', winner.entity)))
+      return refuse('not-allowed', 'the record chosen is one this key may not read');
+    return {
+      kind: 'response',
+      standing: 'settled',
+      value: rowOf(new Held(this.schema, near), m, winner, true, false),
+      under: { kind: 'choose', subject, commitment: found.id },
+    };
+  }
+
+  private async ordered(
+    key: string,
+    r: Extract<ReadRequest, { op: 'aggregate' }>,
+    why: string,
+  ): Promise<ReadOutcome> {
+    const entity = r.args.where?.['entity'] as string;
+    if (!(await this.o.access.may(key, 'read', entity)))
+      return refuse('not-allowed', `this key may not read ${entity}`);
+    const subject = subjectOf({ kind: 'order', concept: r.concept, entity, cut: [] });
+    const ballot = await this.ballot(subject);
+    const found = this.settledBy(ballot);
+    if (found === null) {
+      const cut = this.nextOrder(ballot, await this.entries(r.concept, entity));
+      const proposal: CommitmentBody | null =
+        cut.length === 0 ? null : { kind: 'order', concept: r.concept, entity, cut };
+      return this.defer({ subject, proposal, concepts: [r.concept] }, why);
+    }
+    if ('kind' in found) return found;
+    const { cut } = found.body as Extract<CommitmentBody, { kind: 'order' }>;
+    const records = await this.store.scan({ ids: cut });
+    if (records.length < cut.length) return this.missing(cut, records);
+    return {
+      kind: 'response',
+      standing: 'settled',
+      value: this.replay(r, records, cut),
+      under: { kind: 'order', subject, commitment: found.id },
+    };
+  }
+
+  /** Applies entries in order, passing over one that would take the sum below its bound. */
+  private replay(
+    r: { readonly concept: string; readonly args: AggregateArgs },
+    records: readonly Rec[],
+    cut: readonly string[],
+  ): Record<string, unknown> {
+    const m = modelOf(this.schema, r.concept) as Model;
+    const { field, min } = m.bound as { field: string; min: number };
+    const byId = new Map(records.map((x) => [x.id, x]));
+    const counted: Rec[] = [];
+    const passedOver: string[] = [];
+    let sum = 0;
+    for (const id of cut) {
+      const x = byId.get(id);
+      if (!x) continue;
+      const next = sum + (x.body as Record<string, number>)[field]!;
+      if (next < min) passedOver.push(id);
+      else {
+        sum = next;
+        counted.push(x);
+      }
+    }
+    return { ...aggregates(m, counted, r.args, false), passedOver };
+  }
+
+  /** The order a signer could commit next: the longest order anyone attested to, then the rest. */
+  private nextOrder(ballot: Ballot, entries: readonly Rec[]): string[] {
+    const cuts = ballot.attests.map((a) => (a.body as { cut: readonly string[] }).cut);
+    const longest = cuts.reduce<readonly string[]>((a, b) => (b.length > a.length ? b : a), []);
+    const rest = new Held(this.schema, entries).records.filter((x) => !longest.includes(x.id));
+    return [...longest, ...rest.map((x) => x.id)];
+  }
+
+  private entries(concept: string, entity: string): Promise<Rec[]> {
+    const m = modelOf(this.schema, concept) as Model;
+    return this.store.scan({ concepts: [conceptKey(m.concept)], entities: [entity] });
+  }
+
+  /** The live records claiming a unique value, earliest first. */
+  private async claims(
+    key: string,
+    r: Extract<ReadRequest, { op: 'findUnique' }>,
+  ): Promise<{ claims: readonly Rec[]; m: Model; held: Held }> {
+    const [field, value] = Object.entries(r.args.where)[0] as [string, Scalar];
+    const m = modelOf(this.schema, r.concept) as Model;
+    const all = await this.store.scan({ concepts: [conceptKey(m.concept)] });
+    const held = new Held(this.schema, await this.readable(key, all));
+    const claims = held
+      .rows(m)
+      .filter((x) => held.isLive(x) && (x.body as Record<string, Scalar>)[field] === value);
+    return { claims, m, held };
+  }
+
+  private async proposeClose(
+    key: string,
+    scope: Scope,
+    name?: string,
+  ): Promise<{ subject: string; proposal: CommitmentBody | null; concepts: readonly string[] }> {
+    const records = await this.inScopeHeld(scope);
+    const cut = records.map((x) => x.id).sort();
+    // Unnamed, a close is named by what it closes, so two devices holding the same records agree.
+    const named = name ?? this.o.hash(canonicalJson([scope, cut]));
+    const whole = (await this.readable(key, records)).length === records.length;
+    return {
+      subject: `close:${named}`,
+      proposal: whole ? { kind: 'close', name: named, ...scope, cut } : null,
+      concepts: scope.concepts,
+    };
+  }
+
+  private defer(
+    d: { subject: string; proposal: CommitmentBody | null; concepts: readonly string[] },
+    why: string,
+  ): ReadOutcome {
+    const without = d.concepts.find((c) => !modelOf(this.schema, c)?.seal);
+    const seal = modelOf(this.schema, d.concepts[0] as string)?.seal;
+    if (without !== undefined || !seal)
+      return refuse(
+        'no-seal-rule',
+        `${why}, and ${without} names no one to settle it: give it a seal, or ask versions: 'all' or asHeld`,
+      );
+    return {
+      kind: 'deferral',
+      needs: d.subject.slice(0, d.subject.indexOf(':')) as CommitmentKind,
+      why,
+      awaits: d.subject,
+      seal: seal.kind,
+      proposal: d.proposal,
+    };
+  }
+
+  private missing(cut: readonly string[], held: readonly Rec[]): ReadOutcome {
+    const have = new Set(held.map((x) => x.id));
+    return { kind: 'deferral', needs: 'records', missing: cut.filter((id) => !have.has(id)) };
+  }
+
+  /** The commitment that settles a subject, `null` when none counts yet. */
+  private settledBy(ballot: Ballot): Rec<CommitmentBody> | Refusal | null {
+    const [first, ...rest] = counting(this.schema, ballot);
+    if (!first) return null;
+    const other = rest.find((c) => conflicts(c.body, first.body));
+    return other
+      ? refuse(
+          'conflicting-commitments',
+          `${first.id} and ${other.id} both count: a signer signed both`,
+        )
+      : first;
+  }
+
+  private async ballot(subject: string): Promise<Ballot> {
+    return ballotOf(await this.store.scan({ concepts: [COMMITMENT, ATTEST], entities: [subject] }));
+  }
+
+  private inScope(scope: Scope, r: Rec): boolean {
+    const name = this.names.get(r.concept);
+    return (
+      name !== undefined &&
+      scope.concepts.includes(name) &&
+      (scope.entities === null || scope.entities.includes(r.entity))
+    );
+  }
+
+  private inScopeHeld(scope: Scope): Promise<Rec[]> {
+    return this.store.scan({
+      concepts: scope.concepts.map((c) => conceptKey((modelOf(this.schema, c) as Model).concept)),
+      ...(scope.entities ? { entities: scope.entities } : {}),
+    });
+  }
+
+  /** The records a key may read. Access is judged now, never at a time the asker names. */
+  private async readable(key: string, records: readonly Rec[]): Promise<Rec[]> {
+    // A record without an entity is one this device cannot open, so it says nothing to anybody here.
+    const may = new Map([['', false]]);
+    for (const { entity } of records)
+      if (!may.has(entity)) may.set(entity, await this.o.access.may(key, 'read', entity));
+    return records.filter((r) => may.get(r.entity));
+  }
+
+  /** The records a read can depend on, those the key may not read left out before anything is computed. */
+  private async gather(key: string, r: ReadRequest): Promise<Held> {
+    const asOf = r.op === 'findUnique' ? undefined : r.args.asOf;
+    if (r.op === 'findUnique') {
+      const near = await this.withLater(
+        await this.store.scan({ ids: [r.args.where['id'] as string] }),
+      );
+      return new Held(this.schema, await this.readable(key, near));
+    }
+    return new Held(
+      this.schema,
+      await this.readable(key, await this.inScopeHeld(scopeOf(this.schema, r))),
+      asOf,
+    );
+  }
+
+  /** Records with the ones that replace or end them. */
+  private async withLater(records: readonly Rec[]): Promise<Rec[]> {
+    const later = await this.store.scan({ targets: records.map((x) => x.id) });
+    return [...new Map([...records, ...later].map((x) => [x.id, x])).values()];
+  }
+
+  // Writes. One at a time, so a stamp is never reused and a signer never signs two sides at once.
+
+  private alone<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(work, work);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  private stamp(): number {
+    this.last = Math.max(this.o.now(), this.last + 1);
+    return this.last;
+  }
+
+  /** The id a record's content gives it. */
+  idOf(r: Omit<Rec, 'id'>): string {
+    const { concept, author, stamp, entity, refs, body } = r;
+    return this.o.hash(canonicalJson({ concept, author, stamp, entity, refs, body }));
+  }
+
+  /** Why this key cannot write in this store, or `null`. A record is signed by the key that writes it, and by no other. */
+  private writerRefusal(key: string): Refusal | null {
+    const { signs } = this.store;
+    return signs && signs.author !== key
+      ? refuse(
+          'not-allowed',
+          signs.author === null
+            ? 'nobody can write in this log here'
+            : 'this log is signed by another key',
+        )
+      : null;
+  }
+
+  private async write(content: Omit<Rec, 'id' | 'stamp'>): Promise<Rec> {
+    const stamped = { ...content, stamp: this.stamp() };
+    const { signs } = this.store;
+    if (signs && stamped.concept !== COMMITMENT && stamped.concept !== ATTEST) {
+      const { author: _, ...said } = stamped;
+      return signs.add(said);
+    }
+    const r: Rec = { id: this.idOf(stamped), ...stamped };
+    await this.store.append([r]);
+    return r;
+  }
+
+  private effect(concept: string, r: Rec): WriteOutcome {
+    const m = modelOf(this.schema, concept) as Model;
+    const body = (r.body ?? {}) as Record<string, Scalar>;
+    return {
+      kind: 'effect',
+      record: r,
+      value: rowOf(new Held(this.schema, [r]), m, r, false),
+      awaits: isRow(r)
+        ? [
+            ...(m.unique ?? [])
+              .filter((f) => body[f] !== undefined)
+              .map((field) =>
+                subjectOf({
+                  kind: 'choose',
+                  concept,
+                  field,
+                  value: body[field] as Scalar,
+                  winner: '',
+                }),
+              ),
+            ...(m.bound ? [subjectOf({ kind: 'order', concept, entity: r.entity, cut: [] })] : []),
+          ]
+        : [],
+    };
+  }
+
+  private create(key: string, concept: string, a: CreateArgs): Promise<WriteOutcome> {
+    return this.alone(async () => {
+      const m = modelOf(this.schema, concept) as Model;
+      const { entity, ...data } = a.data;
+      const other = this.writerRefusal(key);
+      if (other) return other;
+      if (!(await this.o.access.may(key, 'write', entity)))
+        return refuse('not-allowed', `this key may not write ${entity}`);
+      const { body, refs } = split(m, data);
+      const why = bodyRefusal(m, body);
+      if (why) return refuse('bad-request', `args.data: ${why}`);
+      return this.effect(
+        concept,
+        await this.write({ concept: conceptKey(m.concept), author: key, entity, refs, body }),
+      );
+    });
+  }
+
+  private update(key: string, concept: string, a: UpdateArgs): Promise<WriteOutcome> {
+    return this.alone(async () => {
+      const m = modelOf(this.schema, concept) as Model;
+      const ids = [...new Set([a.where.id, ...(a.where.alsoReplaces ?? [])])];
+      const found = await this.rowsToChange(key, m, ids);
+      if ('kind' in found) return found;
+      const base = found[0] as Rec;
+      if (found.some((x) => x.entity !== base.entity))
+        return refuse('bad-request', 'args.where: the records are about different entities');
+      const { body: changed, refs: named } = split(m, a.data);
+      const roles = new Set(named.map((x) => x.role));
+      const refs = [
+        ...base.refs.filter((x) => x.role !== 'supersedes' && !roles.has(x.role)),
+        ...named,
+        ...ids.map((target) => ({ role: 'supersedes', target })),
+      ];
+      const body = { ...(base.body as object), ...changed };
+      return this.effect(
+        concept,
+        await this.write({
+          concept: base.concept,
+          author: key,
+          entity: base.entity,
+          refs,
+          body,
+        }),
+      );
+    });
+  }
+
+  private end(key: string, concept: string, id: string): Promise<WriteOutcome> {
+    return this.alone(async () => {
+      const found = await this.rowsToChange(key, modelOf(this.schema, concept) as Model, [id]);
+      if ('kind' in found) return found;
+      const { concept: c, entity } = found[0] as Rec;
+      const refs = [{ role: 'retracts', target: id }];
+      return this.effect(
+        concept,
+        await this.write({ concept: c, author: key, entity, refs, body: null }),
+      );
+    });
+  }
+
+  private async rowsToChange(
+    key: string,
+    m: Model,
+    ids: readonly string[],
+  ): Promise<Rec[] | Refusal> {
+    const other = this.writerRefusal(key);
+    if (other) return other;
+    const held = new Map((await this.store.scan({ ids })).map((x) => [x.id, x]));
+    const out: Rec[] = [];
+    for (const id of ids) {
+      const r = held.get(id);
+      // A record the key may not read is answered as one not held, so its existence is not told.
+      if (
+        !r ||
+        r.concept !== conceptKey(m.concept) ||
+        !isRow(r) ||
+        r.entity === '' ||
+        !(await this.o.access.may(key, 'read', r.entity))
+      )
+        return refuse('not-held', `no such record is held: ${id}`);
+      if (!(await this.o.access.may(key, 'write', r.entity)))
+        return refuse('not-allowed', `this key may not write ${r.entity}`);
+      out.push(r);
+    }
+    return out;
+  }
+
+  // Commitments.
+
+  /** Writes a commitment and the caller's attestation to it. */
+  commit(key: string, body: CommitmentBody): Promise<WriteOutcome<CommitmentBody>> {
+    return this.alone(async () => {
+      const why = this.writerRefusal(key) ?? (await this.attestRefusal(key, body));
+      if (why) return why;
+      const entity = subjectOf(body);
+      const record = await this.write({ concept: COMMITMENT, author: key, entity, refs: [], body });
+      await this.cosign(key, record);
+      return { kind: 'effect', record, value: body, awaits: [] };
+    });
+  }
+
+  /** Attests to a commitment another signer wrote. */
+  attest(key: string, commitment: string): Promise<WriteOutcome<CommitmentBody>> {
+    return this.alone(async () => {
+      const [c] = (await this.store.scan({
+        ids: [commitment],
+        concepts: [COMMITMENT],
+      })) as Rec<CommitmentBody>[];
+      if (!c) return refuse('not-held', `no such commitment is held: ${commitment}`);
+      const why = this.writerRefusal(key) ?? (await this.attestRefusal(key, c.body));
+      if (why) return why;
+      return { kind: 'effect', record: await this.cosign(key, c), value: c.body, awaits: [] };
+    });
+  }
+
+  private cosign(key: string, c: Rec): Promise<Rec> {
+    const refs = [{ role: 'cosigns', target: c.id }];
+    return this.write({ concept: ATTEST, author: key, entity: c.entity, refs, body: null });
+  }
+
+  /**
+   * Why a key may not attest: it is no signer, it lacks a record the commitment names, or it already
+   * attested to a conflicting one. The last is a single signer's own promise, read from its own
+   * records, so keeping it needs no one else; a key used on two devices has to share them first.
+   */
+  private async attestRefusal(key: string, body: CommitmentBody): Promise<Refusal | null> {
+    const bad = commitmentRefusal(this.schema, body);
+    if (bad) return refuse('bad-request', `the commitment ${bad}`);
+    const rules = rulesOf(this.schema, body);
+    if (!rules) return refuse('no-seal-rule', 'a concept it settles has no seal');
+    if (!rules.some((r) => signersOf(r).includes(key)))
+      return refuse('not-a-signer', 'this key signs for none of its concepts');
+    const cut = body.kind === 'choose' ? [body.winner] : body.cut;
+    const held = await this.store.scan({ ids: cut });
+    if (held.length < cut.length) return refuse('not-held', 'it names records this device lacks');
+    if (!held.every((r) => this.belongs(body, r)))
+      return refuse('bad-request', 'the commitment names a record it is not about');
+    const { attests } = await this.ballot(subjectOf(body));
+    return attests.some((a) => a.by === key && conflicts(a.body, body))
+      ? refuse('already-attested', 'this key already attested to a commitment that conflicts')
+      : null;
+  }
+
+  private belongs(body: CommitmentBody, r: Rec): boolean {
+    if (body.kind === 'close') return this.inScope(scopeOfClose(body), r);
+    if (this.names.get(r.concept) !== body.concept || !isRow(r)) return false;
+    return body.kind === 'order'
+      ? r.entity === body.entity
+      : (r.body as Record<string, Scalar>)[body.field] === body.value;
+  }
+
+  // Records from elsewhere.
+
+  /**
+   * Admits records that arrived, each judged on this device by the same rules a local write meets: a
+   * content id, a declared concept, a body and refs that fit it, its author's signature and its
+   * author's ability to write at its stamp. A record refused because its grant has not arrived is
+   * admitted when sent again after it.
+   */
+  admit(records: readonly Rec[]): Promise<Admitted> {
+    return this.alone(async () => {
+      if (this.store.signs)
+        throw new PenError(
+          'a log that signs its records takes others by `pull`, which checks them',
+        );
+      const good: Rec[] = [];
+      const refused: { id: string; reason: string }[] = [];
+      for (const r of records) {
+        const reason = shapeRefusal(r) ?? (await this.admitRefusal(r));
+        if (reason === null) good.push(r);
+        else refused.push({ id: String((r as Partial<Rec> | null)?.id), reason });
+      }
+      await this.store.append(good);
+      return { admitted: good.map((r) => r.id), refused };
+    });
+  }
+
+  private async admitRefusal(r: Rec): Promise<string | null> {
+    if (r.id !== this.idOf(r)) return 'its id is not its content';
+    if (!(await this.o.authentic(r))) return 'its author did not sign it';
+    if (r.concept === COMMITMENT) {
+      const why = commitmentRefusal(this.schema, r.body);
+      if (why) return `the commitment ${why}`;
+      return r.entity === subjectOf(r.body as CommitmentBody) && r.refs.length === 0
+        ? null
+        : 'the commitment is not filed under its subject';
+    }
+    if (r.concept === ATTEST)
+      return r.body === null && r.refs.length === 1 && r.refs[0]?.role === 'cosigns'
+        ? null
+        : 'an attestation cosigns one commitment and says nothing else';
+    const name = this.names.get(r.concept);
+    const m = name === undefined ? undefined : modelOf(this.schema, name);
+    if (!m) return `undeclared concept ${r.concept}`;
+    const why = refsRefusal(m, r) ?? (isRow(r) ? bodyRefusal(m, r.body) : null);
+    if (why) return why;
+    return (await this.o.access.may(r.author, 'write', r.entity, r.stamp))
+      ? null
+      : `its author may not write ${r.entity}, by the grants held here`;
+  }
+}
+
+/** Splits `data` into a body and the refs its `connect`s name. */
+function split(m: Model, data: Readonly<Record<string, unknown>>) {
+  const body: Record<string, unknown> = {};
+  const refs: { role: string; target: string }[] = [];
+  for (const [k, v] of Object.entries(data)) {
+    if (Object.hasOwn(m.fields, k)) body[k] = v;
+    else
+      refs.push({
+        role: (m.relations?.[k] as Relation).role,
+        target: (v as { connect: { id: string } }).connect.id,
+      });
+  }
+  return { body, refs };
+}
+
+function refsRefusal(m: Model, r: Rec): string | null {
+  const ones = Object.values(m.relations ?? {}).filter((x) => x.kind === 'one');
+  const count = (role: string): number => targets(r, role).length;
+  if (!isRow(r))
+    return m.delete && r.refs.length === 1 && r.body === null
+      ? null
+      : `${r.concept} records are not ended this way`;
+  for (const { role } of r.refs) {
+    if (role === 'supersedes' && m.update) continue;
+    if (!ones.some((x) => x.role === role)) return `role ${role} is not one of ${r.concept}`;
+    if (count(role) > 1) return `role ${role} names two records`;
+  }
+  return null;
+}
+
+/** Why something that arrived is not a record at all, or `null`. */
+function shapeRefusal(x: unknown): string | null {
+  if (typeof x !== 'object' || x === null) return 'is no record';
+  const r = x as Record<string, unknown>;
+  if (
+    ![r['id'], r['concept'], r['author'], r['entity']].every(
+      (v) => typeof v === 'string' && v !== '',
+    )
+  )
+    return 'is no record';
+  if (!Number.isSafeInteger(r['stamp']) || r['body'] === undefined) return 'is no record';
+  if (Object.keys(r).length !== 7) return 'has other keys than a record';
+  const ref = (y: unknown): boolean =>
+    typeof y === 'object' &&
+    y !== null &&
+    Object.keys(y).sort().join() === 'role,target' &&
+    Object.values(y).every((v) => typeof v === 'string' && v !== '');
+  return Array.isArray(r['refs']) && r['refs'].every(ref) ? null : 'its refs are malformed';
+}
