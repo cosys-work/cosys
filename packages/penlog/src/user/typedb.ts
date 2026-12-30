@@ -12,7 +12,7 @@ import type { Fetch } from '../kernel/remote.ts';
 import { inOrder, type Graph, type GraphQuery } from './graph.ts';
 
 /** What the database holds. */
-export const TYPEDB_SCHEMA = `define
+export const TYPEDB_SCHEMA: string = `define
 attribute pen_id, value string;
 attribute pen_kind, value string;
 attribute pen_role, value string;
