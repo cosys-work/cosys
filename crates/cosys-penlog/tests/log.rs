@@ -876,7 +876,7 @@ fn one_wrong_signature_among_many_is_found_and_named_and_nothing_is_kept_with_it
     assert_eq!(engine.range("").unwrap(), before);
     assert_eq!(open_rows(&redacting).len(), 600);
 
-    let key = Key::from_bytes([9; 32]);
+    let key = Key::random().unwrap();
     let mut records: Vec<Record> = many.iter().map(|d| seal(d, &signer(-1), &key).unwrap()).collect();
     let (good, bad) = (records[430].clone(), &mut records[431]);
     // Another record's signature, under the id that goes with it.

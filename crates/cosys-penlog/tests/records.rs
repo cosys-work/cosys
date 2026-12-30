@@ -64,7 +64,7 @@ proptest! {
     #[test]
     fn one_changed_byte_of_a_tile_never_gives_another_record_that_holds(at in any::<prop::sample::Index>(), to in any::<u8>()) {
         let draft = Draft { concept: "note@1".into(), stamp: 1, entity: "e".into(), refs: vec![], body: json!({ "n": 1 }) };
-        let record = seal(&draft, &ana(), &Key::from_bytes([3; 32])).unwrap();
+        let record = seal(&draft, &ana(), &Key::random().unwrap()).unwrap();
         let tile = Tile::pack(vec![record.clone()]).unwrap();
         let mut bytes = tile.bytes.clone();
         let at = at.index(bytes.len());
@@ -121,7 +121,7 @@ fn a_body_that_is_no_object_is_refused_and_not_a_crash() {
 
 fn seal_one() -> Record {
     let draft = Draft { concept: "note@1".into(), stamp: 1, entity: "e".into(), refs: vec![], body: json!(1) };
-    seal(&draft, &ana(), &Key::from_bytes([1; 32])).unwrap()
+    seal(&draft, &ana(), &Key::random().unwrap()).unwrap()
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn a_faulty_signer_is_found_out_and_reserved_names_are_refused() {
             })
         }
     }
-    let key = Key::from_bytes([1; 32]);
+    let key = Key::random().unwrap();
     let mut draft = Draft { concept: "note@1".into(), stamp: 1, entity: "e".into(), refs: vec![], body: json!(1) };
     assert_eq!(seal(&draft, &Faulty(ana()), &key), Err(Error::Refused(Refusal::AuthorDidNotSign)));
     draft.stamp = 1 << 53;

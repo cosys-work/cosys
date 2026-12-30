@@ -68,8 +68,8 @@ impl Cover {
         hex(&hmac(&self.names, content.as_bytes()))
     }
     fn nonce(&self, name: &str) -> XNonce {
-        let mut nonce = [0; 24];
-        nonce.copy_from_slice(&hmac(&self.nonces, name.as_bytes())[..24]);
+        let whole = hmac(&self.nonces, name.as_bytes());
+        let nonce: [u8; 24] = whole[..24].try_into().expect("24 bytes of 32");
         nonce.into()
     }
     fn seal(&self, name: &str, msg: &[u8]) -> Result<Vec<u8>, String> {
