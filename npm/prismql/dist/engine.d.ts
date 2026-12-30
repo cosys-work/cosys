@@ -141,9 +141,15 @@ export declare class Engine<const S extends Schema = Schema> {
     private inScopeHeld;
     /** The records a key may read. Access is judged now, never at a time the asker names. */
     private readable;
+    /** The records a key may read, and the closed ones, whose refs still count. */
+    private known;
+    /** Whether a key may read all of these, or could not learn more: a closed deletion or request says all it has to in its refs. */
+    private isWhole;
+    /** What was found by entity, with the closed records that replace or end it: they have no entity to be found by. */
+    private withClosed;
     /** The records a read can depend on, those the key may not read left out before anything is computed. */
     private gather;
-    /** Records with the ones that replace or end them. */
+    /** Records with the ones that replace or end them, and the requests those answer. `after` is given when it is held already. */
     private withLater;
     private alone;
     private stamp;

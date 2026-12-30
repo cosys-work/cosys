@@ -19,6 +19,26 @@ const answer = (rs: Rec[], q: ReadRequest, free: boolean): unknown =>
   evaluate(new Held(schema, once(rs), q.op === 'findUnique' ? undefined : q.args.asOf), q, free);
 
 describe('Complete CALM, read off the request', () => {
+  it('a record that is closed brings back nothing it replaced or ended', () => {
+    const r = mulberry32(12);
+    let later = 0;
+    for (let i = 0; i < 8000; i++) {
+      const all = once(gen.array(recordGen, 9)(r));
+      const shut = all.map((x) =>
+        r() < 0.4 ? { ...x, entity: '', body: { '@redacted': [] } } : x,
+      );
+      const [before, after] = [new Held(schema, all), new Held(schema, shut)];
+      expect(after.records.every((x) => x.entity !== '')).toBe(true);
+      for (const x of after.records)
+        for (const role of ['supersedes', 'retracts'] as const) {
+          const was = before.later(x, role);
+          expect(after.later(x, role)).toEqual(expect.arrayContaining(was));
+          later += was.length;
+        }
+    }
+    expect(later).toBeGreaterThan(1000);
+  });
+
   it('a read called free only ever extends its answer', () => {
     const r = mulberry32(11);
     let free = 0;

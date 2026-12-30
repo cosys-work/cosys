@@ -545,12 +545,12 @@ impl Log {
         self.signer.as_deref().ok_or(LogError::NoSigner)
     }
 
-    /// The door's answer, and before it the one rule of every log: a record that ends another answers a request for it, which
+    /// The door's answer, and before it the one rule of every log: a record ends one other, and answers a request for it, which
     /// is a record too. Its refs say so, and they are never sealed. To withdraw a grant is not to delete.
     fn may_write(&self, record: &Record) -> Verdict {
         let count = |role: &str| record.refs.iter().filter(|r| r.role == role).count();
-        if record.concept != "grant@1" && count("retracts") > 0 && count("answers") != 1 {
-            return Verdict::No("it ends a record, and names no request that it answers".into());
+        if record.concept != "grant@1" && count("retracts") > 0 && (count("retracts"), count("answers")) != (1, 1) {
+            return Verdict::No("it has to end one record and name one request that it answers".into());
         }
         self.door.may_write(record)
     }
@@ -1513,9 +1513,9 @@ mod tests {
             body: Value::Null,
         };
         let id = log.append(&[draft("reading@1", &[])]).unwrap().remove(0);
-        for refs in [vec![("retracts", id.as_str())], vec![("retracts", &id), ("answers", "a"), ("answers", "b")]] {
+        for refs in [vec![("retracts", id.as_str())], vec![("retracts", &id), ("answers", "a"), ("answers", "b")], vec![("retracts", &id), ("retracts", "b"), ("answers", "a")]] {
             let bad = log.append(&[draft("reading@1", &refs)]);
-            assert!(matches!(bad, Err(LogError::Refused(_, why)) if why.contains("names no request")));
+            assert!(matches!(bad, Err(LogError::Refused(_, why)) if why.contains("one request")));
             // The same of one that was sent.
             let mut sent = log.scan(&Scan::default()).unwrap().remove(0).record;
             sent.refs = refs.iter().map(|&r| r.into()).collect();

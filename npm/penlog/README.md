@@ -108,7 +108,8 @@ The door is asked first, and then the kind, about each record that is written he
 - A record that ends another has no body, as `delete` of `@cosys/prismql` writes it. It is refused, unless its kind has
   `delete: true`. In Rust that is `deletable()`.
 - Any log, with kinds or without, refuses a record that `retracts` another and does not name one request that it `answers`. The request is a
-  record as well, [on an administrative or legal basis](../prismql/README.md#delete-at-a-request). A grant is withdrawn without one.
+  record as well, [on an administrative or legal basis](../prismql/README.md#delete-at-a-request). A grant is withdrawn without one. Read such a concept through
+  PrismQL: the readers here, such as `heads`, leave out what was superseded, and still show what was ended.
 - Changes of membership, seals and stamps need no kind. Their body is empty.
 
 In Rust a kind is a type of yours that serde reads: `RecordKind::of::<Visit>("visit@1")`, and `Kinds` makes a door of them.

@@ -464,10 +464,14 @@ describe('sharing', () => {
       refs: roles.map((role) => ({ role, target: role === 'answers' ? ask.id : first.id })),
       body: null,
     });
-    const refused = [end('retracts'), end('retracts', 'answers', 'answers')];
+    const refused = [
+      end('retracts'),
+      end('retracts', 'answers', 'answers'),
+      end('retracts', 'retracts', 'answers'),
+    ];
     for (const bad of refused) {
       const log = new Log({ engine: memoryEngine(), door });
-      await expect(log.append([first, ask, bad])).rejects.toThrow('names no request');
+      await expect(log.append([first, ask, bad])).rejects.toThrow('one request');
       expect(await log.scan({})).toEqual([]);
       const { id, bytes } = encodeTile([first, ask, bad]);
       const { since: _, ...listed } = memoryRemote();

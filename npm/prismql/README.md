@@ -227,7 +227,7 @@ await desk.visit.findMany({ asHeld: true }); // => { standing: 'as-held', value:
 ```
 
 The request has to be about the same entity. Where the deletion arrives on a device before its request, the record stays in view
-until the request comes. Decide in `access`, and in a log's door, who may write a request and on which basis.
+until the request comes. Once ended it stays so, also when the request or the deletion is redacted later. Decide in `access`, and in a log's door, who may write a request and on which basis.
 
 Over PenLog, `delete` is always a name, and the log refuses a record that ends another without naming a request, also one that was sent.
 Over your own two tables `delete: true` ends a record without one. In both, what was ended is still held and `versions: 'all'` shows it. To take away what

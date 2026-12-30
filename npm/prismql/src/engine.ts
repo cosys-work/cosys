@@ -22,7 +22,15 @@ import {
   type SealKind,
 } from '@cosys/meta';
 
-import { covers, needOf, scopeOf, type CommitmentKind, type Need, type Scope } from './calm';
+import {
+  conceptsRead,
+  covers,
+  needOf,
+  scopeOf,
+  type CommitmentKind,
+  type Need,
+  type Scope,
+} from './calm';
 import {
   ballotOf,
   commitmentRefusal,
@@ -35,7 +43,7 @@ import {
   type Ballot,
   type CommitmentBody,
 } from './commitment';
-import { aggregates, evaluate, Held, isRow, rowOf, type Row } from './evaluate';
+import { aggregates, evaluate, Held, isClosed, isRow, rowOf, type Row } from './evaluate';
 import { canonicalJson } from './json';
 import {
   type AggregateArgs,
@@ -52,6 +60,7 @@ import {
   ATTEST,
   bodyRefusal,
   COMMITMENT,
+  hasLater,
   type Model,
   modelOf,
   type Relation,
@@ -276,10 +285,10 @@ export class Engine<const S extends Schema = Schema> {
     if (need.standing === 'commitment' && need.kind === 'choose') {
       const { claims, m, held } = await this.claims(key, r as never);
       const first = claims[0];
-      return respond(first ? rowOf(held, m, first, true, false) : null, held.records);
+      return respond(first ? rowOf(held, m, first, true, false) : null, held.seen);
     }
     const held = await this.gather(key, r);
-    return respond(evaluate(held, r, false), held.records);
+    return respond(evaluate(held, r, false), held.seen);
   }
 
   private async underClose(
@@ -299,7 +308,10 @@ export class Engine<const S extends Schema = Schema> {
     const cut = await this.store.scan({ ids: body.cut });
     if (cut.length < body.cut.length) return this.missing(body.cut, cut);
     const records = cut.filter((x) => this.inScope(scope, x));
-    if ((await this.readable(key, records)).length < records.length)
+    const reads = conceptsRead(this.schema, r);
+    const shown = (x: Rec): boolean => isRow(x) && reads.has(this.names.get(x.concept) as string);
+    // The answer stays exact without what a closed record held, unless the read shows its concept.
+    if (!(await this.isWhole(key, scope, records)) || records.some((x) => isClosed(x) && shown(x)))
       return refuse('not-allowed', `${name} covers records this key may not read`);
     return {
       kind: 'response',
@@ -330,7 +342,7 @@ export class Engine<const S extends Schema = Schema> {
     const near = await this.withLater(await this.store.scan({ ids: [body.winner] }));
     const winner = near.find((x) => x.id === body.winner);
     if (!winner) return { kind: 'deferral', needs: 'records', missing: [body.winner] };
-    if (!(await this.o.access.may(key, 'read', winner.entity)))
+    if (isClosed(winner) || !(await this.o.access.may(key, 'read', winner.entity)))
       return refuse('not-allowed', 'the record chosen is one this key may not read');
     return {
       kind: 'response',
@@ -361,6 +373,8 @@ export class Engine<const S extends Schema = Schema> {
     const { cut } = found.body as Extract<CommitmentBody, { kind: 'order' }>;
     const records = await this.store.scan({ ids: cut });
     if (records.length < cut.length) return this.missing(cut, records);
+    if (records.some(isClosed))
+      return refuse('not-allowed', 'the order covers records that are closed here');
     return {
       kind: 'response',
       standing: 'settled',
@@ -415,7 +429,7 @@ export class Engine<const S extends Schema = Schema> {
     const [field, value] = Object.entries(r.args.where)[0] as [string, Scalar];
     const m = modelOf(this.schema, r.concept) as Model;
     const all = await this.store.scan({ concepts: [conceptKey(m.concept)] });
-    const held = new Held(this.schema, await this.readable(key, all));
+    const held = new Held(this.schema, await this.known(key, await this.withLater(all, all)));
     const claims = held
       .rows(m)
       .filter((x) => held.isLive(x) && (x.body as Record<string, Scalar>)[field] === value);
@@ -427,11 +441,11 @@ export class Engine<const S extends Schema = Schema> {
     scope: Scope,
     name?: string,
   ): Promise<{ subject: string; proposal: CommitmentBody | null; concepts: readonly string[] }> {
-    const records = await this.inScopeHeld(scope);
+    const records = await this.withClosed(scope, await this.inScopeHeld(scope));
     const cut = records.map((x) => x.id).sort();
     // Unnamed, a close is named by what it closes, so two devices holding the same records agree.
     const named = name ?? this.o.hash(canonicalJson([scope, cut]));
-    const whole = (await this.readable(key, records)).length === records.length;
+    const whole = await this.isWhole(key, scope, records);
     return {
       subject: `close:${named}`,
       proposal: whole ? { kind: 'close', name: named, ...scope, cut } : null,
@@ -487,7 +501,8 @@ export class Engine<const S extends Schema = Schema> {
     return (
       name !== undefined &&
       scope.concepts.includes(name) &&
-      (scope.entities === null || scope.entities.includes(r.entity))
+      // Of a closed record nobody can tell, so it is kept and the read decides.
+      (scope.entities === null || isClosed(r) || scope.entities.includes(r.entity))
     );
   }
 
@@ -507,6 +522,34 @@ export class Engine<const S extends Schema = Schema> {
     return records.filter((r) => may.get(r.entity));
   }
 
+  /** The records a key may read, and the closed ones, whose refs still count. */
+  private async known(key: string, records: readonly Rec[]): Promise<Rec[]> {
+    return [...(await this.readable(key, records)), ...records.filter(isClosed)];
+  }
+
+  /** Whether a key may read all of these, or could not learn more: a closed deletion or request says all it has to in its refs. */
+  private async isWhole(key: string, scope: Scope, records: readonly Rec[]): Promise<boolean> {
+    const requests = scope.concepts.flatMap((c) => {
+      const asked = modelOf(this.schema, c)?.delete;
+      return typeof asked === 'string' ? [asked] : [];
+    });
+    const enough = records.filter(
+      (x) => isClosed(x) && (!isRow(x) || requests.includes(this.names.get(x.concept) as string)),
+    );
+    return (await this.readable(key, records)).length + enough.length === records.length;
+  }
+
+  /** What was found by entity, with the closed records that replace or end it: they have no entity to be found by. */
+  private async withClosed(scope: Scope, records: readonly Rec[]): Promise<readonly Rec[]> {
+    if (
+      scope.entities === null ||
+      !scope.concepts.some((c) => hasLater(modelOf(this.schema, c) as Model))
+    )
+      return records;
+    const all = await this.withLater(records);
+    return all.filter((x) => isClosed(x) || this.inScope(scope, x));
+  }
+
   /** The records a read can depend on, those the key may not read left out before anything is computed. */
   private async gather(key: string, r: ReadRequest): Promise<Held> {
     const asOf = r.op === 'findUnique' ? undefined : r.args.asOf;
@@ -514,18 +557,16 @@ export class Engine<const S extends Schema = Schema> {
       const near = await this.withLater(
         await this.store.scan({ ids: [r.args.where['id'] as string] }),
       );
-      return new Held(this.schema, await this.readable(key, near));
+      return new Held(this.schema, await this.known(key, near));
     }
-    return new Held(
-      this.schema,
-      await this.readable(key, await this.inScopeHeld(scopeOf(this.schema, r))),
-      asOf,
-    );
+    const scope = scopeOf(this.schema, r);
+    const records = await this.withClosed(scope, await this.inScopeHeld(scope));
+    return new Held(this.schema, await this.known(key, records), asOf);
   }
 
-  /** Records with the ones that replace or end them. */
-  private async withLater(records: readonly Rec[]): Promise<Rec[]> {
-    const later = await this.store.scan({ targets: records.map((x) => x.id) });
+  /** Records with the ones that replace or end them, and the requests those answer. `after` is given when it is held already. */
+  private async withLater(records: readonly Rec[], after?: readonly Rec[]): Promise<Rec[]> {
+    const later = after ?? (await this.store.scan({ targets: records.map((x) => x.id) }));
     const ids = later.flatMap((x) => targets(x, 'answers'));
     const requests = ids.length > 0 ? await this.store.scan({ ids }) : [];
     return [...new Map([...records, ...later, ...requests].map((x) => [x.id, x])).values()];

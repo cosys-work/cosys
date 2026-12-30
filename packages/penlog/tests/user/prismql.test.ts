@@ -9,6 +9,8 @@ import {
   Engine,
   type Access,
   type HasStore,
+  type Outcome,
+  type WriteOutcome,
   tupleAccess,
 } from '@cosys/prismql';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -31,6 +33,7 @@ const schema = defineSchema({
     concept: { ...about, name: 'sensor', archetype: 'categorical' },
     fields: { name: { type: 'string' } },
     unique: ['name'],
+    delete: 'deletionRequest',
     seal,
   },
   reading: {
@@ -208,6 +211,85 @@ describe('PrismQL over the log that PenLog.open gives', () => {
       ]),
     ).rejects.toThrow('place is missing');
     expect(await log.scan({})).toEqual([]);
+  });
+
+  it('brings back nothing that was deleted or replaced when a record behind it is closed', async () => {
+    const log = await sealedLog();
+    const prism = over(log);
+    const db = clientOf(prism, ana.author);
+    const id = (o: Outcome | WriteOutcome<unknown>): string => {
+      if (o.kind !== 'effect') throw new Error(JSON.stringify(o));
+      return o.record.id;
+    };
+    const [first, second] = [
+      id(await db.reading.create(roof(1))),
+      id(await db.reading.create(roof(2))),
+    ];
+    id(await db.reading.create(roof(3)));
+    const newer = id(await db.reading.update({ where: { id: second }, data: { degrees: 4 } }));
+    const request = id(
+      await db.deletionRequest.create({
+        data: { entity: 'house:1', basis: 'legal', reason: 'an order' },
+      }),
+    );
+    const ended = id(await db.reading.delete({ where: { id: first }, request }));
+    const slot = { entity: 'desk:1', name: 'nine' };
+    const sensor = id(await db.sensor.create({ data: slot }));
+    const ask = { entity: 'desk:1', basis: 'administrative', reason: 'twice' } as const;
+    const other = id(await db.deletionRequest.create({ data: ask }));
+    id(await db.sensor.delete({ where: { id: sensor }, request: other }));
+
+    const shown = async (from = db): Promise<unknown[]> => {
+      const all = await from.reading.findMany({ asHeld: true });
+      const one = await from.reading.findMany({ where: { entity: 'house:1' }, asHeld: true });
+      if (all.kind !== 'response' || one.kind !== 'response') throw new Error('it was refused');
+      expect(one.value).toEqual(all.value);
+      return all.value.map((r) => r.degrees);
+    };
+    const month = { where: { entity: 'house:1' }, _count: true, under: 'month' } as const;
+    const close = async (): Promise<void> => {
+      const open = await db.reading.aggregate(month);
+      if (open.kind !== 'deferral' || open.needs === 'records' || !open.proposal)
+        throw new Error(JSON.stringify(open));
+      id(await prism.commit(ana.author, open.proposal));
+    };
+    const free = { where: { name: 'nine' }, asHeld: true } as const;
+    expect(await shown()).toEqual([3, 4]);
+    expect(await db.sensor.findUnique(free)).toMatchObject({ value: null });
+    await close();
+
+    await log.redact([request, other], { stamp: ++now });
+    expect(await shown()).toEqual([3, 4]);
+    expect(await db.reading.aggregate(month)).toMatchObject({ value: { _count: 2 } });
+    expect(await db.sensor.findUnique(free)).toMatchObject({ value: null });
+    // Another close can still be proposed and signed without the request.
+    const again = await db.reading.aggregate({ ...month, under: 'again' });
+    if (again.kind !== 'deferral' || again.needs === 'records' || !again.proposal)
+      throw new Error(JSON.stringify(again));
+    id(await prism.commit(ana.author, again.proposal));
+    expect(await db.reading.aggregate({ ...month, under: 'again' })).toMatchObject({
+      value: { _count: 2 },
+    });
+
+    await log.redact([ended], { stamp: ++now });
+    expect(await shown()).toEqual([3, 4]);
+    expect(await db.reading.findUnique({ where: { id: first } })).toMatchObject({
+      value: { endedBy: [ended] },
+    });
+    expect(await db.reading.aggregate(month)).toMatchObject({ value: { _count: 2 } });
+
+    // A device that can open the readings, and neither the deletion nor its request.
+    const remote = memoryRemote();
+    await log.push(remote);
+    const phone = await sealedLog(bina);
+    await phone.pull(remote);
+    await phone.accept(await log.keys([first, second, newer]));
+    expect(await shown(clientOf(over(phone), bina.author))).toEqual([4]);
+
+    // The newer version goes, and the old one does not return. The exact count can no longer be told.
+    await log.redact([newer], { stamp: ++now });
+    expect(await shown()).toEqual([3]);
+    expect(await db.reading.aggregate(month)).toMatchObject({ code: 'not-allowed' });
   });
 
   it('shows nobody a record that it cannot open, whatever the access rule says', async () => {
