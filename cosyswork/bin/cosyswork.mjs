@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 
 import { GROUPS, find, isCrate } from '../src/catalogue.mjs';
 import { installCommands, managerOf, runnerOf } from '../src/project.mjs';
+import { hasPlugin, NX_VERSION, nxJson, stepsOf } from '../src/nx.mjs';
 import { copyStarter } from '../src/starter.mjs';
 import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.mjs';
 
@@ -17,11 +18,12 @@ const HELP = `cosyswork: build peer-to-peer, local-first apps with the @cosys li
   cosyswork add <library...>      install libraries and give your agent their skills
   cosyswork skills [--force]      copy the skills of every installed library again
   cosyswork check                 fail if a skill is missing, out of date or edited
+  cosyswork cache [script]        run a check script's steps side by side with Nx, and skip what has not changed
 
   --rx                             with --ui: the screens in ReactiveScript, which is experimental
   --with <npm|pnpm|yarn|bun|deno>  the package manager, when the lockfile, or how you ran this, does not say
   --dir <folder>                   where skills go, when it is not .claude/skills or .agents/skills
-  --dry-run                        with new and add: print the commands and run nothing
+  --dry-run                        with new, add and cache: print the commands and run nothing
 `;
 
 const fail = (message) => {
@@ -134,12 +136,45 @@ async function add() {
   }
 }
 
+function cache() {
+  const at = (name) => join(root, name);
+  if (!existsSync(at('package.json'))) fail('no package.json here');
+  const { scripts = {} } = JSON.parse(readFileSync(at('package.json'), 'utf8'));
+  const chain = names[0] ?? ['check', 'test'].find((name) => Object.hasOwn(scripts, name));
+  if (chain === undefined || !Object.hasOwn(scripts, chain))
+    fail(`name the script that runs your checks, one of: ${Object.keys(scripts).join(', ') || 'package.json has none'}`);
+  const existing = existsSync(at('nx.json')) ? JSON.parse(readFileSync(at('nx.json'), 'utf8')) : null;
+  if (existing !== null && hasPlugin(existing)) return console.log('nx.json has cosyswork/nx already; its options are there to edit');
+
+  const manager = values.with ?? managerOf(root);
+  const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  const dev = { npm: ['install', '--save-dev', '--save-exact'], pnpm: ['add', '-D', '-E'], yarn: ['add', '-D', '-E'], bun: ['add', '-d', '-E'] }[manager];
+  if (dev === undefined) fail('Nx needs npm, pnpm, yarn or bun');
+  // pnpm and Yarn refuse to add to the root of a workspace unless they are told it is meant.
+  const workspace = existsSync(at('pnpm-workspace.yaml')) && manager === 'pnpm' ? ['-w'] : [];
+  const install = [...dev, ...workspace, `nx@${NX_VERSION}`, `cosyswork@${version}`];
+  console.log(`$ ${manager} ${install.join(' ')}`);
+  if (!values['dry-run']) {
+    const { status, error } = spawnSync(manager, install, { stdio: 'inherit', cwd: root });
+    if (status !== 0) fail(error ? `${manager}: ${error.message}` : `${manager} exited with ${status}`);
+  }
+  const json = nxJson(scripts, chain, existing);
+  if (values['dry-run']) return console.log(`write nx.json:\n${JSON.stringify(json, null, 2)}`);
+  writeFileSync(at('nx.json'), `${JSON.stringify(json, null, 2)}\n`);
+  const ignored = existsSync(at('.gitignore')) ? readFileSync(at('.gitignore'), 'utf8') : '';
+  if (!/^\/?\.nx\/?$/m.test(ignored)) writeFileSync(at('.gitignore'), `${ignored}${ignored === '' || ignored.endsWith('\n') ? '' : '\n'}.nx/\n`);
+  const steps = stepsOf(scripts[chain], scripts, [chain]);
+  console.log(`\nwrote nx.json. Run your checks with: npx nx ${chain}`);
+  console.log(steps.length > 0 ? `${steps.length} steps run side by side, and one that passed on the same files is skipped.` : `"${chain}" is one step; split it into scripts joined by && to run them side by side.`);
+  console.log('The cache stays on this machine. A step that needs the network or the time belongs under "uncached" in nx.json.');
+}
+
 if (values.version) {
   console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
 } else if (values.help || !command) {
   console.log(HELP);
 } else {
-  const run = { new: create, list, add, skills: () => skills(), check }[command] ?? fail(`no command called ${command}\n\n${HELP}`);
+  const run = { new: create, list, add, skills: () => skills(), check, cache }[command] ?? fail(`no command called ${command}\n\n${HELP}`);
   try {
     await run();
   } catch (error) {

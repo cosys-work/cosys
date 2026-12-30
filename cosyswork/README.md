@@ -42,6 +42,7 @@ the project does not show which you use. Name another folder with `--dir`.
 | `cosyswork add <library...>` | Installs with your package manager and copies the skills. `--dry-run` prints the commands and runs nothing. |
 | `cosyswork skills` | Copies the skills again, in the versions installed. Run it after an upgrade. |
 | `cosyswork check` | Exits with 1 when a skill is missing, out of date or edited, for use in CI. |
+| `cosyswork cache [script]` | Runs the steps of a check script side by side with Nx, and skips the ones whose files have not changed. |
 
 A skill comes out of the package you installed, so it describes the version you have. On Deno it comes
 from JSR. If you edit a skill, `cosyswork skills` keeps your version unless you pass `--force`.
@@ -56,6 +57,8 @@ from JSR. If you edit a skill, `cosyswork skills` keeps your version unless you 
 | --- | --- |
 | [`@cosys/record`](https://jsr.io/@cosys/record) | Shapes for an append-only record: the kinds of row an app writes, corrections, deletions, references and views. |
 | [`@cosys/meta`](https://jsr.io/@cosys/meta) | Logs that merge the same way on every device, and a way to ask whether an answer needs people to coordinate. |
+| [`@cosys/penlog`](https://jsr.io/@cosys/penlog) | A database of signed, encrypted records that can be redacted and merged in any order, on SQLite, Postgres, RocksDB or DuckDB. |
+| [`@cosys/prismql`](https://jsr.io/@cosys/prismql) | Questions and writes over such a log with Prisma's operation names, as typed JSON. |
 | [`@cosys/cbor`](https://jsr.io/@cosys/cbor) | Deterministic CBOR, so two devices that agree on a value agree on the bytes they hash and sign. |
 | [`@cosys/macer`](https://jsr.io/@cosys/macer) | Record types and codecs generated from a Lean specification, with validity checks and JSON. |
 
@@ -100,6 +103,31 @@ from JSR. If you edit a skill, `cosyswork skills` keeps your version unless you 
 | [`@cosys/patro`](https://jsr.io/@cosys/patro) | Bikram Sambat dates, the Nepali calendar: conversion, month lengths and fiscal years. |
 
 <!-- catalogue:end -->
+
+## Faster checks
+
+Most repositories have a script that runs everything before a push:
+
+```json
+"check": "npm run lint && npm run typecheck && npm test -w api && npm test -w web"
+```
+
+`npx cosyswork cache` installs [Nx](https://nx.dev) and writes an `nx.json` that makes a task of each step.
+Run them with `npx nx check`. They run side by side, and a step that passed before on the same files is
+skipped. With another script, name it: `npx cosyswork cache verify`.
+
+- A step that names workspaces reads those, everything they depend on, the manifests and the lockfile.
+  This works with the workspaces of npm, pnpm, Yarn and Bun.
+- A step that names none is set to read the whole repository, under `reads` in `nx.json`. Give it `paths` or `workspaces` in
+  place of `everything` to run it less often.
+- List a step under `uncached` when its answer can change while the files do not, such as one that asks a server.
+- A step you add later that names no workspace runs every time until `reads` says what it needs.
+- A test that reads a file outside its workspace and its dependencies needs that file in `reads`. Otherwise a
+  change to the file does not run the test.
+
+The cache stays on your machine: a new `nx.json` turns off Nx Cloud and Nx's analytics. In a repository that has an
+`nx.json`, only the plugin and a named input called `files` are added. The plugin is `cosyswork/nx`, tested with
+the Nx version it installs, and every week with the newest one.
 
 ## Where they run
 

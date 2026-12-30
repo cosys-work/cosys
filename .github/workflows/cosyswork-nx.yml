@@ -1,0 +1,37 @@
+# `cosyswork/nx`, the plugin that `cosyswork cache` sets up, against a real Nx: the version it installs
+# when the toolkit changes, and the newest one every week, so a release of Nx that breaks it is noticed.
+name: cosyswork and Nx
+
+on:
+  pull_request:
+    paths: ['cosyswork/**', '.github/workflows/cosyswork-nx.yml']
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nx:
+    name: 'Nx ${{ matrix.nx }}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        nx: [tested, latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: The plugin's own tests
+        run: node --test test/nx.test.mjs
+        working-directory: cosyswork
+
+      - name: The steps run, are cached, and run again when what they read changes
+        run: node test/nx-real.mjs ${{ matrix.nx == 'latest' && 'latest' || '' }}
+        working-directory: cosyswork

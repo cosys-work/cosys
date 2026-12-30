@@ -1,16 +1,18 @@
 {
   "name": "cosyswork",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "The toolkit for building peer-to-peer, local-first apps with the @cosys libraries and your coding agent: a catalogue, an installer and the skills that teach an agent each library.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": { "cosyswork": "bin/cosyswork.mjs" },
+  "exports": { "./nx": "./src/nx.mjs", "./package.json": "./package.json" },
   "files": ["bin", "src", "skills", "starter", "starter-ui", "catalogue.json", "README.md", "LICENSE"],
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "test:example": "node test/example.mjs",
     "test:starter": "node test/starter.mjs",
+    "test:nx": "node test/nx-real.mjs",
     "catalogue": "node src/catalogue-doc.mjs"
   },
   "keywords": ["local-first", "p2p", "agent-skills", "cosys"],

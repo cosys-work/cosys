@@ -19,6 +19,8 @@ each library has a skill of its own with the details.
 | --- | --- |
 | [`@cosys/record`](https://jsr.io/@cosys/record) | Shapes for an append-only record: the kinds of row an app writes, corrections, deletions, references and views. |
 | [`@cosys/meta`](https://jsr.io/@cosys/meta) | Logs that merge the same way on every device, and a way to ask whether an answer needs people to coordinate. |
+| [`@cosys/penlog`](https://jsr.io/@cosys/penlog) | A database of signed, encrypted records that can be redacted and merged in any order, on SQLite, Postgres, RocksDB or DuckDB. |
+| [`@cosys/prismql`](https://jsr.io/@cosys/prismql) | Questions and writes over such a log with Prisma's operation names, as typed JSON. |
 | [`@cosys/cbor`](https://jsr.io/@cosys/cbor) | Deterministic CBOR, so two devices that agree on a value agree on the bytes they hash and sign. |
 | [`@cosys/macer`](https://jsr.io/@cosys/macer) | Record types and codecs generated from a Lean specification, with validity checks and JSON. |
 
@@ -66,6 +68,9 @@ each library has a skill of its own with the details.
 
 Add what you need, and its skill, with `npx cosyswork add peer qr`. Read the library's skill before
 you write code against it.
+
+When a repository's checks are slow, `npx cosyswork cache` runs the steps of its check script side by side with Nx
+and skips those whose files have not changed. The package's README says which steps need `reads` or `uncached`.
 
 ## Start from the starter
 

@@ -5,6 +5,8 @@
       "libraries": [
         { "name": "@cosys/record", "skill": "cosys-record", "helps": "Shapes for an append-only record: the kinds of row an app writes, corrections, deletions, references and views." },
         { "name": "@cosys/meta", "skill": "cosys-meta", "helps": "Logs that merge the same way on every device, and a way to ask whether an answer needs people to coordinate." },
+        { "name": "@cosys/penlog", "skill": "cosys-penlog", "helps": "A database of signed, encrypted records that can be redacted and merged in any order, on SQLite, Postgres, RocksDB or DuckDB." },
+        { "name": "@cosys/prismql", "skill": "cosys-prismql", "helps": "Questions and writes over such a log with Prisma's operation names, as typed JSON." },
         { "name": "@cosys/cbor", "skill": "cosys-cbor", "helps": "Deterministic CBOR, so two devices that agree on a value agree on the bytes they hash and sign." },
         { "name": "@cosys/macer", "skill": "cosys-macer", "helps": "Record types and codecs generated from a Lean specification, with validity checks and JSON." }
       ]
