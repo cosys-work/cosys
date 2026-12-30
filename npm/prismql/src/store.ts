@@ -21,6 +21,7 @@ export interface Scan {
   readonly targets?: readonly string[];
 }
 
+/** Where records are kept. Records are only ever added. */
 export interface Store {
   /**
    * Adds records. A record already held is a no-op, so a retry is safe. A different record under a
@@ -36,6 +37,7 @@ export interface Store {
   readonly signs?: SigningStore;
 }
 
+/** The part of a store that signs and names what it is given. */
 export interface SigningStore {
   /** The one key that writes here, or `null` where nothing can be written. */
   readonly author: string | null;
@@ -46,6 +48,7 @@ export interface SigningStore {
 /** What PrismQL can be given to keep its records in: a store, or anything that has one, as every open PenLog does. */
 export type HasStore = Store | { readonly store: Store };
 
+/** The store itself, of whichever of the two was given. */
 export const storeOf = (x: HasStore): Store => ('store' in x ? x.store : x);
 
 /** The scan as a test on one record: what every backend's answer is compared with. */

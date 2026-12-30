@@ -7,9 +7,9 @@
  */
 import type { Part, Readable } from '../kernel/log.js';
 import type { Tile } from '../kernel/tile.js';
-import { type Among, type AsHeld, type Settled } from './answer.js';
+import { type Among, type AnyVersion, type AsHeld, type Current, type Now, type Settled } from './answer.js';
 export type Metric = 'l2' | 'cosine' | 'dot';
-export interface VectorQuery extends Omit<Among, 'to'> {
+export interface VectorQuery extends Omit<Among, 'to'>, Current {
     readonly concept: string;
     readonly path: string;
     readonly to: ArrayLike<number>;
@@ -17,6 +17,9 @@ export interface VectorQuery extends Omit<Among, 'to'> {
     readonly metric?: Metric;
     /** Stamps up to and with this. */
     readonly until?: number;
+}
+export interface WithinQuery extends VectorQuery {
+    readonly distance: number;
 }
 export interface Hit {
     readonly id: string;
@@ -42,10 +45,13 @@ export interface Quick {
 }
 /** The `k` nearest rows. */
 export declare function nearestOf(parts: readonly Part[], q: VectorQuery, k: number, measure?: number): Candidate[];
-/** Every vector at most this far away. A later record adds to them and takes none back. */
-export declare function within(log: Readable, q: VectorQuery & {
-    readonly distance: number;
-}): Promise<Settled<Hit[]>>;
+/**
+ * Every vector at most this far away. A later record adds to them and takes none back, unless only the
+ * current ones are asked for.
+ */
+export declare function within(log: Readable, q: WithinQuery & Now): Promise<AsHeld<Hit[]>>;
+export declare function within(log: Readable, q: WithinQuery & AnyVersion): Promise<Settled<Hit[]>>;
+export declare function within(log: Readable, q: WithinQuery): Promise<Settled<Hit[]> | AsHeld<Hit[]>>;
 /** The `k` nearest here. A nearer one may still arrive, so the answer names what it was read from. */
 export declare function nearest(log: Readable, q: VectorQuery & Quick & {
     readonly k: number;

@@ -9,9 +9,12 @@
  * @module
  */
 import type { Readable } from '../kernel/log.js';
-import { type AsHeld, type Settled } from './answer.js';
-/** An array kept as blocks: each record holds one, and says where its first cell lies. */
-export interface Grid {
+import { type AnyVersion, type AsHeld, type Current, type Now, type Settled } from './answer.js';
+/**
+ * An array kept as blocks: each record holds one, and says where its first cell lies. With `current`, a block
+ * that supersedes another takes its place, so a new version repeats only the blocks that changed.
+ */
+export interface Grid extends Current {
     readonly concept: string;
     /** For each axis, the path of the whole number where a block begins, and the block's length. */
     readonly axes: readonly {
@@ -36,7 +39,9 @@ export interface Slice extends Dense {
     readonly contested: readonly (readonly [string, string])[];
 }
 /** The cells inside a box. Blocks outside it are not read. */
-export declare function slice(log: Readable, grid: Grid, box: Box): Promise<Settled<Slice>>;
+export declare function slice(log: Readable, grid: Grid & Now, box: Box): Promise<AsHeld<Slice>>;
+export declare function slice(log: Readable, grid: Grid & AnyVersion, box: Box): Promise<Settled<Slice>>;
+export declare function slice(log: Readable, grid: Grid, box: Box): Promise<Settled<Slice> | AsHeld<Slice>>;
 /** A new array, each cell worked out from the cells at that place. An axis of length 1 is repeated. */
 export declare function elementwise(f: (...cells: number[]) => number, ...given: Dense[]): Dense;
 /** How numbers are joined: `plus` must not care for order, and `zero` changes nothing under it. */
@@ -66,14 +71,18 @@ type Gaps = Pick<Slice, 'missing' | 'contested'>;
  * that arrives changes it. A sum that has an unknown cell in it is unknown.
  */
 export declare function sums(log: Readable, grid: Grid, box: Box, axes: readonly number[]): Promise<AsHeld<Dense & Gaps>>;
-/**
- * The least and the greatest of the cells in a box, `null` when there is none. Settled as bounds: a
- * later block only moves them apart. So both values of a cell that two records dispute count.
- */
-export declare function extremes(log: Readable, grid: Grid, box: Box): Promise<Settled<{
+export interface Extremes {
     readonly least: number;
     readonly greatest: number;
-} | null>>;
+}
+/**
+ * The least and the greatest of the cells in a box, `null` when there is none. Settled as bounds: a
+ * later block only moves them apart. So both values of a cell that two records dispute count. Of the current
+ * blocks they are as held, since a correction can bring them closer.
+ */
+export declare function extremes(log: Readable, grid: Grid & Now, box: Box): Promise<AsHeld<Extremes | null>>;
+export declare function extremes(log: Readable, grid: Grid & AnyVersion, box: Box): Promise<Settled<Extremes | null>>;
+export declare function extremes(log: Readable, grid: Grid, box: Box): Promise<Settled<Extremes | null> | AsHeld<Extremes | null>>;
 /** An array in the log, or the part of it to use. */
 export interface Placed {
     readonly grid: Grid;

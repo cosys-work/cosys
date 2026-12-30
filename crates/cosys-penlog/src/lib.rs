@@ -76,6 +76,7 @@ mod graph;
 mod index;
 mod interest;
 mod json;
+mod kinds;
 mod large_sets;
 mod log;
 mod mailbox;
@@ -105,6 +106,7 @@ pub use graph::{Graph, Way};
 pub use index::{About, Index, MemoryIndex, SqlIndex};
 pub use interest::{covers, Interest, Lack};
 pub use json::canonical_json;
+pub use kinds::{Kinds, RecordKind};
 pub use large_sets::{
     difference_of_large_sets, order_of_large_sets, LargeSet, LargeSetDifference, LargeSetHead, LargeSetRange, LargeSetSource, Order,
 };

@@ -22,6 +22,7 @@ export const ROW_COLUMNS = [
 const ENGINE_ROLES = ['supersedes', 'retracts', 'cosigns', 'strikes', 'seals', 'subject'];
 /** Concepts the engine writes itself, so no schema may declare them. */
 export const COMMITMENT = 'commitment@1';
+/** The concept of a signature under a commitment. The engine writes it, so no schema may declare it. */
 export const ATTEST = 'attest@1';
 /** Thrown when a schema cannot be served as declared. */
 export class SchemaError extends Error {

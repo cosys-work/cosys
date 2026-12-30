@@ -66,7 +66,7 @@ export * from './user/table.ts';
 export { edited, type Edit } from './user/edit.ts';
 export { Following, type Came } from './user/follow.ts';
 export * from './user/sql.ts';
-export type { Among, AsHeld, Settled } from './user/answer.ts';
+export type { Among, AsHeld, Current, Settled } from './user/answer.ts';
 export { holds, type Json } from './user/json.ts';
 export * from './user/arrays.ts';
 export * from './user/modes.ts';

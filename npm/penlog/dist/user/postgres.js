@@ -9,6 +9,7 @@
  * @module
  */
 import { bytesToHex, sha256Bytes } from '@cosys/crypto';
+import { superseded } from './answer.js';
 import { checked, nearestOf } from './vectors.js';
 /** The longest vector that pgvector's graph takes. */
 const LONGEST = 2000;
@@ -100,7 +101,8 @@ select $1, $2, (select count(*) from r) on conflict do nothing`, [
     }
     /**
      * The `k` nearest, by the graph. It can miss one, as `nearest` can with `measure`, and finds no
-     * vector with a number too large for 32 bits. The distances are measured here, in full.
+     * vector with a number too large for 32 bits. The distances are measured here, in full. With `current`
+     * it looks further until `k` are found that nothing supersedes.
      */
     async nearest(q) {
         checked(q.to);
@@ -109,14 +111,28 @@ select $1, $2, (select count(*) from r) on conflict do nothing`, [
         if (!Number.isSafeInteger(q.k) || q.k < 1)
             throw new Error('k is a whole number above zero');
         await this.follow();
+        const oldOnes = () => q.current ? superseded(this.log, this.of.concept) : Promise.resolve(new Set());
+        let most = q.k;
         for (let left = TRIES; left > 0; left--) {
+            const old = await oldOnes();
             // The count is from the same moment as what was found, so the cut names what was searched.
             const rows = await this.run(`select id, null as size from ${this.table}_of($1::vector, $2::int)
-union all select null, sum(added)::text from pen_copied where what = $3`, [JSON.stringify(Array.from(q.to)), String(q.k), this.what]);
+union all select null, sum(added)::text from pen_copied where what = $3`, [JSON.stringify(Array.from(q.to)), String(most), this.what]);
             const cut = await this.cutAt(Number(rows.find((r) => r['id'] === null)?.['size'] ?? 0));
             if (!cut)
                 continue; // Another program added more in between, so it is searched again.
-            const parts = await this.log.partsOf(rows.flatMap((r) => (r['id'] === null ? [] : [idOut(r['id'])])));
+            const found = rows.flatMap((r) => (r['id'] === null ? [] : [idOut(r['id'])]));
+            const now = found.filter((id) => !old.has(id));
+            if (now.length < q.k && found.length === most) {
+                // Some of the likeliest are out of date. Each look is four times as far, so there are few.
+                most *= 4;
+                left++;
+                continue;
+            }
+            // A correction that came in the middle would be in the cut and not in the answer.
+            if (q.current && (await oldOnes()).size !== old.size)
+                continue;
+            const parts = await this.log.partsOf(now);
             const value = nearestOf(parts, { ...this.of, to: q.to }, q.k);
             return {
                 standing: 'as-held',

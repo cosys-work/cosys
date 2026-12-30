@@ -54,6 +54,7 @@ jobs:
           typescript@6.0.3 @types/node@24 zod@4 @noble/ciphers@2.4.0 @noble/curves@2.4.0
           @noble/hashes@2.4.0 shamir-secret-sharing@0.0.4 vitest@5.0.5 vite@8.3.8 fast-check@4.10.2
           better-sqlite3@13.0.3 @types/better-sqlite3@9.6.0 drizzle-orm@0.45.2 ajv@8.20.0
+          valibot@1.6.0 @valibot/to-json-schema@1.8.1 arktype@3.0.11 effect@4.2.3
           && npm rebuild --ignore-scripts=false better-sqlite3
 
       - name: Tests

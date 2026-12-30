@@ -4,7 +4,7 @@
  * @module
  */
 
-import type { Rec } from '@cosys/meta';
+import { PenError, type Rec } from '@cosys/meta';
 
 import type { DraftOf, Kind, RecOf } from '../kernel/kinds.ts';
 import type { Part } from '../kernel/log.ts';
@@ -57,10 +57,14 @@ const inOrder = (a: Rec, b: Rec): number => a.stamp - b.stamp || (a.id < b.id ? 
 
 /**
  * The records of a kind in a log that was opened with it (`kindsOf`). The door read each body with the kind's schema, so
- * none is checked again.
+ * none is checked again. A kind with `delete` is read through `@cosys/prismql`, which knows what was ended.
  */
 export function records<In, Out>(log: SealedLog, kind: Kind<In, Out>): Records<In, Out> {
   const { concept } = kind;
+  if (kind.delete)
+    throw new PenError(
+      `${concept} has records that end others, which records() would show: read it with @cosys/prismql`,
+    );
   const typed = (found: readonly Rec[]) => [...found].sort(inOrder) as unknown as RecOf<Out>[];
   const opened = (parts: readonly Part[]): RecOf<Out>[] =>
     typed([...rowsIn(parts)].map(([tile, at]) => tile.record(at)));

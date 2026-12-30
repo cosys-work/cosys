@@ -33,6 +33,7 @@ export const tupleAccess = (grants, namespace) => {
     };
 };
 const refuse = (code, reason) => ({ kind: 'refusal', code, reason });
+/** Answers requests over a store. Each is checked against the schema and the access rule before anything is read or written. */
 export class Engine {
     schema;
     o;

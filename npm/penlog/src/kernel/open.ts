@@ -16,7 +16,7 @@ import { decodeTile } from './tile';
 
 /** A log whose records are open. */
 export interface PlainOptions extends LogOptions {
-  /** `null` to hold a sealed log's records without its keys, as a relay does. They stay closed. */
+  /** `null` to hold a sealed log's records without its keys, as a relay does. They stay closed, so it takes no `content`. */
   readonly vault?: null;
 }
 
@@ -28,7 +28,7 @@ export interface OpensPenLog {
 }
 
 /** What only a sealed log can use. */
-const SEALED_ONLY = ['content', 'signer', 'copies', 'member', 'nativeCheck'];
+const SEALED_ONLY = ['signer', 'copies', 'member', 'nativeCheck'];
 
 /** Which kind of records the engine holds, by the first of them that tells; `null` when none does. */
 async function kindIn(engine: Engine): Promise<'sealed' | 'plain' | null> {
@@ -66,6 +66,10 @@ async function open(
   if (held === 'sealed' && given.vault !== null)
     throw new PenError(
       'this engine holds a sealed log: give its vault, or `vault: null` to hold it without reading it',
+    );
+  if (given.vault === null && given.content)
+    throw new PenError(
+      'a log held without its keys cannot read what is in a record: leave `content` out',
     );
   return new Log({ ...given, engine } as LogOptions);
 }

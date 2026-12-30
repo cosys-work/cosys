@@ -128,6 +128,7 @@ describe('the claims', () => {
       'sink_for',
       'rotated',
       'named_as',
+      'agent_for',
     ]);
     for (const claim of ASSERT_CLAIMS)
       expect(claim).not.toMatch(/score|rank|rating|level|weight|trust/);

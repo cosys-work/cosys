@@ -2,7 +2,7 @@
 name = "cosys-datafusion"
 version = "0.2.0"
 edition = "2021"
-description = "Cosys DataFusion napi door (ADR-0010 §2, plan 7.1; Substrait 2026-12-15): the thin Node addon over cosys-datafusion-core that @cosys/datafusion loads."
+description = "The Node addon behind @cosys/datafusion: SQL and Substrait queries over tables you pass in, run by DataFusion."
 license = "Apache-2.0"
 repository = "https://github.com/cosys-work/cosys"
 homepage = "https://cosys.work"

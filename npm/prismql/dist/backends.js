@@ -7,6 +7,7 @@
  */
 /** The parameters of one of `sqlStore`'s statements, which carry no literals of their own. */
 const PARAMETER = /\?|\$\d+/;
+/** Runs a store's statements through Prisma 7's client. */
 export const prismaRunner = (client) => async (text, params, columns) => {
     // Prisma sends a whole number as 32-bit when it fits, and a stamp's column holds 64.
     const sent = params.map((p) => (typeof p === 'number' ? BigInt(p) : p));
@@ -15,6 +16,7 @@ export const prismaRunner = (client) => async (text, params, columns) => {
     await client.$executeRawUnsafe(text, ...sent);
     return [];
 };
+/** Runs a store's statements through Prisma 8's client. */
 export const prisma8Runner = (client) => async (text, params, columns) => {
     const pieces = text.split(PARAMETER);
     const strings = Object.assign(pieces, { raw: pieces });
@@ -29,6 +31,7 @@ export const prisma8Runner = (client) => async (text, params, columns) => {
     await client.execute(q.affectedCount().build());
     return [];
 };
+/** Runs a store's statements through a Drizzle database. `sql` comes from your own `drizzle-orm`. */
 export const drizzleRunner = (db, sql) => async (text, params, columns) => {
     const pieces = text.split(PARAMETER);
     const q = sql.join(pieces.flatMap((piece, i) => i === 0 ? [sql.raw(piece)] : [sql.param(params[i - 1]), sql.raw(piece)]));

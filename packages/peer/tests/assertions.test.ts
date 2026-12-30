@@ -217,6 +217,10 @@ describe('the signer table', () => {
     // A sink is appointed for one purpose (ADR-27 §4, rule 2; PLAN M28-1).
     ...(claim === 'sink_for' ? { purpose: 'security' as const } : {}),
     ...(claim === 'named_as' ? { name: 'Ram' } : {}),
+    // An agent's grant has areas and an end date (ADR-49 §4).
+    ...(claim === 'agent_for'
+      ? { areas: ['draft'], validUntil: '2026-11-21T10:00:00+05:45' }
+      : {}),
   });
 
   it('counts no claim about its own signer but same_as and named_as', () => {

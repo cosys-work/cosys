@@ -3,15 +3,18 @@
  *
  * @module
  */
+import { PenError } from '@cosys/meta';
 import { among, rowsIn, settled } from './answer.js';
 import { heads, versions } from './modes.js';
 const inOrder = (a, b) => a.stamp - b.stamp || (a.id < b.id ? -1 : 1);
 /**
  * The records of a kind in a log that was opened with it (`kindsOf`). The door read each body with the kind's schema, so
- * none is checked again.
+ * none is checked again. A kind with `delete` is read through `@cosys/prismql`, which knows what was ended.
  */
 export function records(log, kind) {
     const { concept } = kind;
+    if (kind.delete)
+        throw new PenError(`${concept} has records that end others, which records() would show: read it with @cosys/prismql`);
     const typed = (found) => [...found].sort(inOrder);
     const opened = (parts) => typed([...rowsIn(parts)].map(([tile, at]) => tile.record(at)));
     /** Reads again when the log moved on meanwhile, so that an answer is of one point. */

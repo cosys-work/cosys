@@ -7,8 +7,7 @@
  *
  * @module
  */
-import { among } from './answer.js';
-import { rowsIn, settled } from './answer.js';
+import { amongNow, rowsIn, standing } from './answer.js';
 import { similar } from './embeddings.js';
 import { withoutFileKeys } from './files.js';
 import { heads, versions } from './modes.js';
@@ -230,11 +229,12 @@ export function agentTools(o) {
             days_begin_at_utc_offset_minutes: o.utcOffset ?? 0,
             ...(o.sql && o.entity === undefined && { sql_tables: o.sql.tables }),
         })),
-        tool('find_records', `Finds records of one kind by entity, time and exact field values, newest first.${DATA}`, { concept, ...filters, where }, ['concept'], async (i) => {
-            const parts = await among(log, i['concept'], among_(i));
+        tool('find_records', `Finds records of one kind by entity, time and exact field values, newest first.${DATA}`, { concept, ...filters, where, current }, ['concept'], async (i) => {
+            const now = { current: i['current'] !== false };
+            const parts = await amongNow(log, i['concept'], { ...among_(i), ...now });
             const rows = [...rowsIn(parts)].sort(([a, x], [b, y]) => b.stamps[y] - a.stamps[x]);
             const some = rows.slice(0, most).map(([tile, at]) => shown(tile.record(at)));
-            const all = answer(settled(null, parts), some);
+            const all = answer(standing(now, null, parts), some);
             return {
                 ...all,
                 total: rows.length,
@@ -338,6 +338,7 @@ export function agentTools(o) {
             },
             ...filters,
             where,
+            current,
         }, ['concept', 'text'], async (i) => {
             if (i['text'].trim() === '')
                 throw new Mistake('"text" is empty');
@@ -347,6 +348,7 @@ export function agentTools(o) {
                 ...(to !== undefined && { until: to }),
                 embedder,
                 concept: i['concept'],
+                current: i['current'] !== false,
                 like: i['text'],
                 k: i['count'] ?? Math.min(10, most),
             });

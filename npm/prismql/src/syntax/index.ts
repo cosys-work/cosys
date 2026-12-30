@@ -69,6 +69,7 @@ export interface Syntax<S extends Schema> {
   ): Promise<DrizzleOutcome<S, Q, O>>;
 }
 
+/** The name of a syntax that queries can be written in. */
 export type SyntaxName = keyof Syntax<Schema>;
 
 /**

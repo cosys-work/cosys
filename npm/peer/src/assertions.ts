@@ -233,3 +233,41 @@ export function grantsRedistribution(
     (assertion.licences ?? []).includes('redistribution')
   );
 }
+
+/**
+ * A pseudonym's grant to a program (ADR-49 §4): `agent_for`, about the program's own key, signed by
+ * the pseudonym with `signAssertion`. It says which areas of the app the program may act in, and until
+ * when. `mayAct` reads it.
+ */
+export function agentAssertion(input: {
+  /** The program's own key, lowercase hex. */
+  readonly agent: string;
+  /** Names from the app's closed list of areas. */
+  readonly areas: readonly string[];
+  readonly validFrom: string;
+  readonly validUntil: string;
+}): AssertionInput {
+  return {
+    claim: 'agent_for',
+    refs: [{ role: 'subject', to: input.agent, kind: 'key' }],
+    validFrom: input.validFrom,
+    validUntil: input.validUntil,
+    areas: [...input.areas],
+  };
+}
+
+/**
+ * Taking an assertion back: `revoked`, about the row `id`. It counts only when the key that signed
+ * that row signs this one too, which whoever reads it checks (`mayAct` does).
+ */
+export function revokingAssertion(input: {
+  /** The id of the `assert` row it ends. */
+  readonly id: string;
+  readonly validFrom: string;
+}): AssertionInput {
+  return {
+    claim: 'revoked',
+    refs: [{ role: 'subject', to: input.id, kind: 'entry' }],
+    validFrom: input.validFrom,
+  };
+}

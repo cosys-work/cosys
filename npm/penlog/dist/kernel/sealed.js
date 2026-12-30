@@ -17,10 +17,10 @@ import { CBOR } from '@cosys/cbor';
 import { bytesToHex, DecryptionError, hexToBytes, KEY_BYTES, NONCE_BYTES, open as unseal, randomKey, seal, sha256Hex, } from '@cosys/crypto';
 import { toBase64 } from '@cosys/crypto/base64';
 import { PenError } from '@cosys/meta';
-import { ATTEST, canonicalJson, COMMITMENT, inScan } from '@cosys/prismql';
+import { canonicalJson, inScan } from '@cosys/prismql';
 import { Cache } from './cache.js';
 import { Copies } from './copies.js';
-import { closedRows, inRanges, Log, MADE_FROM, } from './log.js';
+import { closedRows, inRanges, Log, MADE_FROM, OPEN, } from './log.js';
 import { contentBytes, readContent } from './content.js';
 import { HEX, isSigned, isText, messageOf, signedId, } from './signed.js';
 import { bytesOfBase64, decodeTile, hasWholeText, normal, packTile, TileError, } from './tile.js';
@@ -105,8 +105,6 @@ function signedPart(r) {
         fields: `${SEALED},key,signature`,
     });
 }
-/** Stored open, as PrismQL writes them, and read only once their author's signature is held too. */
-const OPEN = new Set([COMMITMENT, ATTEST]);
 const NOT_SEALED = new Set([...OPEN, KEY_MOVE, SIGNATURE]);
 /** Whether a tile came from a sealed log; `null` when it holds only what every log keeps open. */
 export function isSealed(tile) {
