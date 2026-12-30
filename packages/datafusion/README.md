@@ -1,7 +1,7 @@
 # @cosys/datafusion
 
 DataFusion over caller-supplied tables, through the `cosys-datafusion` Rust addon in this
-repository: tables arrive as JSON, SQL runs in DataFusion 55.2, rows come back as objects.
+repository: tables arrive as JSON or as columns in Arrow's layout, SQL runs in DataFusion 55.2, rows come back as objects.
 Values reach SQL only as table rows, never spliced into its text. Queries only: SQL or a Substrait
 plan that would define a table, write or change the session is refused, and a plan reads only the
 tables handed in, by name.
@@ -21,6 +21,9 @@ const rows = engine
     )
   : [];
 ```
+
+To ask many questions of the same rows, hand them over once. `hold` takes columns as Arrow lays them out and gives a batch,
+and `runBatches` runs a Substrait plan over batches, or over the rows of them that you name. The skill has an example.
 
 The addon is built from `crates/cosys-datafusion` and placed at `native/datafusion.node`
 beside `src/`, or named by `VT_DATAFUSION_ADDON` (the older `VT_VIEWS_ADDON` name is still
