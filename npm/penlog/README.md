@@ -801,6 +801,12 @@ with `vectors/content.json`, the bytes that an entity and a body are sealed as. 
 changes. `vectors/rust.json` holds records made in Rust, for the tests here to
 judge, and `vectors/text.json` the one text that a piece of JSON has.
 
+`vectors/bisim.json` holds a bisimulation with the Rust crate. In each of its runs, two devices append, redact, push, pull,
+cut and hand each other keys, and after every step it holds what each device shows. The tests here take every run again
+and must show the same, and so must the crate's `tests/bisim.rs`. Each side makes its own keys, so a record is named by
+the step that wrote it. `vectors/bisim.ts` draws the runs; after a change to a step or to what is shown, write the file
+again with `PENLOG_BISIM=write npx vitest run packages/penlog/tests/kernel/bisim.test.ts`.
+
 ## Who may write
 
 `Groups` answers a door's question from records in the log itself. A change of membership names the changes its author

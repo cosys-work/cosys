@@ -3,7 +3,8 @@
 //! keeps them, over SQLite, or over RocksDB with the `rocksdb` feature.
 //!
 //! `@cosys/penlog` is the other implementation. Both take and refuse the records of
-//! `packages/penlog/vectors/signed.json` alike, so a log written by one is read by the other.
+//! `packages/penlog/vectors/signed.json` alike, so a log written by one is read by the other. And two devices that
+//! take the steps of `packages/penlog/vectors/bisim.json` show the same on both after every step (`tests/bisim.rs`).
 //!
 //! ```
 //! use cosys_penlog::{open, seal, check, Draft, Key, MemorySigner};

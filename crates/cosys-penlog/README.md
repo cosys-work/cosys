@@ -2,7 +2,7 @@
 
 PenLog is an append-only database. A record is signed by its author, encrypted under a key of its own, and added once. Two logs merge by set union, in any order and as often as you like. To redact a record, its owner signs a record that gives the key to nobody, and every device that receives it destroys the key.
 
-This crate reads and writes the same files as [`@cosys/penlog`](https://www.npmjs.com/package/@cosys/penlog), and both are held to the same test vectors.
+This crate reads and writes the same files as [`@cosys/penlog`](https://www.npmjs.com/package/@cosys/penlog), and both are held to the same test vectors. They are also held to one bisimulation: two devices take the same steps on each, and must show the same after every step (`tests/bisim.rs`).
 
 ## Install
 
