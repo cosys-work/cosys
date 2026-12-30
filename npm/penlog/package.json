@@ -1,0 +1,50 @@
+{
+  "name": "@cosys/penlog",
+  "version": "0.7.0",
+  "description": "An append-only database of signed, encrypted records that syncs without a server that decides. Records can be redacted, answers say whether they can still change, and it runs on SQLite, Postgres, RocksDB or DuckDB.",
+  "ring": [
+    "MA"
+  ],
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "react-native": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "react-native": "./src/node.ts",
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./testing": {
+      "react-native": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "dependencies": {
+    "@cosys/cbor": "0.7.0",
+    "@cosys/crypto": "0.7.0",
+    "@cosys/meta": "0.7.0",
+    "@cosys/prismql": "0.7.0"
+  },
+  "files": [
+    "dist",
+    "src",
+    "skills",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "npm/penlog"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts"
+}

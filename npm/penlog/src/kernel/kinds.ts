@@ -1,0 +1,217 @@
+/**
+ * One definition for each kind of record: the reader that the door uses, the types of what is written and read, and the
+ * columns to pack. What a kind takes stays as it is under its name, so a build can hold it to what was saved of it.
+ *
+ * @module
+ */
+
+import { PenError, type Rec } from '@cosys/meta';
+import { canonicalJson } from '@cosys/prismql';
+
+import type { Content, Draft } from './sealed';
+import type { Shape, Shapes } from './tile';
+
+/** What Zod, Valibot, ArkType and others give alike (standardschema.dev), as far as it is used here. */
+export interface Schema<In = unknown, Out = In> {
+  readonly '~standard': {
+    readonly version: 1;
+    readonly vendor: string;
+    readonly validate: (value: unknown) => Read<Out> | Promise<Read<Out>>;
+    readonly types?: { readonly input: In; readonly output: Out } | undefined;
+    /** A schema that can describe itself is compared by its description as well as by its samples. */
+    readonly jsonSchema?: {
+      readonly input: (options: { readonly target: 'draft-2020-12' }) => Record<string, unknown>;
+    };
+  };
+}
+type Read<Out> =
+  | { readonly value: Out; readonly issues?: undefined }
+  | {
+      readonly issues: readonly {
+        readonly message: string;
+        readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined;
+      }[];
+    };
+
+/** What a draft of this kind holds. */
+export interface DraftOf<In> {
+  readonly entity: string;
+  readonly body: In;
+  /** Now, in milliseconds, when left out. */
+  readonly stamp?: number;
+  readonly refs?: Rec['refs'];
+}
+
+/** A record that was opened, with the body that its kind reads. */
+export type RecOf<Out> = Omit<Rec, 'body'> & { readonly body: Out };
+
+export interface Kind<In = never, Out = unknown> {
+  /** Its name and version, as in `reading@1`. */
+  readonly concept: string;
+  /** A record of it to append. The door reads the body before it is sealed. */
+  readonly draft: (d: DraftOf<In>) => Draft;
+  /** Reads a body, or throws a `PenError` that says what is wrong with it. */
+  readonly read: (body: unknown) => Out;
+  readonly shape?: Shape;
+  /** What a build keeps of it. */
+  readonly described: Described;
+}
+
+/** What is saved of a kind: how its schema describes itself, and what it made of its samples. */
+export interface Described {
+  readonly schema: unknown;
+  readonly samples: readonly Sample[];
+}
+export interface Sample {
+  readonly given: unknown;
+  /** What was read of it, or that it is refused. */
+  readonly reads: unknown;
+  readonly refused?: true;
+}
+
+const VERSIONED = /^[^\s@]+@[1-9]\d*$/;
+
+/**
+ * Defines a kind. Give samples of what it takes and of what it refuses. A rule that a schema cannot describe, such as
+ * Zod's `refine`, is held to them alone.
+ */
+export function kind<In, Out>(
+  concept: string,
+  o: {
+    readonly body: Schema<In, Out>;
+    /** Fields that get a packed column. */
+    readonly shape?: Shape;
+    readonly samples: readonly [unknown, ...unknown[]];
+  },
+): Kind<In, Out> {
+  if (!VERSIONED.test(concept))
+    throw new PenError(`${concept} has no version, as reading@1 has, so it could never change`);
+  const { validate, vendor, jsonSchema } = o.body['~standard'];
+  const read = (body: unknown): Out => {
+    const found = validate(body);
+    if (found instanceof Promise)
+      throw new PenError(`the schema of ${concept} waits for something, and the door cannot`);
+    if (found.issues) throw new PenError(found.issues.map(told).join('; '));
+    return found.value;
+  };
+  const described = (): Described => {
+    const { $schema: _, ...schema } = jsonSchema?.input({ target: 'draft-2020-12' }) ?? { vendor };
+    return { schema, samples: o.samples.map((given) => sampled(read, given)) };
+  };
+  return {
+    concept,
+    read,
+    draft: ({ entity, body, stamp = Date.now(), refs = [] }) => ({
+      concept,
+      entity,
+      body,
+      stamp,
+      refs,
+    }),
+    ...(o.shape && { shape: o.shape }),
+    get described() {
+      return described();
+    },
+  };
+}
+
+function told(issue: {
+  readonly message: string;
+  readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined;
+}): string {
+  const path = (issue.path ?? []).map((p) => String(typeof p === 'object' ? p.key : p));
+  return path.length > 0 ? `${path.join('.')}: ${issue.message}` : issue.message;
+}
+
+function sampled(read: (body: unknown) => unknown, given: unknown): Sample {
+  try {
+    // As a file would give it back.
+    return { given, reads: JSON.parse(JSON.stringify(read(given) ?? null)) as unknown };
+  } catch (e) {
+    if (e instanceof PenError) return { given, reads: null, refused: true };
+    throw e;
+  }
+}
+
+/** For a sealed `PenLog.open`: a door that knows these kinds and no others, and the columns of each. */
+export function kindsOf(kinds: readonly Kind[]): {
+  readonly content: (concept: string, given: Content) => Content | null;
+  readonly shapes: Shapes;
+} {
+  const byName = named(kinds);
+  return {
+    content: (concept, { entity, body }) => {
+      const known = byName.get(concept);
+      return known ? { entity, body: known.read(body) } : null;
+    },
+    shapes: Object.fromEntries(kinds.flatMap((k) => (k.shape ? [[k.concept, k.shape]] : []))),
+  };
+}
+
+/** What is used of a codec of `@cosys/macer`. */
+export interface ConceptCodec {
+  fromJson(json: unknown): unknown;
+  toJson(value: never): unknown;
+  valid(value: never): boolean;
+}
+
+/**
+ * For a sealed `PenLog.open`: a door that reads each concept with its codec, such as `CONCEPTS` of `@cosys/macer`, whose
+ * types and checks are written from the Lean spec. A record that ends another has no body, and is let through.
+ */
+export const contentOfCodecs =
+  (codecs: Readonly<Record<string, ConceptCodec>>) =>
+  (concept: string, { entity, body }: Content): Content | null => {
+    const codec = Object.hasOwn(codecs, concept) ? codecs[concept] : undefined;
+    if (!codec) return null;
+    if (body === null) return { entity, body };
+    const read = codec.fromJson(body) as never;
+    if (!codec.valid(read)) throw new PenError(`it is not a valid ${concept}`);
+    return { entity, body: codec.toJson(read) };
+  };
+
+function named(kinds: readonly Kind[]): Map<string, Kind> {
+  const out = new Map(kinds.map((k) => [k.concept, k]));
+  if (out.size < kinds.length) throw new PenError('two kinds have the same name and version');
+  return out;
+}
+
+/** What to save of these kinds, in a file beside them. Add to it, and change nothing in it. */
+export const describedKinds = (kinds: readonly Kind[]): Record<string, Described> =>
+  Object.fromEntries([...named(kinds)].map(([name, k]) => [name, k.described]));
+
+/**
+ * What differs from what was saved, in words, for a test that expects none. Records are never rewritten, so a kind that
+ * is saved must go on reading as it did, and stay.
+ */
+export function changedKinds(
+  kinds: readonly Kind[],
+  saved: Readonly<Record<string, Described>>,
+): string[] {
+  const now = named(kinds);
+  const next = (name: string): string => name.replace(/\d+$/, (n) => String(Number(n) + 1));
+  const out: string[] = [];
+  for (const [name, was] of Object.entries(saved)) {
+    const k = now.get(name);
+    if (!k) {
+      out.push(`${name} is gone, and records of it can still arrive: keep it`);
+      continue;
+    }
+    // By the old samples, whatever samples it has now.
+    for (const s of was.samples) {
+      const reads = sampled(k.read, s.given);
+      if (canonicalJson(reads) !== canonicalJson(s))
+        out.push(
+          `${name} reads ${canonicalJson(s.given)} as ${wording(reads)}, and it was ${wording(s)}: leave it, and begin ${next(name)}`,
+        );
+    }
+    if (canonicalJson(k.described.schema) !== canonicalJson(was.schema))
+      out.push(`${name} has another schema than was saved: leave it, and begin ${next(name)}`);
+  }
+  for (const name of now.keys())
+    if (!Object.hasOwn(saved, name))
+      out.push(`${name} is new: save what describedKinds says of it`);
+  return out;
+}
+
+const wording = (s: Sample): string => (s.refused ? 'refused' : canonicalJson(s.reads));

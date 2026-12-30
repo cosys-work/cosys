@@ -1,0 +1,19 @@
+{
+  "name": "@cosys/penlog",
+  "version": "0.7.0",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "imports": {},
+  "publish": {
+    "include": [
+      "src/**/*.ts",
+      "skills/**/*.md",
+      "README.md",
+      "LICENSE"
+    ]
+  }
+}

@@ -1,0 +1,88 @@
+/**
+ * Which rows of a tile hold a value at a path: a list for each value, so that a search looks only at rows
+ * that can match. A list belongs to one tile, is made when a path is first asked for, and goes with the
+ * tile when a record in it is redacted. It only proposes rows, and the caller still tests each one.
+ *
+ * @module
+ */
+const kept = new WeakMap();
+const put = (rows, value, at) => {
+    const have = rows.get(value);
+    if (have === undefined)
+        rows.set(value, at);
+    else if (typeof have === 'number') {
+        // One list can hold a value twice.
+        if (have !== at)
+            rows.set(value, [have, at]);
+    }
+    else if (have[have.length - 1] !== at)
+        have.push(at);
+};
+function listsOf(tile, path) {
+    let byPath = kept.get(tile);
+    if (!byPath)
+        kept.set(tile, (byPath = new Map()));
+    let found = byPath.get(path);
+    if (found !== undefined)
+        return found;
+    // Each number of a packed vector would be an item.
+    if (tile.blockOf(path))
+        found = null;
+    else {
+        found = { whole: new Map(), items: new Map() };
+        for (let at = 0; at < tile.count; at++) {
+            const v = tile.value(path, at);
+            if (Array.isArray(v)) {
+                for (const x of v)
+                    if (typeof x !== 'object' || x === null)
+                        put(found.items, x, at);
+            }
+            else if (v !== undefined && (typeof v !== 'object' || v === null))
+                put(found.whole, v, at);
+        }
+    }
+    byPath.set(path, found);
+    return found;
+}
+const NONE = [];
+const listOf = (rows, value) => {
+    const have = rows.get(value);
+    return have === undefined ? NONE : typeof have === 'number' ? [have] : have;
+};
+/** Whether rows in rising order have this one. */
+function has(rows, at) {
+    let low = 0;
+    let high = rows.length;
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        if (rows[middle] < at)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return rows[low] === at;
+}
+/**
+ * The rows of a part, as `log.parts` gives it, that can match: those of the shortest list among the
+ * clues and the entities. Every row when there is nothing to go by.
+ */
+export function proposed({ tile, rows }, clues, entities) {
+    let best = null;
+    if (entities) {
+        const { whole } = listsOf(tile, '@entity');
+        best = [...entities].flatMap((e) => listOf(whole, e));
+        if (entities.size > 1)
+            best = [...best].sort((a, b) => a - b);
+    }
+    for (const { path, value, item } of clues) {
+        const lists = listsOf(tile, path);
+        if (!lists)
+            continue;
+        const list = listOf(item ? lists.items : lists.whole, value);
+        if (!best || list.length < best.length)
+            best = list;
+    }
+    if (!best)
+        return rows;
+    return rows.length === tile.count ? best : best.filter((at) => has(rows, at));
+}

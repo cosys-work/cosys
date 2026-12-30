@@ -1,0 +1,161 @@
+{
+  "records": [
+    {
+      "id": "p1",
+      "concept": "person@1",
+      "author": "ana",
+      "stamp": 1,
+      "entity": "e",
+      "refs": [],
+      "body": {
+        "name": "Asha"
+      }
+    },
+    {
+      "id": "p2",
+      "concept": "person@1",
+      "author": "ana",
+      "stamp": 1,
+      "entity": "e",
+      "refs": [],
+      "body": {
+        "name": "Bir",
+        "well": true
+      }
+    },
+    {
+      "id": "r1",
+      "concept": "reading@1",
+      "author": "ana",
+      "stamp": 1,
+      "entity": "e",
+      "refs": [
+        {
+          "role": "patient",
+          "target": "p1"
+        }
+      ],
+      "body": {
+        "glucose": 190,
+        "place": "home"
+      }
+    },
+    {
+      "id": "r2",
+      "concept": "reading@1",
+      "author": "ana",
+      "stamp": 1,
+      "entity": "e",
+      "refs": [
+        {
+          "role": "patient",
+          "target": "p1"
+        }
+      ],
+      "body": {
+        "glucose": 110.5,
+        "place": "home"
+      }
+    },
+    {
+      "id": "r3",
+      "concept": "reading@1",
+      "author": "ana",
+      "stamp": 1,
+      "entity": "e",
+      "refs": [
+        {
+          "role": "patient",
+          "target": "p2"
+        }
+      ],
+      "body": {
+        "glucose": 95,
+        "place": "clinic"
+      }
+    }
+  ],
+  "cases": [
+    {
+      "question": "match $r isa reading, has glucose $g, links (patient: $p); $p has name $name; $g >= 180; select $name, $g;",
+      "given": {},
+      "answer": {
+        "vars": ["name", "g"],
+        "rows": [["Asha", 190]],
+        "settled": true,
+        "without": [],
+        "unseen": []
+      }
+    },
+    {
+      "question": "given $floor: double; # a remark; with \"marks\"\nmatch $r has glucose $g; $g >= $floor; select $r, $g;",
+      "given": {
+        "floor": 100
+      },
+      "answer": {
+        "vars": ["r", "g"],
+        "rows": [
+          ["r1", 190],
+          ["r2", 110.5]
+        ],
+        "settled": true,
+        "without": [],
+        "unseen": []
+      }
+    },
+    {
+      "question": "match $r isa reading, has place $w; reduce $n = count groupby $w;",
+      "given": {},
+      "answer": {
+        "vars": ["w", "n"],
+        "rows": [
+          ["clinic", 1],
+          ["home", 2]
+        ],
+        "settled": false,
+        "without": [],
+        "unseen": []
+      }
+    },
+    {
+      "question": "match $p isa person, has well $w; not { $p has name \"Asha\"; };",
+      "given": {},
+      "answer": {
+        "vars": ["p", "w"],
+        "rows": [["p2", true]],
+        "settled": false,
+        "without": [],
+        "unseen": []
+      }
+    },
+    {
+      "question": "with fun of($p: person) -> { reading }: match $r isa reading, links (patient: $p); return { $r }; match $p has name \"Bir\"; let $r in of($p); select $r;",
+      "given": {},
+      "answer": {
+        "vars": ["r"],
+        "rows": [["r3"]],
+        "settled": true,
+        "without": [],
+        "unseen": []
+      }
+    },
+    {
+      "question": "match $r isa reading, has glucos $g;",
+      "given": {},
+      "answer": {
+        "vars": ["r", "g"],
+        "rows": [],
+        "settled": true,
+        "without": [],
+        "unseen": ["glucos"]
+      }
+    },
+    {
+      "question": "match $p isa person; select $q;",
+      "given": {},
+      "answer": {
+        "refused": "nothing says what $q is"
+      }
+    }
+  ]
+}

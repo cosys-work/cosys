@@ -1,0 +1,178 @@
+/**
+ * A PrismQL schema: MACER concepts with their fields and relations. The schema decides which
+ * operations exist: a concept that allows no later record has no
+ * `update`, one that declares no unique field has no `findUnique` by it.
+ *
+ * @module
+ */
+
+import {
+  ARCHETYPES,
+  METATYPES,
+  conceptKey,
+  ruleRefusal,
+  type Concept,
+  type SealRule,
+} from '@cosys/meta';
+
+/** One field of a concept's body. */
+export type Field =
+  | { readonly type: 'string'; readonly oneOf?: readonly string[]; readonly optional?: boolean }
+  | {
+      readonly type: 'number';
+      /** Least value allowed. At zero or above, a running sum only grows. */
+      readonly min?: number;
+      /** Greatest value allowed. At zero or below, a running sum only falls. */
+      readonly max?: number;
+      readonly optional?: boolean;
+    }
+  | { readonly type: 'boolean'; readonly optional?: boolean };
+
+/**
+ * A relation along a ref role. `one`: this concept's record names the other. `many`: the other
+ * concept's records name this one.
+ */
+export interface Relation {
+  readonly kind: 'one' | 'many';
+  /** The other concept's name in this schema. */
+  readonly concept: string;
+  readonly role: string;
+}
+
+/** A concept as PrismQL reads it. */
+export interface Model {
+  readonly concept: Concept;
+  readonly fields: Readonly<Record<string, Field>>;
+  readonly relations?: Readonly<Record<string, Relation>>;
+  /** Whether a later record may replace one (`update`). */
+  readonly update?: boolean;
+  /** Whether a later record may end one (`delete`). */
+  readonly delete?: boolean;
+  /** Fields whose value one record at most may hold: which one is chosen by a commitment. */
+  readonly unique?: readonly string[];
+  /**
+   * A bound on the running sum of a field per entity (a stock that stays at or above `min`). An
+   * entry counts only at its place in a committed order.
+   */
+  readonly bound?: { readonly field: string; readonly min: number };
+  /** Who signs a commitment on this concept. Without one, only monotone and as-held reads run. */
+  readonly seal?: SealRule;
+}
+
+export type Schema = Readonly<Record<string, Model>>;
+
+/** The columns every row has. A field or relation may not take one of these names. */
+export const ROW_COLUMNS = [
+  'id',
+  'entity',
+  'author',
+  'stamp',
+  'replacedBy',
+  'endedBy',
+  'AND',
+  'OR',
+  'NOT',
+] as const;
+
+/** Relation roles the engine writes itself. */
+const ENGINE_ROLES = ['supersedes', 'retracts', 'cosigns', 'strikes', 'seals', 'subject'];
+
+/** Concepts the engine writes itself, so no schema may declare them. */
+export const COMMITMENT = 'commitment@1';
+export const ATTEST = 'attest@1';
+
+/** Thrown when a schema cannot be served as declared. */
+export class SchemaError extends Error {
+  override readonly name = 'SchemaError';
+}
+
+/**
+ * Checks a schema and gives it back with its literal types. A commitment must have one outcome, so
+ * a seal rule needs more than half of its signers: any two majorities share a signer, and a signer
+ * signs one side of a conflict (`Engine.attest`).
+ */
+export function defineSchema<const S extends Schema>(schema: S): S {
+  const keys = new Set<string>([COMMITMENT, ATTEST]);
+  for (const [name, m] of Object.entries(schema) as [string, Model][]) {
+    const bad = (why: string): never => {
+      throw new SchemaError(`${name}: ${why}`);
+    };
+    if (!/^[a-z][A-Za-z0-9]*$/.test(name)) bad('a concept is named in camelCase');
+    if (!METATYPES.includes(m.concept.metatype)) bad(`unknown metatype ${m.concept.metatype}`);
+    if (!ARCHETYPES.includes(m.concept.archetype)) bad(`unknown archetype ${m.concept.archetype}`);
+    const key = conceptKey(m.concept);
+    if (keys.has(key)) bad(`${key} is declared twice or is the engine's own`);
+    keys.add(key);
+    const relations = Object.entries(m.relations ?? {});
+    for (const n of [...Object.keys(m.fields), ...relations.map(([r]) => r)]) {
+      if ((ROW_COLUMNS as readonly string[]).includes(n) || !/^[A-Za-z][A-Za-z0-9_]*$/.test(n))
+        bad(`${n} cannot name a field or a relation`);
+    }
+    for (const [n, r] of relations) {
+      if (Object.hasOwn(m.fields, n)) bad(`${n} is both a field and a relation`);
+      if (!Object.hasOwn(schema, r.concept)) bad(`${n} names ${r.concept}, not in this schema`);
+      if (ENGINE_ROLES.includes(r.role)) bad(`${n} uses the role ${r.role}, the engine's own`);
+      const roles = (r.kind === 'one' ? m : schema[r.concept])?.concept.roles;
+      if (roles && !roles.includes(r.role))
+        bad(`${n}: the concept does not declare role ${r.role}`);
+    }
+    for (const u of m.unique ?? []) if (!Object.hasOwn(m.fields, u)) bad(`unique ${u} is no field`);
+    if (m.bound) {
+      const f = Object.hasOwn(m.fields, m.bound.field) ? m.fields[m.bound.field] : undefined;
+      if (f?.type !== 'number' || f.optional) bad('a bound is on a required number field');
+      if (m.bound.min > 0) bad('a bound starts from an empty sum, so min is zero or below');
+      if (m.update || m.delete) bad('a bounded concept corrects by a new entry, never in place');
+    }
+    if ((m.unique?.length || m.bound) && !m.seal)
+      bad('a unique field or a bound is settled by a commitment, so it needs a seal rule');
+    if (m.seal) {
+      const why = ruleRefusal(m.seal);
+      if (why) bad(why);
+      if (m.seal.kind === 'lease') bad('a commitment is sealed by a quorum or by witnesses');
+      else {
+        const signers = m.seal.kind === 'quorum' ? m.seal.parties : m.seal.witnesses;
+        if (m.seal.need * 2 <= signers.length)
+          bad('a seal needs more than half of its signers, or two commitments could both count');
+      }
+    }
+  }
+  return schema;
+}
+
+/** The model of a name, or `undefined`; never a property inherited from `Object`. */
+export const modelOf = (schema: Schema, name: string): Model | undefined =>
+  Object.hasOwn(schema, name) ? schema[name] : undefined;
+
+/** Whether a concept lets a later record replace or end one. */
+export const hasLater = (m: Model): boolean => m.update === true || m.delete === true;
+
+/** Why a value does not fit a field, or `null`. */
+export function valueRefusal(f: Field, v: unknown): string | null {
+  switch (f.type) {
+    case 'string':
+      if (typeof v !== 'string') return 'is not a string';
+      return f.oneOf && !f.oneOf.includes(v) ? `is not one of ${f.oneOf.join(', ')}` : null;
+    case 'number':
+      if (typeof v !== 'number' || !Number.isFinite(v)) return 'is not a finite number';
+      if (f.min !== undefined && v < f.min) return `is below ${f.min}`;
+      return f.max !== undefined && v > f.max ? `is above ${f.max}` : null;
+    case 'boolean':
+      return typeof v === 'boolean' ? null : 'is not a boolean';
+  }
+}
+
+/** Why a body is not one of this model's, or `null`. Unknown fields are refused. */
+export function bodyRefusal(m: Model, body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return 'body is no object';
+  const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (!Object.hasOwn(m.fields, k)) return `unknown field ${k}`;
+  for (const [k, f] of Object.entries(m.fields)) {
+    if (!Object.hasOwn(b, k)) {
+      if (!f.optional) return `${k} is missing`;
+      continue;
+    }
+    const why = valueRefusal(f, b[k]);
+    if (why) return `${k} ${why}`;
+  }
+  return null;
+}

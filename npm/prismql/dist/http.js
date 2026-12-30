@@ -1,0 +1,93 @@
+/**
+ * The operations over HTTP, as one function from a `Request` to a `Response`, which Node 20, Deno,
+ * Bun, workers and Hono all take. It adds no rule of its own: who may do what, and what waits for a
+ * commitment, are the engine's.
+ *
+ * @module
+ */
+import { operationsOf } from './operations.js';
+const STATUS = {
+    'bad-request': 400,
+    'not-signed-in': 401,
+    'not-allowed': 403,
+    'not-a-signer': 403,
+    'no-such-operation': 404,
+    'not-held': 404,
+    'not-a-post': 405,
+    'outside-close': 409,
+    'conflicting-commitments': 409,
+    'already-attested': 409,
+    'too-long': 413,
+    'not-json': 415,
+    'no-seal-rule': 422,
+};
+/** The status an outcome travels under. The body is the outcome itself, whatever the status. */
+export function statusOf(o) {
+    switch (o.kind) {
+        case 'response':
+            return 200;
+        case 'effect':
+            return 201;
+        // The answer needs something the server lacks, and the body says what would settle it.
+        case 'deferral':
+            return 409;
+        case 'refusal':
+            return STATUS[o.code];
+    }
+}
+// Answers are about people, so no cache on the way may keep one.
+const reply = (status, body, headers = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
+const refuse = (code, reason, headers) => reply(STATUS[code], { kind: 'refusal', code, reason }, headers);
+/** The body as text, or `null` once it is longer than `max` bytes, reading no further. */
+async function bodyWithin(request, max) {
+    if (!request.body)
+        return '';
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let size = 0;
+    let text = '';
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done)
+            return text + decoder.decode();
+        size += value.byteLength;
+        if (size > max) {
+            await reader.cancel();
+            return null;
+        }
+        text += decoder.decode(value, { stream: true });
+    }
+}
+/** Serves the engine's operations: `POST {base}/{concept}/{operation}` with the arguments as JSON. */
+export function httpHandler(engine, options) {
+    const { keyOf, base = '', maxBytes = 1024 * 1024 } = options;
+    const operations = new Map(operationsOf(engine.schema).map((o) => [base + o.path, o]));
+    return async (request) => {
+        const { pathname } = new URL(request.url);
+        const operation = operations.get(pathname);
+        if (!operation)
+            return refuse('no-such-operation', `no operation at ${pathname}`);
+        if (request.method !== 'POST')
+            return refuse('not-a-post', 'an operation is a POST', { allow: 'POST' });
+        // Asked for by name, so that a form on another site cannot send one with this caller's cookies.
+        const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+        if (type !== 'application/json')
+            return refuse('not-json', 'send application/json');
+        const key = await keyOf(request);
+        if (key === null)
+            return refuse('not-signed-in', 'this request speaks for no key');
+        let args;
+        try {
+            const text = await bodyWithin(request, maxBytes);
+            if (text === null)
+                return refuse('too-long', `the body is over ${maxBytes} bytes`);
+            args = text === '' ? {} : JSON.parse(text);
+        }
+        catch {
+            return refuse('bad-request', 'the body is no JSON');
+        }
+        const { op, concept } = operation;
+        const outcome = await engine.run(key, { op, concept, args });
+        return reply(statusOf(outcome), outcome);
+    };
+}

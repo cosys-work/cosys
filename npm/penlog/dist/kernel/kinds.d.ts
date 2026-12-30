@@ -1,0 +1,106 @@
+/**
+ * One definition for each kind of record: the reader that the door uses, the types of what is written and read, and the
+ * columns to pack. What a kind takes stays as it is under its name, so a build can hold it to what was saved of it.
+ *
+ * @module
+ */
+import { type Rec } from '@cosys/meta';
+import type { Content, Draft } from './sealed.js';
+import type { Shape, Shapes } from './tile.js';
+/** What Zod, Valibot, ArkType and others give alike (standardschema.dev), as far as it is used here. */
+export interface Schema<In = unknown, Out = In> {
+    readonly '~standard': {
+        readonly version: 1;
+        readonly vendor: string;
+        readonly validate: (value: unknown) => Read<Out> | Promise<Read<Out>>;
+        readonly types?: {
+            readonly input: In;
+            readonly output: Out;
+        } | undefined;
+        /** A schema that can describe itself is compared by its description as well as by its samples. */
+        readonly jsonSchema?: {
+            readonly input: (options: {
+                readonly target: 'draft-2020-12';
+            }) => Record<string, unknown>;
+        };
+    };
+}
+type Read<Out> = {
+    readonly value: Out;
+    readonly issues?: undefined;
+} | {
+    readonly issues: readonly {
+        readonly message: string;
+        readonly path?: readonly (PropertyKey | {
+            readonly key: PropertyKey;
+        })[] | undefined;
+    }[];
+};
+/** What a draft of this kind holds. */
+export interface DraftOf<In> {
+    readonly entity: string;
+    readonly body: In;
+    /** Now, in milliseconds, when left out. */
+    readonly stamp?: number;
+    readonly refs?: Rec['refs'];
+}
+/** A record that was opened, with the body that its kind reads. */
+export type RecOf<Out> = Omit<Rec, 'body'> & {
+    readonly body: Out;
+};
+export interface Kind<In = never, Out = unknown> {
+    /** Its name and version, as in `reading@1`. */
+    readonly concept: string;
+    /** A record of it to append. The door reads the body before it is sealed. */
+    readonly draft: (d: DraftOf<In>) => Draft;
+    /** Reads a body, or throws a `PenError` that says what is wrong with it. */
+    readonly read: (body: unknown) => Out;
+    readonly shape?: Shape;
+    /** What a build keeps of it. */
+    readonly described: Described;
+}
+/** What is saved of a kind: how its schema describes itself, and what it made of its samples. */
+export interface Described {
+    readonly schema: unknown;
+    readonly samples: readonly Sample[];
+}
+export interface Sample {
+    readonly given: unknown;
+    /** What was read of it, or that it is refused. */
+    readonly reads: unknown;
+    readonly refused?: true;
+}
+/**
+ * Defines a kind. Give samples of what it takes and of what it refuses. A rule that a schema cannot describe, such as
+ * Zod's `refine`, is held to them alone.
+ */
+export declare function kind<In, Out>(concept: string, o: {
+    readonly body: Schema<In, Out>;
+    /** Fields that get a packed column. */
+    readonly shape?: Shape;
+    readonly samples: readonly [unknown, ...unknown[]];
+}): Kind<In, Out>;
+/** For a sealed `PenLog.open`: a door that knows these kinds and no others, and the columns of each. */
+export declare function kindsOf(kinds: readonly Kind[]): {
+    readonly content: (concept: string, given: Content) => Content | null;
+    readonly shapes: Shapes;
+};
+/** What is used of a codec of `@cosys/macer`. */
+export interface ConceptCodec {
+    fromJson(json: unknown): unknown;
+    toJson(value: never): unknown;
+    valid(value: never): boolean;
+}
+/**
+ * For a sealed `PenLog.open`: a door that reads each concept with its codec, such as `CONCEPTS` of `@cosys/macer`, whose
+ * types and checks are written from the Lean spec. A record that ends another has no body, and is let through.
+ */
+export declare const contentOfCodecs: (codecs: Readonly<Record<string, ConceptCodec>>) => (concept: string, { entity, body }: Content) => Content | null;
+/** What to save of these kinds, in a file beside them. Add to it, and change nothing in it. */
+export declare const describedKinds: (kinds: readonly Kind[]) => Record<string, Described>;
+/**
+ * What differs from what was saved, in words, for a test that expects none. Records are never rewritten, so a kind that
+ * is saved must go on reading as it did, and stay.
+ */
+export declare function changedKinds(kinds: readonly Kind[], saved: Readonly<Record<string, Described>>): string[];
+export {};

@@ -43,6 +43,8 @@ const documents = [
   ...tutorials.filter(({ path }) => /\/\d+-[^/]+$/.test(path)),
   { name: 'readme-func', path: 'packages/func/README.md' },
   { name: 'readme-graphoidal', path: 'packages/graphoidal/README.md' },
+  { name: 'readme-prismql', path: 'packages/prismql/README.md' },
+  { name: 'readme-penlog', path: 'packages/penlog/README.md' },
 ];
 
 beforeAll(() => {

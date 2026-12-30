@@ -1,0 +1,242 @@
+/**
+ * What PenLog asks of the program that keeps its bytes: an ordered map that is only ever added to.
+ * Postgres, SQLite, DuckDB and RocksDB each give one, and `engineLaws` in `@cosys/penlog/testing` states what
+ * each owes. Everything above this file is the same code whichever engine is underneath.
+ *
+ * Keys are ASCII, so every engine sorts them alike.
+ *
+ * @module
+ */
+
+import { PenError } from '@cosys/meta';
+
+export type Entry = readonly [key: string, value: Uint8Array];
+
+export interface Engine {
+  /** The values held under these keys, in their order; `null` where there is none. */
+  read(keys: readonly string[]): Promise<(Uint8Array | null)[]>;
+  /** Every entry whose key begins with `prefix`, sorted by key. */
+  range(prefix: string): Promise<Entry[]>;
+  /**
+   * One of the 256 shares of what is under `kind/`, by two hex digits, so that a store is copied without
+   * holding all of it in memory. An engine whose keys are hashes has it, since `range` is no such help there.
+   */
+  share?(kind: string, digits: string): Promise<Entry[]>;
+  /**
+   * Adds all of the entries or none. When a key is already held it adds none and throws a
+   * `PenError`. There is no verb that changes or removes an entry.
+   */
+  write(entries: readonly Entry[]): Promise<void>;
+}
+
+const held = (key: string): PenError => new PenError(`${key} is already written`);
+
+/** The least string above every string that begins with `prefix`. Keys are ASCII, and none holds a DEL. */
+const above = (prefix: string): string =>
+  prefix === ''
+    ? '\x7f'
+    : prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+
+export function memoryEngine(): Engine {
+  const map = new Map<string, Uint8Array>();
+  return {
+    read: async (keys) => keys.map((k) => map.get(k) ?? null),
+    range: async (prefix) =>
+      [...map].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)),
+    write: async (entries) => {
+      const taken = entries.find(([k]) => map.has(k));
+      if (taken) throw held(taken[0]);
+      for (const [k, v] of entries) map.set(k, v);
+    },
+  };
+}
+
+export type SqlValue = string | Uint8Array;
+
+/**
+ * Runs one statement on a connection that PenLog has to itself, since it opens transactions on it.
+ * Each `?` takes one of `params`. A `select` gives its rows as objects with `k` and `v`.
+ */
+export type SqlRunner = (
+  text: string,
+  params: readonly SqlValue[],
+) => Promise<readonly Readonly<Record<string, unknown>>[]>;
+
+/**
+ * The table, for a hand-written migration. In SQLite the file itself refuses a change, whichever
+ * program sends it, and so does Postgres, but for whoever owns the table. DuckDB has no triggers, so
+ * there the rule is held by this module alone.
+ */
+export function engineSql(dialect: 'postgres' | 'sqlite' | 'duckdb'): string[] {
+  if (dialect === 'postgres')
+    return [
+      // Sorted by its bytes, as every engine sorts, and not by the rules of a language.
+      'create table if not exists pen (k text collate "C" primary key, v bytea not null)',
+      `create or replace function pen_refuse() returns trigger language plpgsql as $$
+begin raise exception 'pen is written in pen'; end $$`,
+      `create or replace trigger pen_no_change before update or delete or truncate on pen
+for each statement execute function pen_refuse()`,
+    ];
+  const table = `create table if not exists pen (k ${dialect === 'sqlite' ? 'text' : 'varchar'} primary key not null, v blob not null)`;
+  if (dialect === 'duckdb') return [table];
+  const refuse = `begin select raise(abort, 'pen is written in pen'); end`;
+  return [
+    table,
+    `create trigger if not exists pen_no_update before update on pen ${refuse}`,
+    `create trigger if not exists pen_no_delete before delete on pen ${refuse}`,
+    // `insert or replace` removes the old row without firing the delete trigger.
+    `create trigger if not exists pen_no_replace before insert on pen when exists (select 1 from pen where k = new.k) ${refuse}`,
+  ];
+}
+
+/** Entries in one statement: two values each, under SQLite's oldest limit of 999. */
+const BATCH = 400;
+
+const batches = <T>(xs: readonly T[], size = BATCH): T[][] =>
+  Array.from({ length: Math.ceil(xs.length / size) }, (_, i) => xs.slice(i * size, (i + 1) * size));
+
+const bytesOf = (v: unknown): Uint8Array =>
+  v instanceof Uint8Array ? v : new Uint8Array(v as ArrayBuffer);
+
+/** SQLite or DuckDB, over the table of `engineSql`. */
+export function sqlEngine(options: {
+  readonly dialect: 'sqlite' | 'duckdb';
+  readonly run: SqlRunner;
+}): Engine {
+  const { dialect, run } = options;
+  // Reads and writes share one connection, so a read never lands inside another's transaction.
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const mine = last.then(work, work);
+    last = mine.catch(() => undefined);
+    return mine;
+  };
+  const select = async (keys: readonly string[]): Promise<Map<string, Uint8Array>> => {
+    const found = new Map<string, Uint8Array>();
+    for (const part of batches([...new Set(keys)]))
+      for (const r of await run(
+        `select k, v from pen where k in (${part.map(() => '?').join(', ')})`,
+        part,
+      ))
+        found.set(r['k'] as string, bytesOf(r['v']));
+    return found;
+  };
+  return {
+    read: (keys) =>
+      inTurn(async () => {
+        const found = await select(keys);
+        return keys.map((k) => found.get(k) ?? null);
+      }),
+    range: (prefix) =>
+      inTurn(async () =>
+        (
+          await run('select k, v from pen where k >= ? and k < ? order by k', [
+            prefix,
+            above(prefix),
+          ])
+        ).map((r) => [r['k'] as string, bytesOf(r['v'])] as const),
+      ),
+    write: (entries) =>
+      inTurn(async () => {
+        if (entries.length === 0) return;
+        // SQLite takes the write lock at once, so what is read here still holds at the commit.
+        await run(dialect === 'sqlite' ? 'begin immediate' : 'begin transaction', []);
+        try {
+          const [taken] = await select(entries.map(([k]) => k));
+          if (taken) throw held(taken[0]);
+          for (const part of batches(entries))
+            await run(
+              `insert into pen (k, v) values ${part.map(() => '(?, ?)').join(', ')}`,
+              part.flat() as SqlValue[],
+            );
+          await run('commit', []);
+        } catch (e) {
+          await run('rollback', []).catch(() => undefined);
+          throw e;
+        }
+      }),
+  };
+}
+
+/**
+ * Runs one statement on Postgres, on any connection of a pool. `$1` and `$2` take a text, a list of
+ * texts or a list of bytes. A failure carries Postgres's own `code`, as every driver gives it.
+ */
+export type PgRunner = (
+  text: string,
+  params: readonly (string | readonly string[] | readonly Uint8Array[])[],
+) => Promise<readonly Readonly<Record<string, unknown>>[]>;
+
+const UNIQUE = '23505';
+
+/**
+ * Postgres, over the table of `engineSql`. Every call is one statement, so a write is all or nothing
+ * without a transaction around it, and several programs can use one store. The connection must
+ * leave `synchronous_commit` on, or a write reported as done can be lost with the power.
+ */
+export function pgEngine(options: { readonly run: PgRunner }): Engine {
+  const { run } = options;
+  const read = async (keys: readonly string[]): Promise<(Uint8Array | null)[]> => {
+    if (keys.length === 0) return [];
+    const rows = await run('select k, v from pen where k = any($1::text[])', [[...new Set(keys)]]);
+    const found = new Map(rows.map((r) => [r['k'] as string, bytesOf(r['v'])]));
+    return keys.map((k) => found.get(k) ?? null);
+  };
+  return {
+    read,
+    range: async (prefix) =>
+      (
+        await run('select k, v from pen where k >= $1 and k < $2 order by k', [
+          prefix,
+          above(prefix),
+        ])
+      ).map((r) => [r['k'] as string, bytesOf(r['v'])] as const),
+    write: async (entries) => {
+      if (entries.length === 0) return;
+      const keys = entries.map(([k]) => k);
+      try {
+        await run('insert into pen (k, v) select * from unnest($1::text[], $2::bytea[])', [
+          keys,
+          entries.map(([, v]) => v),
+        ]);
+      } catch (e) {
+        if ((e as { code?: unknown } | null)?.code !== UNIQUE) throw e;
+        const at = (await read(keys)).findIndex((v) => v !== null);
+        throw held(keys[Math.max(at, 0)] as string);
+      }
+    },
+  };
+}
+
+/** The part of a RocksDB binding PenLog uses. RocksDB lets one process open a store at a time. */
+export interface OrderedKv {
+  getMany(keys: string[]): Promise<(Uint8Array | null | undefined)[]>;
+  /** The entries from `gte` up to but not including `lt`, in order. */
+  entries(range: { gte: string; lt: string }): AsyncIterable<readonly [string, Uint8Array]>;
+  /** Puts every entry in one synced batch. */
+  putAll(entries: readonly Entry[]): Promise<void>;
+}
+
+/** RocksDB, or any other ordered key-value store. */
+export function kvEngine(kv: OrderedKv): Engine {
+  let last: Promise<unknown> = Promise.resolve();
+  return {
+    read: async (keys) => (await kv.getMany([...keys])).map((v) => (v ? bytesOf(v) : null)),
+    range: async (prefix) => {
+      const out: Entry[] = [];
+      for await (const [k, v] of kv.entries({ gte: prefix, lt: above(prefix) }))
+        out.push([k, bytesOf(v)]);
+      return out;
+    },
+    write: (entries) => {
+      const mine = last.then(async () => {
+        const have = await kv.getMany(entries.map(([k]) => k));
+        const at = have.findIndex((v) => v !== undefined && v !== null);
+        if (at >= 0) throw held((entries[at] as Entry)[0]);
+        await kv.putAll(entries);
+      });
+      last = mine.catch(() => undefined);
+      return mine;
+    },
+  };
+}
