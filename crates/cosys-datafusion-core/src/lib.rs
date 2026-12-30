@@ -1,7 +1,6 @@
-//! Cosys DataFusion over caller-supplied tables (ADR-0010 §2, plan task 7.1; Substrait added
-//! 2026-12-15): tables arrive as JSON, SQL text or a Substrait plan runs over them, rows come
-//! back as JSON. It holds nothing between calls and reaches no file and no network: the log
-//! stays in the caller's storage box, and a query is a function of what it is handed. The napi
+//! DataFusion over caller-supplied tables: tables arrive as JSON, SQL text or a Substrait plan runs
+//! over them, and rows come back as JSON. It holds nothing between calls and reaches no file and no
+//! network: a query is a function of what it is handed. The napi
 //! door in `cosys-datafusion` wraps this core; the round-trip test lives here because a cdylib
 //! test binary cannot link Node symbols.
 //!
