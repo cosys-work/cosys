@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { fromBase64, toBase64 } from '../src/base64.ts';
@@ -26,5 +28,22 @@ describe('fromBase64', () => {
 
   it('throws rather than decoding nonsense — a wrong salt is a verifier that never matches', () => {
     expect(() => fromBase64('not base64!')).toThrow(TypeError);
+  });
+  it('reads random bytes as Node does, padded or not', () => {
+    for (let length = 0; length < 300; length += 1) {
+      const bytes = randomBytes(length);
+      const text = bytes.toString('base64');
+      for (const given of [text, text.replace(/=/g, '')])
+        expect(Buffer.from(fromBase64(given)).equals(bytes)).toBe(true);
+    }
+  });
+
+  it('refuses a character outside the alphabet wherever it stands', () => {
+    for (const bad of ['-', '_', ' ', '\n', '=', '\0', '\x7f', '\u0100', '\u0141', '\u{1f600}'])
+      for (let length = 1; length < 10; length += 1)
+        for (let at = 0; at < length; at += 1) {
+          const text = 'A'.repeat(at) + bad + 'A'.repeat(length - at);
+          expect(() => fromBase64(text), JSON.stringify(text)).toThrow(TypeError);
+        }
   });
 });

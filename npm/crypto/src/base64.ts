@@ -7,6 +7,10 @@
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
+/** The six bits of each character, by its code, and 64 for one that is not in the alphabet. */
+const BITS = new Uint8Array(128).fill(64);
+for (let i = 0; i < ALPHABET.length; i++) BITS[ALPHABET.charCodeAt(i)] = i;
+
 /**
  * Base64 without depending on a platform `btoa`: Hermes and Node disagree about what is
  * available, and the DB key must encode identically on both.
@@ -32,20 +36,34 @@ export function toBase64(bytes: Uint8Array): string {
  * base64, because a silently-wrong decode of a salt is a verifier that never matches.
  */
 export function fromBase64(text: string): Uint8Array {
-  const trimmed = text.replace(/=+$/, '');
-  if (!/^[A-Za-z0-9+/]*$/.test(trimmed)) throw new TypeError('not base64');
-  const out = new Uint8Array((trimmed.length * 3) >> 2);
-  let bits = 0;
-  let value = 0;
-  let index = 0;
-  for (const char of trimmed) {
-    value = (value << 6) | ALPHABET.indexOf(char);
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out[index] = (value >> bits) & 0xff;
-      index += 1;
-    }
+  let length = text.length;
+  while (length > 0 && text.charCodeAt(length - 1) === 0x3d) length--;
+  // A character that is not base64 sets a bit of one of these. They are looked at once, at the end.
+  let codes = 0;
+  let wrong = 0;
+  const bitsAt = (i: number): number => {
+    const code = text.charCodeAt(i);
+    const bits = BITS[code & 127] as number;
+    codes |= code;
+    wrong |= bits;
+    return bits;
+  };
+  const out = new Uint8Array((length * 3) >> 2);
+  let at = 0;
+  let i = 0;
+  for (; i + 4 <= length; i += 4) {
+    const four = (bitsAt(i) << 18) | (bitsAt(i + 1) << 12) | (bitsAt(i + 2) << 6) | bitsAt(i + 3);
+    out[at++] = four >> 16;
+    out[at++] = four >> 8;
+    out[at++] = four;
   }
-  return out.subarray(0, index);
+  const [a, b, c] = [0, 1, 2].map((k) => (i + k < length ? bitsAt(i + k) : 0)) as [
+    number,
+    number,
+    number,
+  ];
+  if (length - i > 1) out[at++] = (a << 2) | (b >> 4);
+  if (length - i > 2) out[at++] = (b << 4) | (c >> 2);
+  if (codes > 127 || (wrong & 64) !== 0) throw new TypeError('not base64');
+  return out;
 }
