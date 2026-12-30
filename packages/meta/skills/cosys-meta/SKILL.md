@@ -32,6 +32,34 @@ both.asOf(2).size; // => 2
 both.append(steps('a', 1, 9999)); // throws PenError
 ```
 
+## A log that is kept
+
+`PenLog.of` holds records in memory, and each write gives a new log. `PenLog.open` gives one log that is written to:
+
+```ts
+import { read, type View } from '@cosys/meta';
+
+const kept = await PenLog.open({
+  door: (r) => (r.author === 'mallory' ? 'not on the roll' : null),
+});
+await kept.append(both.records());
+await kept.append([{ ...steps('d', 4, 1), author: 'mallory' }]); // throws PenError
+
+const sum: View<number, number> = {
+  name: 'total',
+  of: (records) => records.reduce((n, r) => n + r.body, 0),
+};
+read(sum, both); // => 7500
+await read(sum, kept); // => 7500
+(await PenLog.held(kept, { ids: ['a'] })).size; // => 1
+```
+
+`read`, `readAsOf` and `run` take either log, and give a promise for an open one. For any other function here, pass
+`await PenLog.held(kept)`. It leaves out sealed records whose key is not on this device.
+
+This log is in memory too. To keep it on disk, import `@cosys/penlog` and give `open` an `engine`, and a `vault` to have it encrypted
+and signed. Without that import an engine or a vault is refused.
+
 ## Ask whether an answer needs coordination
 
 ```ts
@@ -108,5 +136,6 @@ penGuard('DELETE FROM notes WHERE id = 1') === null; // => false
 - Never read a clock inside a merge or a view. Pass the time in, or use `asOf`.
 - A bound that must hold (stock at zero or above) needs a seal. A growing set or a maximum does not.
 - Run `mergeLaws` on every new merge.
+- Pass an open log to what needs it, as an argument. Do not keep one in a global.
 
 More: [README](../../README.md).
