@@ -25,6 +25,7 @@ import {
   read,
   readAsOf,
   ruleRefusal,
+  run,
   sealCounts,
   signRefusal,
   sumMerge,
@@ -488,6 +489,20 @@ describe('PenLog.open', () => {
     mine.body.says = 'changed';
     ((await log.scan({}))[0]?.body as { says: string }).says = 'changed';
     expect((await log.scan({}))[0]?.body).toEqual({ says: 'a' });
+  });
+
+  it('is read by views and models as a log in memory is, without what it cannot open', async () => {
+    const records = [rec('b', 2), rec('a', 1), rec('c', 3)];
+    const log = await PenLog.open({ door });
+    await log.append(records);
+    const ids = { name: 'ids', of: (rs: readonly { id: string }[]) => rs.map((r) => r.id) };
+    const last = { name: 'last', init: '', step: (_: string, r: { id: string }) => r.id };
+    expect(await read(ids, log)).toEqual(read(ids, PenLog.of(records)));
+    expect(await readAsOf(ids, log, 2)).toEqual(['a', 'b']);
+    expect(await run(last, log)).toBe('c');
+    const closed = { ...log, scan: async () => [rec('a', 1), { ...rec('x', 2), entity: '' }] };
+    expect(await read(ids, closed)).toEqual(['a']);
+    expect((await PenLog.held(log, { ids: ['b'] })).size).toBe(1);
   });
 
   it('refuses an engine or a vault that nothing here can use', async () => {

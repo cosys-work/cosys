@@ -15,7 +15,7 @@ For a coding agent: [`skills/cosys-meta/SKILL.md`](skills/cosys-meta/SKILL.md) h
 
 `PenLog.of(records)` holds records in memory, and each write gives a new log. `PenLog.open` gives a log that is kept. When the program has loaded
 `@cosys/penlog`, that package keeps it on disk, and sealed if you give a vault. Otherwise it is in memory too, and an engine or a vault is refused.
-Either way these folds read it:
+Either way `read`, `readAsOf` and `run` take it, and `PenLog.held(log)` is what it holds now, for everything else:
 
 ```ts
 import { PenLog } from '@cosys/meta';
@@ -34,7 +34,7 @@ await kept.append([
     body: 'hello',
   },
 ]);
-PenLog.of(await kept.scan({})).size; // => 1
+(await PenLog.held(kept)).size; // => 1
 ```
 
 ```ts
