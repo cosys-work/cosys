@@ -370,6 +370,7 @@ export class SealedLog {
      */
     get store() {
         return {
+            endsAtRequest: true,
             signs: {
                 author: this.signer?.author ?? null,
                 add: async (draft) => {

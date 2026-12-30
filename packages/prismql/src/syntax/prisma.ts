@@ -94,7 +94,11 @@ export type PrismaCalls<S extends Schema, M extends Model> = {
       };
     }
   : unknown) &
-  (M extends { delete: true } ? { delete?: { where: { id: string } } } : unknown);
+  (M extends { delete: true }
+    ? { delete?: { where: { id: string } } }
+    : M extends { delete: string }
+      ? { delete?: { where: { id: string }; request: string } }
+      : unknown);
 
 /** Prisma's JSON: one concept, one operation, its arguments. */
 export type PrismaOf<S extends Schema> = { readonly [N in keyof S]?: PrismaCalls<S, S[N]> };

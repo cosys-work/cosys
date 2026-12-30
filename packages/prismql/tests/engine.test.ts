@@ -37,17 +37,63 @@ describe('writes', () => {
     const id = made.record.id;
     const next = await db.person.update({ where: { id }, data: { name: 'Asha K' } });
     expect(value(next).name).toBe('Asha K');
-    await db.person.delete({ where: { id: value(next).id } });
+    const ask = { data: { entity: 'e:1', basis: 'legal', reason: 'an order' } } as const;
+    const request = value(await db.deletionRequest.create(ask)).id;
+    await db.person.delete({ where: { id: value(next).id }, request });
     expect((await all(store)).map((r) => r.refs.map((x) => x.role))).toEqual([
       [],
       ['supersedes'],
-      ['retracts'],
+      [],
+      ['retracts', 'answers'],
     ]);
     const rows = value(await db.person.findMany({ versions: 'all' }));
     expect(rows.map((r: any) => [r.name, r.replacedBy.length, r.endedBy.length])).toEqual([
       ['Asha', 1, 0],
       ['Asha K', 0, 1],
     ]);
+  });
+
+  it('delete a record only at a request about the same entity', async () => {
+    const engine = engineOf();
+    const db = clientOf(engine, 'ana');
+    const add = async (entity: string) =>
+      value(await db.person.create({ data: { entity, name: entity } })).id;
+    const ask = async (entity: string) =>
+      value(
+        await db.deletionRequest.create({ data: { entity, basis: 'legal', reason: 'an order' } }),
+      ).id;
+    const [one, two] = [await add('e:1'), await add('e:2')];
+    const where = { id: one };
+    const bare = await engine.run('ana', { op: 'delete', concept: 'person', args: { where } });
+    expect(bare).toMatchObject({ reason: expect.stringContaining('names the deletionRequest') });
+    for (const request of [await ask('e:2'), two, 'nothing'])
+      expect(await db.person.delete({ where, request })).toMatchObject({ code: 'not-held' });
+    expect((await db.person.delete({ where, request: await ask('e:1') })).kind).toBe('effect');
+    const left = value(await db.person.findMany({ asHeld: true }));
+    expect(left.map((r: any) => r.id)).toEqual([two]);
+    const said = { entity: 'e:1', basis: 'mood', reason: 'x' };
+    const bad = { op: 'create', concept: 'deletionRequest', args: { data: said } };
+    expect(await engine.run('ana', bad)).toMatchObject({ code: 'bad-request' });
+  });
+
+  it('end nothing until the request is there, whichever came first', async () => {
+    const from = memoryStore();
+    const db = clientOf(engineOf(from), 'ana');
+    const { id } = value(await db.person.create({ data: { entity: 'e:1', name: 'a' } }));
+    const ask = { data: { entity: 'e:1', basis: 'legal', reason: 'an order' } } as const;
+    const request = value(await db.deletionRequest.create(ask)).id;
+    await db.person.delete({ where: { id }, request });
+    const records = await all(from);
+    const isAsk = (r: Rec) => r.id === request;
+    const store = memoryStore();
+    const there = clientOf(engineOf(store), 'ana');
+    const live = async () => value(await there.person.findMany({ asHeld: true })).length;
+    await store.append(records.filter((r) => !isAsk(r)));
+    expect(await live()).toBe(1);
+    expect(value(await there.person.findUnique({ where: { id } }))).toMatchObject({ endedBy: [] });
+    await store.append(records.filter(isAsk));
+    expect(await live()).toBe(0);
+    expect(value(await there.person.findUnique({ where: { id } })).endedBy).toHaveLength(1);
   });
 
   it('two changes to one record both stay, until one settles both', async () => {
@@ -381,7 +427,11 @@ describe('replicas', () => {
       data: { entity: 'e:1', value: 1, place: 'home', person: { connect: { id } } },
     });
     await ana.person.update({ where: { id }, data: { name: 'b' } });
-    await ana.person.delete({ where: { id } });
+    const ask = {
+      data: { entity: 'e:1', basis: 'administrative', reason: 'a duplicate' },
+    } as const;
+    const request = value(await ana.deletionRequest.create(ask)).id;
+    await ana.person.delete({ where: { id }, request });
     const records = await all(from);
     const to = engineOf();
     expect(await to.admit(records)).toEqual({ admitted: records.map((r) => r.id), refused: [] });

@@ -159,7 +159,13 @@ export function scopeOf(schema: Schema, r: ReadRequest): Scope {
   const concepts = new Set([r.concept]);
   relations(schema, r, (_kind, concept) => concepts.add(concept));
   // A related record may be about another entity, so only a read of one concept is narrowed.
-  const e = concepts.size === 1 && r.op !== 'findUnique' ? r.args.where?.['entity'] : undefined;
+  const alone = concepts.size === 1;
+  // What ends a record counts with its request, which is about the same entity.
+  for (const c of [...concepts]) {
+    const { delete: asked } = model(schema, c);
+    if (typeof asked === 'string') concepts.add(asked);
+  }
+  const e = alone && r.op !== 'findUnique' ? r.args.where?.['entity'] : undefined;
   const t = typeof e === 'object' && e !== null ? (e as { equals?: string; in?: string[] }) : null;
   const named = typeof e === 'string' ? [e] : t?.equals !== undefined ? [t.equals] : t?.in;
   return {

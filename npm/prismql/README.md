@@ -151,6 +151,88 @@ const sum = await ana.stock.aggregate(left);
 // => { standing: 'settled', value: { _sum: { change: 6 } }, under: { kind: 'order' } }
 ```
 
+## Design a schema for records that are only added
+
+- Make a concept for each thing that happened. "The roof was 21 degrees at noon" is a record. The current temperature is a read
+  over such records.
+- Store the change, and let `_sum` give the total. `stock` above has `change` and no field for what is left.
+- Give a new state its own concept, related to what it is about: a `delivery` that names its `order`. "Which orders were
+  delivered" is then `some`, which never waits. A `status` field would need `update`.
+- Keep `update` for a correction of something that was recorded wrong. The first version stays readable with `versions: 'all'`.
+- Leave `update` and `delete` out until a concept needs them. With either, its live rows wait for a close.
+- Leave out `updatedAt`, `deletedAt` and `isActive`. A record has its author and its time, and a later record says the rest.
+- To change what a concept holds, begin its next `version`. The earlier records keep the one they were written under.
+- Compute from rows with functions that only return a value, and append what they return. A write is one record made of its arguments, and
+  the engine is given its time and its `hash`, so the same input gives the same record in a test.
+
+Most questions have a form that later records only add to. `needOf` says which a request is before it is run, so a test can
+hold a screen's queries to it:
+
+| A later record can change the answer | It only adds to this one                                          |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| orders with `none` of a delivery     | orders with `some` delivery, shown beside all orders              |
+| exactly how many                     | `_count`, given as `atLeast`                                      |
+| the average                          | `_count` and `_sum` of one sign, or the average of a closed month |
+| the last ten (`take`)                | all of a day or of an entity, cut to ten on the screen            |
+
+```ts
+import { needOf } from '@cosys/prismql';
+
+needOf(schema, { op: 'findMany', concept: 'reading', args: { where: { place: 'home' } } });
+// => { standing: 'free' }
+needOf(schema, { op: 'aggregate', concept: 'reading', args: { _avg: { glucose: true } } });
+// => { standing: 'commitment', kind: 'close', why: 'an average moves both ways' }
+```
+
+Where the answer has to be exact, close a period or an entity, and ask `under` that close.
+
+## Delete at a request
+
+A record is ended because somebody asked for it, on administrative or legal grounds, and that request is a record too. Name its
+concept in `delete`. `deletionRequest` is one to start with. A concept of your own needs a field `basis` with those two values.
+
+```ts
+import { deletionRequest, memoryStore } from '@cosys/prismql';
+
+const clinic = defineSchema({
+  ...schema,
+  visit: {
+    concept: { ...about, name: 'visit', archetype: 'categorical' },
+    fields: { note: { type: 'string' } },
+    delete: 'deletionRequest',
+    seal,
+  },
+  deletionRequest: { ...deletionRequest, seal },
+});
+const records = new Engine({
+  schema: clinic,
+  store: memoryStore(),
+  access: { may: () => true },
+  hash: (text) => sha256Hex(new TextEncoder().encode(text)),
+  now: () => (clock += 1),
+  authentic: () => true,
+});
+const desk = clientOf(records, 'ana');
+
+const visit = await desk.visit.create({
+  data: { entity: 'p:1', note: 'Entered for the wrong person' },
+});
+const request = await desk.deletionRequest.create({
+  data: { entity: 'p:1', basis: 'administrative', reason: 'Entered twice' },
+});
+if (visit.kind !== 'effect' || request.kind !== 'effect') throw new Error('refused');
+
+await desk.visit.delete({ where: { id: visit.value.id }, request: request.value.id }); // => { kind: 'effect' }
+await desk.visit.findMany({ asHeld: true }); // => { standing: 'as-held', value: [] }
+```
+
+The request has to be about the same entity. Where the deletion arrives on a device before its request, the record stays in view
+until the request comes. Decide in `access`, and in a log's door, who may write a request and on which basis.
+
+Over PenLog, `delete` is always a name, and the log refuses a record that ends another without naming a request, also one that was sent.
+Over your own two tables `delete: true` ends a record without one. In both, what was ended is still held and `versions: 'all'` shows it. To take away what
+a record said, [redact it](../penlog/README.md#redact).
+
 ## Access
 
 A read is a filter on what the key may read, so a guest sees one patient's readings.

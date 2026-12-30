@@ -591,6 +591,7 @@ export class SealedLog implements Readable {
    */
   get store(): Store {
     return {
+      endsAtRequest: true,
       signs: {
         author: this.signer?.author ?? null,
         add: async (draft) => {

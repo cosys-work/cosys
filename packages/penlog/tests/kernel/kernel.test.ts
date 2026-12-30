@@ -457,6 +457,30 @@ describe('sharing', () => {
     expect(sorted(await log.scan({}))).toEqual(sorted([recordOf(0)]));
   });
 
+  it('ends a record only at a request, whether that was written here or sent', async () => {
+    const [first, ask] = [recordOf(1), recordOf(2)];
+    const end = (...roles: string[]): Rec => ({
+      ...recordOf(3),
+      refs: roles.map((role) => ({ role, target: role === 'answers' ? ask.id : first.id })),
+      body: null,
+    });
+    const refused = [end('retracts'), end('retracts', 'answers', 'answers')];
+    for (const bad of refused) {
+      const log = new Log({ engine: memoryEngine(), door });
+      await expect(log.append([first, ask, bad])).rejects.toThrow('names no request');
+      expect(await log.scan({})).toEqual([]);
+      const { id, bytes } = encodeTile([first, ask, bad]);
+      const { since: _, ...listed } = memoryRemote();
+      const remote: Remote = { ...listed, list: async () => [id], get: async () => bytes };
+      expect(await log.pull(remote)).toMatchObject({ taken: 0, refused: [expect.anything()] });
+    }
+    const log = new Log({ engine: memoryEngine(), door });
+    // The request may still be on its way, and a grant is withdrawn without one.
+    await log.append([first, end('retracts', 'answers')]);
+    await log.append([{ ...end('retracts'), id: 'withdrawn', concept: 'grant@1' }]);
+    expect((await log.scan({})).length).toBe(3);
+  });
+
   it('shows the keeper of an encrypted remote nothing it could read or match', async () => {
     const inner = memoryRemote();
     const log = new Log({ engine: memoryEngine(), door });

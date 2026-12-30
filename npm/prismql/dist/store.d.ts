@@ -30,6 +30,8 @@ export interface Store {
      * says, and `append` takes commitments alone.
      */
     readonly signs?: SigningStore;
+    /** Set by a store that ends a record only at a request, as every PenLog does. A schema then names the request's concept. */
+    readonly endsAtRequest?: true;
 }
 /** The part of a store that signs and names what it is given. */
 export interface SigningStore {

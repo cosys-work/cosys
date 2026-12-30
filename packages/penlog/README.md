@@ -107,6 +107,8 @@ The door is asked first, and then the kind, about each record that is written he
 - The schema has to answer at once, and read its own answer as the same again. One that throws refuses the record.
 - A record that ends another has no body, as `delete` of `@cosys/prismql` writes it. It is refused, unless its kind has
   `delete: true`. In Rust that is `deletable()`.
+- Any log, with kinds or without, refuses a record that `retracts` another and does not name one request that it `answers`. The request is a
+  record as well, [on an administrative or legal basis](../prismql/README.md#delete-at-a-request). A grant is withdrawn without one.
 - Changes of membership, seals and stamps need no kind. Their body is empty.
 
 In Rust a kind is a type of yours that serde reads: `RecordKind::of::<Visit>("visit@1")`, and `Kinds` makes a door of them.
@@ -658,6 +660,10 @@ await db.reading.findMany({ where: { degrees: { gt: 20 } } });
 `create`, `update` and `delete` work alike in a plain log and a sealed one. A sealed log writes for its own signer and refuses
 any other key. A record that cannot be opened here is shown to nobody, whatever the access rule says. `tupleAccess` takes a log as well,
 for grants that are kept in one.
+
+A model with `delete` names the concept of the request, as in `delete: 'deletionRequest'`, and the engine refuses `delete: true` over a log.
+[Design the schema](../prismql/README.md#design-a-schema-for-records-that-are-only-added) for records that are only added, and most reads
+never wait.
 
 With `@cosys/macer`, `content: contentOfCodecs(CONCEPTS)` makes its codecs the door.
 

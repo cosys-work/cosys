@@ -182,6 +182,8 @@ export declare class Log implements Store, Readable {
     readonly sealed: false;
     /** This log as PrismQL's store. PrismQL takes the log itself and finds it. */
     readonly store: Store;
+    /** PrismQL's `delete` needs a request in every log. */
+    readonly endsAtRequest = true;
     private readonly engine;
     private readonly door;
     private readonly content;

@@ -19,11 +19,39 @@ export const ROW_COLUMNS = [
     'NOT',
 ];
 /** Relation roles the engine writes itself. */
-const ENGINE_ROLES = ['supersedes', 'retracts', 'cosigns', 'strikes', 'seals', 'subject'];
+const ENGINE_ROLES = [
+    'supersedes',
+    'retracts',
+    'answers',
+    'cosigns',
+    'strikes',
+    'seals',
+    'subject',
+];
 /** Concepts the engine writes itself, so no schema may declare them. */
 export const COMMITMENT = 'commitment@1';
 /** The concept of a signature under a commitment. The engine writes it, so no schema may declare it. */
 export const ATTEST = 'attest@1';
+/** Why a record may be ended: somebody's administrative duty, or a law. */
+const BASES = ['administrative', 'legal'];
+/**
+ * A request to delete, as a concept to put in a schema: `deletionRequest: { ...deletionRequest, seal }`. It is about the same
+ * entity as the records it asks for, and says on what basis and why. Decide in `access`, and in the log's door, who may write one.
+ */
+export const deletionRequest = {
+    concept: {
+        name: 'deletion-request',
+        version: 1,
+        metatype: 'organisational',
+        archetype: 'categorical',
+    },
+    fields: {
+        basis: { type: 'string', oneOf: ['administrative', 'legal'] },
+        reason: { type: 'string' },
+        /** The number of the order or the case, where there is one. */
+        reference: { type: 'string', optional: true },
+    },
+};
 /** Thrown when a schema cannot be served as declared. */
 export class SchemaError extends Error {
     name = 'SchemaError';
@@ -77,6 +105,21 @@ export function defineSchema(schema) {
             if (m.update || m.delete)
                 bad('a bounded concept corrects by a new entry, never in place');
         }
+        if (typeof m.delete === 'string') {
+            const asked = Object.hasOwn(schema, m.delete) ? schema[m.delete] : undefined;
+            if (!asked)
+                return bad(`delete names ${m.delete}, not in this schema`);
+            const basis = Object.hasOwn(asked.fields, 'basis') ? asked.fields['basis'] : undefined;
+            if (basis?.type !== 'string' ||
+                basis.optional ||
+                !basis.oneOf?.every((b) => BASES.includes(b)))
+                bad(`${m.delete} needs a field basis that is one of ${BASES.join(' and ')}`);
+            // What was ended would come back.
+            if (asked.update || asked.delete)
+                bad(`${m.delete} is a request, so it is not changed or ended`);
+            if (m.seal && !asked.seal)
+                bad(`${m.delete} is read with it, so it needs a seal rule as well`);
+        }
         if ((m.unique?.length || m.bound) && !m.seal)
             bad('a unique field or a bound is settled by a commitment, so it needs a seal rule');
         if (m.seal) {
@@ -97,7 +140,7 @@ export function defineSchema(schema) {
 /** The model of a name, or `undefined`; never a property inherited from `Object`. */
 export const modelOf = (schema, name) => Object.hasOwn(schema, name) ? schema[name] : undefined;
 /** Whether a concept lets a later record replace or end one. */
-export const hasLater = (m) => m.update === true || m.delete === true;
+export const hasLater = (m) => m.update === true || Boolean(m.delete);
 /** Why a value does not fit a field, or `null`. */
 export function valueRefusal(f, v) {
     switch (f.type) {

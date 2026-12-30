@@ -151,7 +151,14 @@ export type Delegate<S extends Schema, M extends Model> = {
   : unknown) &
   (M extends { delete: true }
     ? { delete(args: { where: { id: string } }): Promise<WriteOutcome<{ id: string }>> }
-    : unknown);
+    : M extends { delete: string }
+      ? {
+          delete(args: {
+            where: { id: string };
+            request: string;
+          }): Promise<WriteOutcome<{ id: string }>>;
+        }
+      : unknown);
 
 /** Every concept of a schema with the operations that it allows. */
 export type Client<S extends Schema> = { readonly [N in keyof S]: Delegate<S, ModelAt<S, N>> };

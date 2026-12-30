@@ -23,7 +23,7 @@
  */
 
 import { bytesToHex, randomKey } from '@cosys/crypto';
-import { PenError, type Rec } from '@cosys/meta';
+import { GRANT, PenError, type Rec } from '@cosys/meta';
 import { ATTEST, canonicalJson, COMMITMENT, inScan, type Scan, type Store } from '@cosys/prismql';
 
 import { Cache } from './cache';
@@ -75,6 +75,16 @@ export type DoorAnswer = string | null | typeof NOT_YET;
 
 /** A door said `NOT_YET`. The same record may be let in later. */
 export class NotYetError extends PenError {}
+
+/**
+ * A record that ends another answers a request for it, which is a record too, as `deletionRequest` of `@cosys/prismql` is.
+ * Its refs say so, and they are never sealed, so any log can tell. To withdraw a grant is not to delete.
+ */
+function unasked(r: Rec): PenError | null {
+  if (r.concept === GRANT || !r.refs.some((x) => x.role === 'retracts')) return null;
+  if (r.refs.filter((x) => x.role === 'answers').length === 1) return null;
+  return new PenError(`${r.id} is refused: it ends a record, and names no request that it answers`);
+}
 
 function turnedAway(id: string, said: DoorAnswer): PenError | null {
   if (said === null) return null;
@@ -312,6 +322,8 @@ export class Log implements Store, Readable {
   readonly sealed = false as const;
   /** This log as PrismQL's store. PrismQL takes the log itself and finds it. */
   readonly store: Store = this;
+  /** PrismQL's `delete` needs a request in every log. */
+  readonly endsAtRequest = true;
   private readonly engine: Engine;
   private readonly door: LogOptions['door'];
   private readonly content: LogOptions['content'];
@@ -364,7 +376,7 @@ export class Log implements Store, Readable {
 
   /** Why a record may not come in, by its door and then by what it holds, or `null`. What is refused for good comes first. */
   private judged(r: Rec): PenError | null {
-    const no = turnedAway(r.id, this.door(r));
+    const no = unasked(r) ?? turnedAway(r.id, this.door(r));
     if (!this.content || OPEN.has(r.concept) || (no && !(no instanceof NotYetError))) return no;
     const { id, concept, entity, body } = r;
     let read: Content | null;

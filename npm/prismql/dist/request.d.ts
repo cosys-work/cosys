@@ -102,6 +102,8 @@ export interface DeleteArgs {
     readonly where: {
         readonly id: string;
     };
+    /** The id of the request it answers, for a concept whose `delete` names one. */
+    readonly request?: string;
 }
 /** One operation on one concept, as JSON. */
 export type Request = {
