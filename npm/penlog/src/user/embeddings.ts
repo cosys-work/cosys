@@ -9,20 +9,7 @@ import type { Rec } from '@cosys/meta';
 
 import { MADE_FROM, type Part, type Readable } from '../kernel/log';
 import type { Shapes, Tile } from '../kernel/tile';
-import {
-  amongNow,
-  asHeld,
-  rowsIn,
-  standing,
-  superseded,
-  without,
-  type Among,
-  type AnyVersion,
-  type AsHeld,
-  type Current,
-  type Now,
-  type Settled,
-} from './answer';
+import { among, asHeld, rowsIn, settled, type Among, type AsHeld, type Settled } from './answer';
 import {
   allWithin,
   checked,
@@ -129,7 +116,7 @@ export async function embeddingsFor(
   }));
 }
 
-export interface SearchQuery extends Omit<Among, 'to'>, Current {
+export interface SearchQuery extends Omit<Among, 'to'> {
   readonly embedder: Embedder;
   /** The concept of the records to find. */
   readonly concept: string;
@@ -183,15 +170,10 @@ async function lookIn(
   log: Readable,
   { embedder, concept, like: _, until, ...filters }: SearchQuery,
 ): Promise<{ parts: Part[]; all: Part[] }> {
-  const from = await amongNow(log, concept, {
-    ...filters,
-    ...(until !== undefined && { to: until }),
-  });
+  const from = await among(log, concept, { ...filters, ...(until !== undefined && { to: until }) });
   const held = new Set<string>();
   for (const [tile, at] of rowsIn(from)) held.add(tile.ids[at] as string);
-  let made = await madeBy(log, embedder, concept);
-  // An embedding can be corrected too, for one, when it was made from the wrong text.
-  if (filters.current) made = without(made, await superseded(log, EMBEDDING, filters.asOf));
+  const made = await madeBy(log, embedder, concept);
   const parts = made.map((p) => ({
     ...p,
     rows: p.rows.filter((at) => held.has(sourceAt(p.tile, at))),
@@ -233,22 +215,12 @@ export async function similar(
   }
 }
 
-export interface AlikeQuery extends SearchQuery {
-  readonly distance: number;
-}
-
-/**
- * Every text at most this far away, nearest first. A later record adds to them and takes none back,
- * unless only the current ones are asked for.
- */
-export function alike(log: Readable, q: AlikeQuery & Now): Promise<AsHeld<Found[]>>;
-export function alike(log: Readable, q: AlikeQuery & AnyVersion): Promise<Settled<Found[]>>;
-export function alike(log: Readable, q: AlikeQuery): Promise<Settled<Found[]> | AsHeld<Found[]>>;
+/** Every text at most this far away, nearest first. A later record adds to them and takes none back. */
 export async function alike(
   log: Readable,
-  q: AlikeQuery,
-): Promise<Settled<Found[]> | AsHeld<Found[]>> {
+  q: SearchQuery & { readonly distance: number },
+): Promise<Settled<Found[]>> {
   const to = await vectorOf(q);
   const { parts, all } = await lookIn(log, q);
-  return standing(q, allWithin(parts, to, q.distance).map(found), all);
+  return settled(allWithin(parts, to, q.distance).map(found), all);
 }

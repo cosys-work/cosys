@@ -36,7 +36,6 @@ export interface AnswersTypeql {
 }
 /** One match: a value by each name without its `$`, and a record as its id. */
 export type TypeqlRow = Readonly<Record<string, Scalar>>;
-/** What a question in TypeQL gives: its matches, and how far they stand. */
 export interface TypeqlAnswer {
     readonly kind: 'response';
     /** `settled`: no later record takes a row back. `as-held`: one could, as with `not`, `reduce`, `sort` and `limit`. */

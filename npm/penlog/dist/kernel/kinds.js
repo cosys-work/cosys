@@ -6,14 +6,10 @@
  */
 import { PenError } from '@cosys/meta';
 import { canonicalJson } from '@cosys/prismql';
-import { MEMBERSHIP } from './members.js';
-import { SEAL, STAMP } from './seals.js';
 const VERSIONED = /^[^\s@]+@[1-9]\d*$/;
 /**
  * Defines a kind. Give samples of what it takes and of what it refuses. A rule that a schema cannot describe, such as
  * Zod's `refine`, is held to them alone.
- *
- * A body with a field that the schema would leave out is refused, so that nothing is lost without a word.
  */
 export function kind(concept, o) {
     if (!VERSIONED.test(concept))
@@ -21,22 +17,15 @@ export function kind(concept, o) {
     const { validate, vendor, jsonSchema } = o.body['~standard'];
     const read = (body) => {
         const found = validate(body);
-        if (found instanceof Promise) {
-            // It may still fail, as Zod's does when a `transform` throws, and a rejection that nobody takes ends a Node program.
-            found.catch(() => undefined);
-            throw new PenError(`the schema of ${concept} gave no answer at once: it waits for something, or it threw`);
-        }
+        if (found instanceof Promise)
+            throw new PenError(`the schema of ${concept} waits for something, and the door cannot`);
         if (found.issues)
             throw new PenError(found.issues.map(told).join('; '));
-        const lost = o.dropsUnknown ? [] : dropped(body, found.value);
-        if (lost.length > 0)
-            throw new PenError(`${lost.join(' and ')} would be left out, since ${concept} does not keep ${lost.length > 1 ? 'them' : 'it'}`);
         return found.value;
     };
     const described = () => {
-        const { $schema: _, ...schema } = o.describes ?? ownWords(concept, vendor, jsonSchema);
-        const samples = o.samples.map((given) => sampled(read, given));
-        return { schema, samples, ...(o.delete && { delete: true }) };
+        const { $schema: _, ...schema } = jsonSchema?.input({ target: 'draft-2020-12' }) ?? { vendor };
+        return { schema, samples: o.samples.map((given) => sampled(read, given)) };
     };
     return {
         concept,
@@ -49,41 +38,10 @@ export function kind(concept, o) {
             refs,
         }),
         ...(o.shape && { shape: o.shape }),
-        ...(o.delete && { delete: true }),
         get described() {
             return described();
         },
     };
-}
-/** The paths of what was given and is not in what was read of it. */
-function dropped(given, read, path = '') {
-    const at = (name) => (path === '' ? name : `${path}.${name}`);
-    if (typeof given !== 'object' || given === null || typeof read !== 'object' || read === null)
-        return [];
-    // A value with a text of its own, such as a date, was read as a whole.
-    if (typeof read.toJSON === 'function')
-        return [];
-    return Object.entries(given).flatMap(([name, value]) => {
-        if (value === undefined)
-            return [];
-        const kept = Object.hasOwn(read, name) ? read[name] : undefined;
-        return kept === undefined ? [at(name)] : dropped(value, kept, at(name));
-    });
-}
-const WAYS = {
-    valibot: 'wrap it in `toStandardJsonSchema` of @valibot/to-json-schema',
-    effect: 'wrap it in `Schema.toStandardJSONSchemaV1` as well',
-};
-/** How a schema describes itself. Without that a change to it could go unseen, so then nothing is saved. */
-function ownWords(concept, vendor, jsonSchema) {
-    if (!jsonSchema)
-        throw new PenError(`the schema of ${concept} does not describe itself, so a change to it could go unseen: ${WAYS[vendor] ?? 'give one that does'}, or give the kind a JSON Schema as \`describes\``);
-    try {
-        return jsonSchema.input({ target: 'draft-2020-12' });
-    }
-    catch (e) {
-        throw new PenError(`the schema of ${concept} cannot describe itself: ${e instanceof Error ? e.message : String(e)}. Give the kind a JSON Schema as \`describes\``);
-    }
 }
 function told(issue) {
     const path = (issue.path ?? []).map((p) => String(typeof p === 'object' ? p.key : p));
@@ -100,32 +58,19 @@ function sampled(read, given) {
         throw e;
     }
 }
-/** PenLog's own records that a log keeps like any other. They say all they have to say in their refs. */
-const IN_REFS = new Set([MEMBERSHIP, SEAL, STAMP]);
-const isEmpty = (body) => body === null ||
-    (typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0);
-/**
- * For `PenLog.open`, sealed or not: the reader of these kinds and no others, and the columns of each. Changes of
- * membership, seals and stamps are known without a kind, with an empty body.
- */
+/** For a sealed `PenLog.open`: a door that knows these kinds and no others, and the columns of each. */
 export function kindsOf(kinds) {
     const byName = named(kinds);
     return {
         content: (concept, { entity, body }) => {
             const known = byName.get(concept);
-            if (known)
-                return { entity, body: body === null && known.delete ? null : known.read(body) };
-            if (!IN_REFS.has(concept))
-                return null;
-            if (!isEmpty(body))
-                throw new PenError('it says all in its refs, so its body is empty');
-            return { entity, body };
+            return known ? { entity, body: known.read(body) } : null;
         },
         shapes: Object.fromEntries(kinds.flatMap((k) => (k.shape ? [[k.concept, k.shape]] : []))),
     };
 }
 /**
- * For `PenLog.open`, sealed or not: a door that reads each concept with its codec, such as `CONCEPTS` of `@cosys/macer`, whose
+ * For a sealed `PenLog.open`: a door that reads each concept with its codec, such as `CONCEPTS` of `@cosys/macer`, whose
  * types and checks are written from the Lean spec. A record that ends another has no body, and is let through.
  */
 export const contentOfCodecs = (codecs) => (concept, { entity, body }) => {
@@ -145,10 +90,7 @@ function named(kinds) {
         throw new PenError('two kinds have the same name and version');
     return out;
 }
-/**
- * What to save of these kinds, in a file beside them. Add to it, and change nothing in it. A kind whose schema cannot
- * describe itself is a `PenError`.
- */
+/** What to save of these kinds, in a file beside them. Add to it, and change nothing in it. */
 export const describedKinds = (kinds) => Object.fromEntries([...named(kinds)].map(([name, k]) => [name, k.described]));
 /**
  * What differs from what was saved, in words, for a test that expects none. Records are never rewritten, so a kind that
@@ -164,41 +106,18 @@ export function changedKinds(kinds, saved) {
             out.push(`${name} is gone, and records of it can still arrive: keep it`);
             continue;
         }
-        const own = describedOr(k);
-        if (typeof own === 'string') {
-            out.push(own);
-            continue;
-        }
-        if ((was.delete ?? false) !== (k.delete ?? false))
-            out.push(was.delete
-                ? `${name} no longer lets a record be ended, and there may be some that were: keep its delete`
-                : `${name} now lets a record be ended: save what describedKinds says of it`);
         // By the old samples, whatever samples it has now.
         for (const s of was.samples) {
             const reads = sampled(k.read, s.given);
             if (canonicalJson(reads) !== canonicalJson(s))
                 out.push(`${name} reads ${canonicalJson(s.given)} as ${wording(reads)}, and it was ${wording(s)}: leave it, and begin ${next(name)}`);
         }
-        if (canonicalJson(own.schema) !== canonicalJson(was.schema))
+        if (canonicalJson(k.described.schema) !== canonicalJson(was.schema))
             out.push(`${name} has another schema than was saved: leave it, and begin ${next(name)}`);
     }
-    for (const [name, k] of now) {
-        if (Object.hasOwn(saved, name))
-            continue;
-        const own = describedOr(k);
-        out.push(typeof own === 'string' ? own : `${name} is new: save what describedKinds says of it`);
-    }
+    for (const name of now.keys())
+        if (!Object.hasOwn(saved, name))
+            out.push(`${name} is new: save what describedKinds says of it`);
     return out;
-}
-/** What is to be saved of a kind, or why it cannot be. */
-function describedOr(k) {
-    try {
-        return k.described;
-    }
-    catch (e) {
-        if (e instanceof PenError)
-            return e.message;
-        throw e;
-    }
 }
 const wording = (s) => (s.refused ? 'refused' : canonicalJson(s.reads));

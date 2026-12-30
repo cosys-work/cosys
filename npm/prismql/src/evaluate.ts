@@ -21,7 +21,6 @@ import type {
 import { columnOf } from './request';
 import { hasLater, modelOf, type Model, type Relation, type Schema } from './schema';
 
-/** A record as a read gives it: its columns and fields by name. */
 export type Row = Readonly<Record<string, unknown>> & { readonly id: string };
 
 type Body = Readonly<Record<string, Scalar>>;
@@ -34,18 +33,12 @@ export class Held {
   readonly records: readonly Rec[];
   private readonly byId = new Map<string, Rec>();
   private readonly byTarget = new Map<string, Rec[]>();
-  /** For a concept whose records are ended at a request: the concept of that request. */
-  private readonly asked = new Map<string, string>();
 
   constructor(
     readonly schema: Schema,
     records: readonly Rec[],
     asOf = Number.POSITIVE_INFINITY,
   ) {
-    for (const m of Object.values(schema)) {
-      const request = typeof m.delete === 'string' ? modelOf(schema, m.delete) : undefined;
-      if (request) this.asked.set(conceptKey(m.concept), conceptKey(request.concept));
-    }
     this.records = records.filter((r) => r.stamp <= asOf).sort(canonical);
     for (const r of this.records) {
       this.byId.set(r.id, r);
@@ -66,20 +59,8 @@ export class Held {
   later(r: Rec, role: 'supersedes' | 'retracts'): string[] {
     return (this.byTarget.get(r.id) ?? [])
       .filter((x) => x.concept === r.concept && x.entity === r.entity)
-      .filter((x) => targets(x, role).includes(r.id) && (role !== 'retracts' || this.isAsked(x)))
+      .filter((x) => targets(x, role).includes(r.id))
       .map((x) => x.id);
-  }
-
-  /** Whether what ends a record counts: at once, or when the request it answers is held, in whatever order the two came. */
-  private isAsked(x: Rec): boolean {
-    const concept = this.asked.get(x.concept);
-    return (
-      concept === undefined ||
-      targets(x, 'answers').some((id) => {
-        const request = this.byId.get(id);
-        return request?.concept === concept && request.entity === x.entity && isRow(request);
-      })
-    );
   }
 
   isLive(r: Rec): boolean {
@@ -133,7 +114,6 @@ function passes(v: Scalar | undefined, t: Scalar | Test): boolean {
   );
 }
 
-/** Whether a record passes a filter, given what is held. `live` leaves out related records that were replaced or ended. */
 export function matches(h: Held, m: Model, r: Rec, w: Where, live: boolean): boolean {
   return Object.entries(w).every(([k, v]) => {
     if (k === 'AND') return (v as readonly Where[]).every((x) => matches(h, m, r, x, live));

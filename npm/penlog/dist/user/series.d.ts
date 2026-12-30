@@ -7,12 +7,17 @@
  *
  * @module
  */
-import type { Readable } from '../kernel/log.js';
-import { type Among, type AsHeld, type Current, type Settled } from './answer.js';
+import { type Readable } from '../kernel/log.js';
+import { type Among, type AsHeld, type Settled } from './answer.js';
 export interface Points extends Among {
     readonly concept: string;
     /** The number to follow. */
     readonly path: string;
+}
+/** For answers that are as held anyway. */
+export interface Current {
+    /** Leaves out what a later record supersedes, such as a reading that was corrected. */
+    readonly current?: boolean;
 }
 export interface Series extends Points {
     /** The length of a bucket, in the units of the records' stamps. */

@@ -10,26 +10,10 @@
  */
 
 import type { Part, Range, Readable } from '../kernel/log';
-import {
-  asHeld,
-  rowsIn,
-  standing,
-  superseded,
-  together,
-  without,
-  type AnyVersion,
-  type AsHeld,
-  type Current,
-  type Now,
-  type Settled,
-} from './answer';
-import { only } from './table';
+import { asHeld, rowsIn, settled, type AsHeld, type Settled } from './answer';
 
-/**
- * An array kept as blocks: each record holds one, and says where its first cell lies. With `current`, a block
- * that supersedes another takes its place, so a new version repeats only the blocks that changed.
- */
-export interface Grid extends Current {
+/** An array kept as blocks: each record holds one, and says where its first cell lies. */
+export interface Grid {
   readonly concept: string;
   /** For each axis, the path of the whole number where a block begins, and the block's length. */
   readonly axes: readonly { readonly path: string; readonly size: number }[];
@@ -84,26 +68,11 @@ interface Block {
   runs(found: (source: number, target: number, length: number) => void): void;
 }
 
-type Old = ReadonlySet<string>;
-/** The blocks to leave out. An operation finds them once, and not again for each share it reads. */
-const oldOf = async (log: Readable, { concept, current, asOf }: Grid): Promise<Old> =>
-  current ? superseded(log, concept, asOf) : new Set();
-const upTo = (p: Part, asOf: number): Part =>
-  only(p, (at) => (p.tile.stamps[at] as number) <= asOf);
-
-/** Every block of the version, whether or not it touches the box. */
-async function allOf(log: Readable, grid: Grid, old: Old): Promise<Part[]> {
-  const { concept, asOf } = grid;
-  const parts = await log.parts([concept], asOf === undefined ? {} : { '@stamp': [null, asOf] });
-  return without(asOf === undefined ? parts : parts.map((p) => upTo(p, asOf)), old);
-}
-
 /** The blocks that touch a box, by id, so every device that holds the same records reads them alike. */
 async function blocksIn(
   log: Readable,
-  { concept, axes, cells: path, asOf }: Grid,
+  { concept, axes, cells: path }: Grid,
   box: Box,
-  old: Old,
 ): Promise<{ parts: Part[]; blocks: Block[] }> {
   if (axes.length === 0 || box.length !== axes.length || box.some(([a, b]) => !(b > a)))
     throw new Error('a slice gives a low and a high end for each axis');
@@ -118,11 +87,7 @@ async function blocksIn(
   const inBlock = stridesOf(sizes);
   const inBox = stridesOf(box.map(([a, b]) => b - a));
   const total = cellsOf(sizes);
-  const held = await log.parts(
-    [concept],
-    asOf === undefined ? ranges : { ...ranges, '@stamp': [null, asOf] },
-  );
-  const parts = without(asOf === undefined ? held : held.map((p) => upTo(p, asOf)), old);
+  const parts = await log.parts([concept], ranges);
   const blocks: Block[] = [];
   for (const [tile, at] of rowsIn(parts)) {
     const start = axes.map((x) => tile.value(x.path, at));
@@ -163,9 +128,8 @@ async function sliceOf(
   log: Readable,
   grid: Grid,
   box: Box,
-  old: Old,
 ): Promise<{ value: Slice; parts: Part[] }> {
-  const { parts, blocks } = await blocksIn(log, grid, box, old);
+  const { parts, blocks } = await blocksIn(log, grid, box);
   const shape = box.map(([a, b]) => b - a);
   const data = new Float64Array(cellsOf(shape)).fill(NaN);
   /** Which block gave each cell, from 1. */
@@ -195,16 +159,9 @@ async function sliceOf(
 }
 
 /** The cells inside a box. Blocks outside it are not read. */
-export function slice(log: Readable, grid: Grid & Now, box: Box): Promise<AsHeld<Slice>>;
-export function slice(log: Readable, grid: Grid & AnyVersion, box: Box): Promise<Settled<Slice>>;
-export function slice(log: Readable, grid: Grid, box: Box): Promise<Settled<Slice> | AsHeld<Slice>>;
-export async function slice(
-  log: Readable,
-  grid: Grid,
-  box: Box,
-): Promise<Settled<Slice> | AsHeld<Slice>> {
-  const { value, parts } = await sliceOf(log, grid, box, await oldOf(log, grid));
-  return standing(grid, value, parts);
+export async function slice(log: Readable, grid: Grid, box: Box): Promise<Settled<Slice>> {
+  const { value, parts } = await sliceOf(log, grid, box);
+  return settled(value, parts);
 }
 
 // Arithmetic on arrays in memory.
@@ -404,9 +361,8 @@ export async function sums(
   const strides = stridesOf(shape);
   const data = new Float64Array(cellsOf(shape));
   const gaps: Gaps[] = [];
-  const old = await oldOf(log, grid);
   for (const share of shares(grid, box, others(box.length, []), SHARE)) {
-    const { value } = await sliceOf(log, grid, share, old);
+    const { value } = await sliceOf(log, grid, share);
     gaps.push(value);
     const part = reduced(value, axes, SUM_PRODUCT);
     const base = kept.reduce(
@@ -418,40 +374,19 @@ export async function sums(
       data[base + p] = (data[base + p] as number) + (part.data[i] as number);
     });
   }
-  return asHeld({ shape, data, ...gapsOf(gaps) }, await allOf(log, grid, old));
-}
-
-export interface Extremes {
-  readonly least: number;
-  readonly greatest: number;
+  return asHeld({ shape, data, ...gapsOf(gaps) }, await log.parts([grid.concept]));
 }
 
 /**
  * The least and the greatest of the cells in a box, `null` when there is none. Settled as bounds: a
- * later block only moves them apart. So both values of a cell that two records dispute count. Of the current
- * blocks they are as held, since a correction can bring them closer.
+ * later block only moves them apart. So both values of a cell that two records dispute count.
  */
-export function extremes(
-  log: Readable,
-  grid: Grid & Now,
-  box: Box,
-): Promise<AsHeld<Extremes | null>>;
-export function extremes(
-  log: Readable,
-  grid: Grid & AnyVersion,
-  box: Box,
-): Promise<Settled<Extremes | null>>;
-export function extremes(
-  log: Readable,
-  grid: Grid,
-  box: Box,
-): Promise<Settled<Extremes | null> | AsHeld<Extremes | null>>;
 export async function extremes(
   log: Readable,
   grid: Grid,
   box: Box,
-): Promise<Settled<Extremes | null> | AsHeld<Extremes | null>> {
-  const { parts, blocks } = await blocksIn(log, grid, box, await oldOf(log, grid));
+): Promise<Settled<{ readonly least: number; readonly greatest: number } | null>> {
+  const { parts, blocks } = await blocksIn(log, grid, box);
   let [least, greatest] = [Infinity, -Infinity];
   for (const { cells, runs } of blocks)
     runs((source, _, length) => {
@@ -461,7 +396,7 @@ export async function extremes(
         if (cell > greatest) greatest = cell;
       }
     });
-  return standing(grid, least > greatest ? null : { least, greatest }, parts);
+  return settled(least > greatest ? null : { least, greatest }, parts);
 }
 
 /** An array in the log, or the part of it to use. */
@@ -486,7 +421,6 @@ export async function product(
   const data = new Float64Array(cellsOf(shape)).fill(ring.zero);
   const gaps: Gaps[] = [];
   const along = pairs.map((p) => p[0]);
-  const [oldA, oldB] = [await oldOf(log, a.grid), await oldOf(log, b.grid)];
   for (const share of shares(a.grid, a.box, along, SHARE)) {
     // The same stretch of the paired axes in `b`.
     const box = b.box.map((whole, j): Box[number] => {
@@ -496,10 +430,10 @@ export async function product(
       const [low, high] = share[i] as Box[number];
       return [low + by, high + by];
     });
-    const [x, y] = [await sliceOf(log, a.grid, share, oldA), await sliceOf(log, b.grid, box, oldB)];
+    const [x, y] = [await sliceOf(log, a.grid, share), await sliceOf(log, b.grid, box)];
     gaps.push(x.value, y.value);
     joinInto(data, x.value, y.value, pairs, ring);
   }
-  const read = [...(await allOf(log, a.grid, oldA)), ...(await allOf(log, b.grid, oldB))];
-  return asHeld({ shape, data, ...gapsOf(gaps) }, together(read));
+  const concepts = [...new Set([a.grid.concept, b.grid.concept])];
+  return asHeld({ shape, data, ...gapsOf(gaps) }, await log.parts(concepts));
 }

@@ -12,7 +12,6 @@ import { PenError, type Rec, type Relation } from '@cosys/meta';
 import { canonicalJson } from './json';
 import type { Scan, Store } from './store';
 
-/** The SQL that a store writes. */
 export type Dialect = 'sqlite' | 'postgres';
 
 /**
@@ -26,7 +25,6 @@ export type SqlRunner = (
   columns?: readonly string[],
 ) => Promise<readonly Readonly<Record<string, unknown>>[]>;
 
-/** What a SQL store is given: the dialect, and how to run a statement. */
 export interface SqlStoreOptions {
   readonly dialect: Dialect;
   readonly run: SqlRunner;

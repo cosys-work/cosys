@@ -7,7 +7,7 @@
 import type { Rec } from '@cosys/meta';
 import { type Readable } from '../kernel/log.js';
 import type { Shapes } from '../kernel/tile.js';
-import { type Among, type AnyVersion, type AsHeld, type Current, type Now, type Settled } from './answer.js';
+import { type Among, type AsHeld, type Settled } from './answer.js';
 import { type Hit, type Metric, type Quick } from './vectors.js';
 export declare const EMBEDDING = "embedding@1";
 /** A model, run here or behind a service. What it is given leaves the log, so choose where it runs. */
@@ -37,7 +37,7 @@ export declare function embeddingsFor(log: Readable, q: {
     /** Records to take at most. 256 when absent. */
     readonly most?: number;
 }): Promise<EmbeddingDraft[]>;
-export interface SearchQuery extends Omit<Among, 'to'>, Current {
+export interface SearchQuery extends Omit<Among, 'to'> {
     readonly embedder: Embedder;
     /** The concept of the records to find. */
     readonly concept: string;
@@ -56,13 +56,7 @@ export interface Found extends Hit {
 export declare function similar(log: Readable, q: SearchQuery & Quick & {
     readonly k: number;
 }): Promise<AsHeld<Found[]>>;
-export interface AlikeQuery extends SearchQuery {
+/** Every text at most this far away, nearest first. A later record adds to them and takes none back. */
+export declare function alike(log: Readable, q: SearchQuery & {
     readonly distance: number;
-}
-/**
- * Every text at most this far away, nearest first. A later record adds to them and takes none back,
- * unless only the current ones are asked for.
- */
-export declare function alike(log: Readable, q: AlikeQuery & Now): Promise<AsHeld<Found[]>>;
-export declare function alike(log: Readable, q: AlikeQuery & AnyVersion): Promise<Settled<Found[]>>;
-export declare function alike(log: Readable, q: AlikeQuery): Promise<Settled<Found[]> | AsHeld<Found[]>>;
+}): Promise<Settled<Found[]>>;

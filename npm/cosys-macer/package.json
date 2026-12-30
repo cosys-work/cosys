@@ -1,6 +1,6 @@
 {
   "name": "@cosys/macer",
-  "version": "0.8.0",
+  "version": "0.7.0",
   "description": "The MACER records in TypeScript: types, CBOR codecs, validity checks and JSON.",
   "ring": [
     "MA"
@@ -14,7 +14,7 @@
     }
   },
   "dependencies": {
-    "@cosys/cbor": "0.8.0"
+    "@cosys/cbor": "0.7.0"
   },
   "license": "Apache-2.0",
   "files": [

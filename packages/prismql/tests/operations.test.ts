@@ -95,7 +95,6 @@ const OTHERS: readonly Request[] = [
   },
   { op: 'groupBy', concept: 'stock', args: { by: ['author'], _max: { change: true } } },
   { op: 'delete', concept: 'booking', args: { where: { id: 'x' } } },
-  { op: 'delete', concept: 'person', args: { where: { id: 'x' }, request: 'y' } },
   { op: 'findUnique', concept: 'booking', args: { where: { slot: 'nine' } } },
   { op: 'findUnique', concept: 'person', args: { where: { id: 'x' }, asHeld: true } },
 ];

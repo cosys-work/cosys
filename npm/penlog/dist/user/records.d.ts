@@ -46,6 +46,6 @@ export interface Records<In, Out> {
 }
 /**
  * The records of a kind in a log that was opened with it (`kindsOf`). The door read each body with the kind's schema, so
- * none is checked again. A kind with `delete` is read through `@cosys/prismql`, which knows what was ended.
+ * none is checked again.
  */
 export declare function records<In, Out>(log: SealedLog, kind: Kind<In, Out>): Records<In, Out>;

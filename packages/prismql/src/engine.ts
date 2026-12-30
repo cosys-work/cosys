@@ -38,31 +38,28 @@ import {
 import { aggregates, evaluate, Held, isRow, rowOf, type Row } from './evaluate.ts';
 import { canonicalJson } from './json.ts';
 import {
+  parseRequest,
+  RequestError,
   type AggregateArgs,
   type CreateArgs,
-  type DeleteArgs,
-  parseRequest,
   type ReadRequest,
   type Request,
-  RequestError,
   type Scalar,
   type UpdateArgs,
 } from './request.ts';
 import {
   ATTEST,
-  bodyRefusal,
   COMMITMENT,
-  type Model,
+  bodyRefusal,
   modelOf,
+  type Model,
   type Relation,
   type Schema,
-  SchemaError,
 } from './schema.ts';
 import { storeOf, type HasStore, type Store } from './store.ts';
 
 type Awaitable<T> = T | Promise<T>;
 
-/** What a key may do with an entity's records. */
 export type Ability = 'read' | 'write';
 
 /** Who may do what. `tupleAccess` answers from relation tuples. */
@@ -87,7 +84,6 @@ export const tupleAccess = (grants: (() => PenLog) | HasStore, namespace: Namesp
   };
 };
 
-/** What an engine is given: its schema and store, and what it cannot know by itself. */
 export interface EngineOptions<S extends Schema> {
   readonly schema: S;
   /** Where the records are kept: a store, or a PenLog as `PenLog.open` gives it, plain or sealed. */
@@ -101,7 +97,6 @@ export interface EngineOptions<S extends Schema> {
   readonly authentic: (r: Rec) => Awaitable<boolean>;
 }
 
-/** Why a request was refused, for a program to act on. */
 export type RefusalCode =
   | 'bad-request'
   | 'not-allowed'
@@ -112,7 +107,6 @@ export type RefusalCode =
   | 'not-a-signer'
   | 'already-attested';
 
-/** A request that was refused: its code, and the reason in words. */
 export interface Refusal {
   readonly kind: 'refusal';
   readonly code: RefusalCode;
@@ -163,7 +157,6 @@ export type ReadOutcome<T = unknown> =
   | { readonly kind: 'deferral'; readonly needs: 'records'; readonly missing: readonly string[] }
   | Refusal;
 
-/** What a write gives: the record that was added, or a refusal. */
 export type WriteOutcome<T = Row> =
   | {
       readonly kind: 'effect';
@@ -174,10 +167,8 @@ export type WriteOutcome<T = Row> =
     }
   | Refusal;
 
-/** What any request gives. */
 export type Outcome = ReadOutcome | WriteOutcome;
 
-/** Which records from elsewhere were let in, and why each of the others was not. */
 export interface Admitted {
   readonly admitted: readonly string[];
   readonly refused: readonly { readonly id: string; readonly reason: string }[];
@@ -185,7 +176,6 @@ export interface Admitted {
 
 const refuse = (code: RefusalCode, reason: string): Refusal => ({ kind: 'refusal', code, reason });
 
-/** Answers requests over a store. Each is checked against the schema and the access rule before anything is read or written. */
 export class Engine<const S extends Schema = Schema> {
   readonly schema: S;
   private readonly o: EngineOptions<S>;
@@ -199,12 +189,6 @@ export class Engine<const S extends Schema = Schema> {
     this.o = options;
     this.store = storeOf(options.store);
     this.schema = options.schema;
-    if (this.store.endsAtRequest)
-      for (const [name, m] of Object.entries(options.schema) as [string, Model][])
-        if (m.delete === true)
-          throw new SchemaError(
-            `${name}: PenLog ends a record only at a request, so delete names its concept, such as deletionRequest`,
-          );
     this.names = new Map(
       Object.entries(options.schema).map(([n, m]) => [conceptKey((m as Model).concept), n]),
     );
@@ -221,7 +205,7 @@ export class Engine<const S extends Schema = Schema> {
         case 'update':
           return await this.update(key, r.concept, r.args);
         case 'delete':
-          return await this.end(key, r.concept, r.args);
+          return await this.end(key, r.concept, r.args.where.id);
         default:
           return await this.read(key, r, needOf(this.schema, r));
       }
@@ -526,9 +510,7 @@ export class Engine<const S extends Schema = Schema> {
   /** Records with the ones that replace or end them. */
   private async withLater(records: readonly Rec[]): Promise<Rec[]> {
     const later = await this.store.scan({ targets: records.map((x) => x.id) });
-    const ids = later.flatMap((x) => targets(x, 'answers'));
-    const requests = ids.length > 0 ? await this.store.scan({ ids }) : [];
-    return [...new Map([...records, ...later, ...requests].map((x) => [x.id, x])).values()];
+    return [...new Map([...records, ...later].map((x) => [x.id, x])).values()];
   }
 
   // Writes. One at a time, so a stamp is never reused and a signer never signs two sides at once.
@@ -649,24 +631,12 @@ export class Engine<const S extends Schema = Schema> {
     });
   }
 
-  private end(
-    key: string,
-    concept: string,
-    { where: { id }, request }: DeleteArgs,
-  ): Promise<WriteOutcome> {
+  private end(key: string, concept: string, id: string): Promise<WriteOutcome> {
     return this.alone(async () => {
-      const m = modelOf(this.schema, concept) as Model;
-      const found = await this.rowsToChange(key, m, [id]);
+      const found = await this.rowsToChange(key, modelOf(this.schema, concept) as Model, [id]);
       if ('kind' in found) return found;
       const { concept: c, entity } = found[0] as Rec;
       const refs = [{ role: 'retracts', target: id }];
-      if (typeof m.delete === 'string') {
-        const asked = conceptKey((modelOf(this.schema, m.delete) as Model).concept);
-        const [r] = await this.store.scan({ ids: [request as string] });
-        if (r?.concept !== asked || r.entity !== entity)
-          return refuse('not-held', `no ${m.delete} about ${entity} is held: ${request}`);
-        refs.push({ role: 'answers', target: r.id });
-      }
       return this.effect(
         concept,
         await this.write({ concept: c, author: key, entity, refs, body: null }),
@@ -835,11 +805,7 @@ function refsRefusal(m: Model, r: Rec): string | null {
   const ones = Object.values(m.relations ?? {}).filter((x) => x.kind === 'one');
   const count = (role: string): number => targets(r, role).length;
   if (!isRow(r))
-    return m.delete &&
-      r.body === null &&
-      count('retracts') === 1 &&
-      count('answers') === (m.delete === true ? 0 : 1) &&
-      r.refs.length === (m.delete === true ? 1 : 2)
+    return m.delete && r.refs.length === 1 && r.body === null
       ? null
       : `${r.concept} records are not ended this way`;
   for (const { role } of r.refs) {

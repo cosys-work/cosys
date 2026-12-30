@@ -4,7 +4,6 @@ import { grantRefs } from '@cosys/meta';
 import {
   clientOf,
   contentOf,
-  deletionRequest,
   defineSchema,
   Engine,
   type Access,
@@ -41,10 +40,9 @@ const schema = defineSchema({
     },
     relations: { sensor: { kind: 'one', concept: 'sensor', role: 'sensor' } },
     update: true,
-    delete: 'deletionRequest',
+    delete: true,
     seal,
   },
-  deletionRequest: { ...deletionRequest, seal },
 });
 const everything: Access = { may: () => true };
 let now = 0;
@@ -94,16 +92,10 @@ describe('PrismQL over the log that PenLog.open gives', () => {
       });
       if (warmer.kind !== 'effect') throw new Error('it was refused');
       expect(warmer.record.refs).toContainEqual({ role: 'supersedes', target: first.record.id });
-      const asked = await db.deletionRequest.create({
-        data: { entity: 'house:1', basis: 'administrative', reason: 'the wrong house' },
-      });
-      if (asked.kind !== 'effect') throw new Error('it was refused');
-      const request = asked.record.id;
-      const gone = await db.reading.delete({ where: { id: second.record.id }, request });
-      expect(gone.kind).toBe('effect');
+      expect((await db.reading.delete({ where: { id: second.record.id } })).kind).toBe('effect');
       const left = await db.reading.findMany({ asHeld: true });
       expect(left).toMatchObject({ value: [{ id: warmer.record.id, degrees: 21, place: 'roof' }] });
-      expect((await log.scan({})).length).toBe(5);
+      expect((await log.scan({})).length).toBe(4);
     });
 
   it('seals what it creates, and settles over it', async () => {
@@ -188,9 +180,7 @@ describe('PrismQL over the log that PenLog.open gives', () => {
       reason: 'this log is signed by another key',
     };
     expect(await other.reading.create(roof(1))).toEqual(no);
-    expect(await other.reading.delete({ where: { id: made.record.id }, request: 'any' })).toEqual(
-      no,
-    );
+    expect(await other.reading.delete({ where: { id: made.record.id } })).toEqual(no);
     expect((await other.reading.findMany({ asHeld: true })).kind).toBe('response');
     expect((await log.scan({})).length).toBe(1);
     await expect(over(log).admit([made.record])).rejects.toThrow('by `pull`');

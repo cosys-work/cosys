@@ -11,7 +11,8 @@
 import type { Rec } from '@cosys/meta';
 
 import type { Lost, Readable } from '../kernel/log';
-import { amongNow, rowsIn, standing, type Among, type AsHeld, type Settled } from './answer';
+import { among, type Among, type AsHeld, type Settled } from './answer';
+import { rowsIn, settled } from './answer';
 import { similar, type Embedder } from './embeddings';
 import { withoutFileKeys } from './files';
 import type { Json } from './json';
@@ -327,16 +328,15 @@ export function agentTools(o: ToolOptions): Tool[] {
     tool(
       'find_records',
       `Finds records of one kind by entity, time and exact field values, newest first.${DATA}`,
-      { concept, ...filters, where, current },
+      { concept, ...filters, where },
       ['concept'],
       async (i) => {
-        const now = { current: i['current'] !== false };
-        const parts = await amongNow(log, i['concept'] as string, { ...among_(i), ...now });
+        const parts = await among(log, i['concept'] as string, among_(i));
         const rows = [...rowsIn(parts)].sort(
           ([a, x], [b, y]) => (b.stamps[y] as number) - (a.stamps[x] as number),
         );
         const some = rows.slice(0, most).map(([tile, at]) => shown(tile.record(at)));
-        const all = answer(standing(now, null, parts), some);
+        const all = answer(settled(null, parts), some);
         return {
           ...all,
           total: rows.length,
@@ -482,7 +482,6 @@ export function agentTools(o: ToolOptions): Tool[] {
           },
           ...filters,
           where,
-          current,
         },
         ['concept', 'text'],
         async (i) => {
@@ -493,7 +492,6 @@ export function agentTools(o: ToolOptions): Tool[] {
             ...(to !== undefined && { until: to }),
             embedder,
             concept: i['concept'] as string,
-            current: i['current'] !== false,
             like: i['text'] as string,
             k: (i['count'] as number | undefined) ?? Math.min(10, most),
           });

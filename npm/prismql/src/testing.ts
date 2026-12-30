@@ -9,7 +9,6 @@ import { gen, mulberry32, PenError, type Gen, type Rec } from '@cosys/meta';
 
 import { inScan, memoryStore, type Scan, type Store } from './store';
 
-/** The seed of `storeLaws` and how many runs it makes. */
 export interface StoreLawOptions {
   readonly seed?: number;
   readonly runs?: number;

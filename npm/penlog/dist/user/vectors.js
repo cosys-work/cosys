@@ -5,7 +5,7 @@
  *
  * @module
  */
-import { amongNow, asHeld, standing, } from './answer.js';
+import { among, asHeld, settled } from './answer.js';
 import { likely } from './sketch.js';
 /** Lengths of a tile's vectors. A tile never changes, so they are worked out once. */
 const lengths = new WeakMap();
@@ -93,7 +93,7 @@ function each(parts, q, found) {
 }
 const nearer = (a, b) => a.distance - b.distance || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 /** The rows a search reads. In a search `to` is the vector, so its last stamp is `until`. */
-export const searched = (log, { to: _, until, ...q }) => amongNow(log, q.concept, { ...q, ...(until !== undefined && { to: until }) });
+export const searched = (log, { to: _, until, ...q }) => among(log, q.concept, { ...q, ...(until !== undefined && { to: until }) });
 export const checked = (vector) => {
     if (vector.length === 0 || !Array.from(vector).every(Number.isFinite))
         throw new Error('a vector is a list of numbers');
@@ -129,10 +129,11 @@ export function nearestOf(parts, q, k, measure) {
     return out.sort(nearer).slice(0, k);
 }
 const hits = (found) => found.map(({ id, distance }) => ({ id, distance }));
+/** Every vector at most this far away. A later record adds to them and takes none back. */
 export async function within(log, q) {
     checked(q.to);
     const parts = await searched(log, q);
-    return standing(q, hits(allWithin(parts, q, q.distance)), parts);
+    return settled(hits(allWithin(parts, q, q.distance)), parts);
 }
 /** The `k` nearest here. A nearer one may still arrive, so the answer names what it was read from. */
 export async function nearest(log, q) {

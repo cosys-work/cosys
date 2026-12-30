@@ -8,13 +8,11 @@
 import type { HeldCut } from '@cosys/prismql';
 
 import { cluesOf } from '../kernel/filter.ts';
-import { closedRows, type Lost, type Part, type Readable } from '../kernel/log.ts';
+import type { Lost, Part, Readable } from '../kernel/log.ts';
 import type { Tile } from '../kernel/tile.ts';
 import { proposed } from './lookup.ts';
 import { matches, type Json } from './json.ts';
 import { cutOf, lostIn, only } from './table.ts';
-
-const SUPERSEDES = 'supersedes';
 
 export interface Settled<T> extends Lost {
   readonly standing: 'settled';
@@ -87,87 +85,3 @@ export async function among(log: Readable, concept: string, f: Among): Promise<P
     };
   });
 }
-
-/**
- * Which version of the data to read. An answer from the current one is as held, since a correction that
- * comes later takes something out of it.
- */
-export interface Current {
-  /** Leaves out what another record of the concept supersedes, such as a reading that was corrected. */
-  readonly current?: boolean;
-  /** Reads only what is stamped at or before this, corrections too, so the answer is the one of that time. */
-  readonly asOf?: number;
-}
-export type Now = Current & { readonly current: true };
-export type AnyVersion = Current & { readonly current?: false };
-
-/** The corrections in a tile, as the row and the record it supersedes. A tile never changes. */
-const corrections = new WeakMap<Tile, readonly (readonly [at: number, target: string])[]>();
-function correctionsIn(tile: Tile): readonly (readonly [at: number, target: string])[] {
-  let all = corrections.get(tile);
-  if (!all) {
-    all = Array.from({ length: tile.count }, (_, at) => at).flatMap((at) =>
-      tile.refs(at).flatMap((x) => (x.role === SUPERSEDES ? [[at, x.target] as const] : [])),
-    );
-    corrections.set(tile, all);
-  }
-  return all;
-}
-
-/**
- * The records of a concept that another of it supersedes. All of it is looked through: a correction may be
- * stamped later than what it corrects, be about another entity, or have been redacted since.
- */
-export async function superseded(
-  log: Readable,
-  concept: string,
-  asOf?: number,
-): Promise<ReadonlySet<string>> {
-  const old = new Set<string>();
-  const parts = await log.parts([concept], asOf === undefined ? {} : { '@stamp': [null, asOf] });
-  for (const { tile, rows, closed } of parts) {
-    const found = correctionsIn(tile);
-    if (found.length === 0) continue;
-    const here = new Set([...rows, ...closedRows(closed)]);
-    for (const [at, target] of found)
-      if (here.has(at) && (asOf === undefined || (tile.stamps[at] as number) <= asOf))
-        old.add(target);
-  }
-  return old;
-}
-
-/** The parts without the rows of these records. */
-export const without = (parts: readonly Part[], old: ReadonlySet<string>): Part[] =>
-  old.size === 0
-    ? [...parts]
-    : parts.map((p) => ({ ...p, rows: p.rows.filter((at) => !old.has(p.tile.ids[at] as string)) }));
-
-/** As `among`, of the version asked for. */
-export async function amongNow(
-  log: Readable,
-  concept: string,
-  f: Among & Current,
-): Promise<Part[]> {
-  const { current, asOf, ...rest } = f;
-  const to = Math.min(f.to ?? Infinity, asOf ?? Infinity);
-  const parts = await among(log, concept, { ...rest, ...(to !== Infinity && { to }) });
-  return current ? without(parts, await superseded(log, concept, asOf)) : parts;
-}
-
-/** Parts read one after another as one set of records, each once. */
-export function together(parts: readonly Part[]): Part[] {
-  const all = new Map<string, { readonly part: Part; readonly rows: Set<number> }>();
-  for (const part of parts) {
-    const had = all.get(part.tile.id);
-    if (had) for (const at of part.rows) had.rows.add(at);
-    else all.set(part.tile.id, { part, rows: new Set(part.rows) });
-  }
-  return [...all.values()].map(({ part, rows }) => ({ ...part, rows: [...rows] }));
-}
-
-/** The answer with the standing that its version gives it. */
-export const standing = <T>(
-  q: Current,
-  value: T,
-  parts: readonly Part[],
-): Settled<T> | AsHeld<T> => (q.current ? asHeld(value, parts) : settled(value, parts));

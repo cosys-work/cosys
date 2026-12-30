@@ -46,7 +46,7 @@ describe('over HTTP', () => {
     ]);
     expect(await told(await post('/person/create', {}))).toEqual([400, 'bad-request']);
     expect(await told(await post('/person/create', '{'))).toEqual([400, 'bad-request']);
-    expect(await told(await post('/person/delete', { where: { id: 'x' }, request: 'y' }))).toEqual([
+    expect(await told(await post('/person/delete', { where: { id: 'x' } }))).toEqual([
       404,
       'not-held',
     ]);

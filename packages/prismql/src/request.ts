@@ -11,7 +11,6 @@ import { modelOf, valueRefusal, type Field, type Model, type Schema } from './sc
 
 export { RequestError } from './guard.ts';
 
-/** A value that a field or column can hold. */
 export type Scalar = string | number | boolean;
 
 /** A test on one field or column. Every key given must hold. */
@@ -46,7 +45,6 @@ export interface RelationTest {
   readonly every?: Where;
 }
 
-/** The related rows a read brings along. */
 export type Include = { readonly [relation: string]: true | { readonly include?: Include } };
 
 /** How a read is answered, common to every read. */
@@ -61,7 +59,6 @@ export interface ReadOptions {
   readonly asHeld?: boolean;
 }
 
-/** What `findMany` takes. */
 export interface FindManyArgs extends ReadOptions {
   readonly where?: Where;
   readonly select?: Readonly<Record<string, true>>;
@@ -69,13 +66,11 @@ export interface FindManyArgs extends ReadOptions {
   readonly orderBy?: readonly Readonly<Record<string, 'asc' | 'desc'>>[];
   readonly take?: number;
 }
-/** What `findUnique` takes. */
 export interface FindUniqueArgs {
   /** `{ id }`, or one declared unique field. */
   readonly where: Readonly<Record<string, Scalar>>;
   readonly asHeld?: boolean;
 }
-/** What `aggregate` takes. */
 export interface AggregateArgs extends ReadOptions {
   readonly where?: Where;
   readonly _count?: true;
@@ -84,28 +79,21 @@ export interface AggregateArgs extends ReadOptions {
   readonly _min?: Readonly<Record<string, true>>;
   readonly _max?: Readonly<Record<string, true>>;
 }
-/** What `groupBy` takes: an aggregate, and the columns to group by. */
 export interface GroupByArgs extends AggregateArgs {
   readonly by: readonly string[];
 }
-/** What `create` takes: the entity, and the record's fields. */
 export interface CreateArgs {
   readonly data: Readonly<Record<string, unknown>> & { readonly entity: string };
 }
-/** What `update` takes. It adds a record that replaces the one named. */
 export interface UpdateArgs {
   /** The record replaced, and any siblings the same change settles. */
   readonly where: { readonly id: string; readonly alsoReplaces?: readonly string[] };
   readonly data: Readonly<Record<string, unknown>>;
 }
-/** What `delete` takes. It adds a record that ends the one named. */
 export interface DeleteArgs {
   readonly where: { readonly id: string };
-  /** The id of the request it answers, for a concept whose `delete` names one. */
-  readonly request?: string;
 }
 
-/** One operation on one concept, as JSON. */
 export type Request =
   | { readonly op: 'findMany'; readonly concept: string; readonly args: FindManyArgs }
   | { readonly op: 'findUnique'; readonly concept: string; readonly args: FindUniqueArgs }
@@ -115,9 +103,7 @@ export type Request =
   | { readonly op: 'update'; readonly concept: string; readonly args: UpdateArgs }
   | { readonly op: 'delete'; readonly concept: string; readonly args: DeleteArgs };
 
-/** The name of an operation. */
 export type Op = Request['op'];
-/** Every operation's name. */
 export const OPS: readonly Op[] = [
   'findMany',
   'findUnique',
@@ -127,7 +113,6 @@ export const OPS: readonly Op[] = [
   'update',
   'delete',
 ];
-/** A request that only reads. */
 export type ReadRequest = Extract<
   Request,
   { op: 'findMany' | 'findUnique' | 'aggregate' | 'groupBy' }
@@ -367,12 +352,8 @@ export function parseRequest(schema: Schema, x: unknown): Request {
     }
     case 'delete': {
       if (!m.delete) fail('request.op', `${concept} records are not ended`);
-      const asked = typeof m.delete === 'string';
-      const a = object(p, r['args'], asked ? ['where', 'request'] : ['where']);
+      const a = object(p, r['args'], ['where']);
       text(`${p}.where.id`, object(`${p}.where`, a['where'], ['id'])['id']);
-      if (asked && a['request'] === undefined)
-        fail(`${p}.request`, `names the ${String(m.delete)} it answers, by its id`);
-      if (asked) text(`${p}.request`, a['request']);
       break;
     }
   }

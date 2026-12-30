@@ -7,7 +7,6 @@
  */
 import { type Op } from './request.js';
 import { type Schema } from './schema.js';
-/** A JSON Schema. */
 export type JsonSchema = boolean | {
     readonly [keyword: string]: unknown;
 };

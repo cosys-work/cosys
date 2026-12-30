@@ -8,7 +8,7 @@
 import { MAX_DEPTH, OPS, SCALAR_COLUMNS, testsOf } from './request.js';
 import { modelOf } from './schema.js';
 const WRITES = ['create', 'update', 'delete'];
-const allows = (m, op) => op === 'update' ? m.update === true : op === 'delete' ? Boolean(m.delete) : true;
+const allows = (m, op) => op === 'update' ? m.update === true : op === 'delete' ? m.delete === true : true;
 const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
 /** Every operation the schema gives. One a concept does not allow is absent. */
 export const operationsOf = (schema) => Object.entries(schema).flatMap(([concept, m]) => OPS.filter((op) => allows(m, op)).map((op) => ({
@@ -161,10 +161,7 @@ function conceptDefinitions(schema, name, m) {
             data: closed(data, [], { minProperties: 1 }),
         }, ['where', 'data']);
     if (m.delete)
-        out[`${name}.delete`] =
-            m.delete === true
-                ? closed({ where: ID }, ['where'])
-                : closed({ where: ID, request: TEXT }, ['where', 'request']);
+        out[`${name}.delete`] = closed({ where: ID }, ['where']);
     out[`${name}.row`] = {
         ...closed({
             id: { type: 'string' },

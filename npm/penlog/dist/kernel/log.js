@@ -22,30 +22,17 @@
  * @module
  */
 import { bytesToHex, randomKey } from '@cosys/crypto';
-import { GRANT, PenError } from '@cosys/meta';
-import { ATTEST, canonicalJson, COMMITMENT, inScan } from '@cosys/prismql';
+import { PenError } from '@cosys/meta';
+import { inScan } from '@cosys/prismql';
 import { Cache } from './cache.js';
 import { filterOf, mayMatch } from './filter.js';
 import { covers as coversAll, interestOf, lackOf, markOf, wantedBy, } from './interest.js';
 import { Together } from './together.js';
 import { decodeTile, packTile, sizeIn, textOf, TileError, unfit, } from './tile.js';
-/** PrismQL's own records, which every log keeps open. A sealed one reads them once their author's signature is held too. */
-export const OPEN = new Set([COMMITMENT, ATTEST]);
 /** Said by a door of a record that what is held now does not allow, such as before its grant has come. */
 export const NOT_YET = Symbol('not yet');
 /** A door said `NOT_YET`. The same record may be let in later. */
 export class NotYetError extends PenError {
-}
-/**
- * A record that ends another answers a request for it, which is a record too, as `deletionRequest` of `@cosys/prismql` is.
- * Its refs say so, and they are never sealed, so any log can tell. To withdraw a grant is not to delete.
- */
-function unasked(r) {
-    if (r.concept === GRANT || !r.refs.some((x) => x.role === 'retracts'))
-        return null;
-    if (r.refs.filter((x) => x.role === 'answers').length === 1)
-        return null;
-    return new PenError(`${r.id} is refused: it ends a record, and names no request that it answers`);
 }
 function turnedAway(id, said) {
     if (said === null)
@@ -111,11 +98,8 @@ export class Log {
     sealed = false;
     /** This log as PrismQL's store. PrismQL takes the log itself and finds it. */
     store = this;
-    /** PrismQL's `delete` needs a request in every log. */
-    endsAtRequest = true;
     engine;
     door;
-    content;
     shapes;
     filters;
     /** What this log takes from others, or `null` for everything. */
@@ -130,7 +114,6 @@ export class Log {
     constructor(options) {
         this.engine = options.engine;
         this.door = options.door;
-        this.content = options.content;
         this.shapes = options.shapes ?? {};
         this.filters = options.filters ?? true;
         this.interest = options.interest ? interestOf(options.interest) : null;
@@ -152,36 +135,13 @@ export class Log {
                 throw conflict(r.id);
             if (same !== undefined)
                 continue;
-            const no = this.judged(JSON.parse(text));
+            const no = turnedAway(r.id, this.door(JSON.parse(text)));
             if (no)
                 throw no;
             texts.set(r.id, text);
         }
         if (texts.size > 0)
             await this.writes.add(texts, texts.size);
-    }
-    /** Why a record may not come in, by its door and then by what it holds, or `null`. What is refused for good comes first. */
-    judged(r) {
-        const no = unasked(r) ?? turnedAway(r.id, this.door(r));
-        if (!this.content || OPEN.has(r.concept) || (no && !(no instanceof NotYetError)))
-            return no;
-        const { id, concept, entity, body } = r;
-        let read;
-        let same;
-        try {
-            read = this.content(concept, { entity, body });
-            same =
-                read === null ||
-                    canonicalJson({ entity: read.entity, body: read.body }) === canonicalJson({ entity, body });
-        }
-        catch (e) {
-            return new PenError(`${id} is refused: ${e instanceof Error ? e.message : String(e)}`);
-        }
-        if (read === null)
-            return no ?? new NotYetError(`${id} waits: ${concept} is not known here`);
-        return same
-            ? no
-            : new PenError(`${id} is refused: ${concept} reads it as something else, so save what it reads`);
     }
     /** Writes what several callers gave, in one write. One with a conflict fails, and the others do not. */
     async writeAll(given) {
@@ -804,7 +764,7 @@ export class Log {
                     const have = known.get(r.id);
                     if (have && textOf(have) === textOf(r))
                         continue;
-                    const no = this.judged(r);
+                    const no = turnedAway(r.id, this.door(r));
                     // Looked at to the end: a record that is refused for good refuses the tile for good.
                     if (no instanceof NotYetError)
                         later ??= no;

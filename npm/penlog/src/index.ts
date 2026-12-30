@@ -66,7 +66,7 @@ export * from './user/table';
 export { edited, type Edit } from './user/edit';
 export { Following, type Came } from './user/follow';
 export * from './user/sql';
-export type { Among, AsHeld, Current, Settled } from './user/answer';
+export type { Among, AsHeld, Settled } from './user/answer';
 export { holds, type Json } from './user/json';
 export * from './user/arrays';
 export * from './user/modes';

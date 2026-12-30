@@ -9,7 +9,6 @@
 import { MAX_DEPTH, OPS, SCALAR_COLUMNS, testsOf, type Op } from './request';
 import { modelOf, type Field, type Model, type Schema } from './schema';
 
-/** A JSON Schema. */
 export type JsonSchema = boolean | { readonly [keyword: string]: unknown };
 
 /** One operation on one concept. */
@@ -28,7 +27,7 @@ export interface Operation {
 const WRITES: readonly Op[] = ['create', 'update', 'delete'];
 
 const allows = (m: Model, op: Op): boolean =>
-  op === 'update' ? m.update === true : op === 'delete' ? Boolean(m.delete) : true;
+  op === 'update' ? m.update === true : op === 'delete' ? m.delete === true : true;
 
 const ref = (name: string): JsonSchema => ({ $ref: `#/components/schemas/${name}` });
 
@@ -244,11 +243,7 @@ function conceptDefinitions(schema: Schema, name: string, m: Model): Record<stri
       },
       ['where', 'data'],
     );
-  if (m.delete)
-    out[`${name}.delete`] =
-      m.delete === true
-        ? closed({ where: ID }, ['where'])
-        : closed({ where: ID, request: TEXT }, ['where', 'request']);
+  if (m.delete) out[`${name}.delete`] = closed({ where: ID }, ['where']);
 
   out[`${name}.row`] = {
     ...closed(

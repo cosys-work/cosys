@@ -14,7 +14,7 @@ import { ballotOf, commitmentRefusal, conflicts, counting, rulesOf, scopeOfClose
 import { aggregates, evaluate, Held, isRow, rowOf } from './evaluate.js';
 import { canonicalJson } from './json.js';
 import { parseRequest, RequestError, } from './request.js';
-import { ATTEST, bodyRefusal, COMMITMENT, modelOf, SchemaError, } from './schema.js';
+import { ATTEST, COMMITMENT, bodyRefusal, modelOf, } from './schema.js';
 import { storeOf } from './store.js';
 /**
  * The access check of `@cosys/meta` over a log of grants, `read` and `write` being relations of the entity. The log is one in memory, or a
@@ -33,7 +33,6 @@ export const tupleAccess = (grants, namespace) => {
     };
 };
 const refuse = (code, reason) => ({ kind: 'refusal', code, reason });
-/** Answers requests over a store. Each is checked against the schema and the access rule before anything is read or written. */
 export class Engine {
     schema;
     o;
@@ -46,10 +45,6 @@ export class Engine {
         this.o = options;
         this.store = storeOf(options.store);
         this.schema = options.schema;
-        if (this.store.endsAtRequest)
-            for (const [name, m] of Object.entries(options.schema))
-                if (m.delete === true)
-                    throw new SchemaError(`${name}: PenLog ends a record only at a request, so delete names its concept, such as deletionRequest`);
         this.names = new Map(Object.entries(options.schema).map(([n, m]) => [conceptKey(m.concept), n]));
     }
     /** Runs a request, given as JSON, for `key`. Never throws for what a caller sent. */
@@ -63,7 +58,7 @@ export class Engine {
                 case 'update':
                     return await this.update(key, r.concept, r.args);
                 case 'delete':
-                    return await this.end(key, r.concept, r.args);
+                    return await this.end(key, r.concept, r.args.where.id);
                 default:
                     return await this.read(key, r, needOf(this.schema, r));
             }
@@ -317,9 +312,7 @@ export class Engine {
     /** Records with the ones that replace or end them. */
     async withLater(records) {
         const later = await this.store.scan({ targets: records.map((x) => x.id) });
-        const ids = later.flatMap((x) => targets(x, 'answers'));
-        const requests = ids.length > 0 ? await this.store.scan({ ids }) : [];
-        return [...new Map([...records, ...later, ...requests].map((x) => [x.id, x])).values()];
+        return [...new Map([...records, ...later].map((x) => [x.id, x])).values()];
     }
     // Writes. One at a time, so a stamp is never reused and a signer never signs two sides at once.
     alone(work) {
@@ -422,21 +415,13 @@ export class Engine {
             }));
         });
     }
-    end(key, concept, { where: { id }, request }) {
+    end(key, concept, id) {
         return this.alone(async () => {
-            const m = modelOf(this.schema, concept);
-            const found = await this.rowsToChange(key, m, [id]);
+            const found = await this.rowsToChange(key, modelOf(this.schema, concept), [id]);
             if ('kind' in found)
                 return found;
             const { concept: c, entity } = found[0];
             const refs = [{ role: 'retracts', target: id }];
-            if (typeof m.delete === 'string') {
-                const asked = conceptKey(modelOf(this.schema, m.delete).concept);
-                const [r] = await this.store.scan({ ids: [request] });
-                if (r?.concept !== asked || r.entity !== entity)
-                    return refuse('not-held', `no ${m.delete} about ${entity} is held: ${request}`);
-                refs.push({ role: 'answers', target: r.id });
-            }
             return this.effect(concept, await this.write({ concept: c, author: key, entity, refs, body: null }));
         });
     }
@@ -599,11 +584,7 @@ function refsRefusal(m, r) {
     const ones = Object.values(m.relations ?? {}).filter((x) => x.kind === 'one');
     const count = (role) => targets(r, role).length;
     if (!isRow(r))
-        return m.delete &&
-            r.body === null &&
-            count('retracts') === 1 &&
-            count('answers') === (m.delete === true ? 0 : 1) &&
-            r.refs.length === (m.delete === true ? 1 : 2)
+        return m.delete && r.refs.length === 1 && r.body === null
             ? null
             : `${r.concept} records are not ended this way`;
     for (const { role } of r.refs) {

@@ -15,7 +15,6 @@ import { type Row } from './evaluate.js';
 import { type Schema } from './schema.js';
 import { type HasStore } from './store.js';
 type Awaitable<T> = T | Promise<T>;
-/** What a key may do with an entity's records. */
 export type Ability = 'read' | 'write';
 /** Who may do what. `tupleAccess` answers from relation tuples. */
 export interface Access {
@@ -27,7 +26,6 @@ export interface Access {
  * counts as soon as it is held.
  */
 export declare const tupleAccess: (grants: (() => PenLog) | HasStore, namespace: Namespace) => Access;
-/** What an engine is given: its schema and store, and what it cannot know by itself. */
 export interface EngineOptions<S extends Schema> {
     readonly schema: S;
     /** Where the records are kept: a store, or a PenLog as `PenLog.open` gives it, plain or sealed. */
@@ -40,9 +38,7 @@ export interface EngineOptions<S extends Schema> {
     /** Whether a record that arrived was signed by its author. Checked before it is admitted. */
     readonly authentic: (r: Rec) => Awaitable<boolean>;
 }
-/** Why a request was refused, for a program to act on. */
 export type RefusalCode = 'bad-request' | 'not-allowed' | 'not-held' | 'no-seal-rule' | 'outside-close' | 'conflicting-commitments' | 'not-a-signer' | 'already-attested';
-/** A request that was refused: its code, and the reason in words. */
 export interface Refusal {
     readonly kind: 'refusal';
     readonly code: RefusalCode;
@@ -89,7 +85,6 @@ export type ReadOutcome<T = unknown> = {
     readonly needs: 'records';
     readonly missing: readonly string[];
 } | Refusal;
-/** What a write gives: the record that was added, or a refusal. */
 export type WriteOutcome<T = Row> = {
     readonly kind: 'effect';
     readonly record: Rec;
@@ -97,9 +92,7 @@ export type WriteOutcome<T = Row> = {
     /** The subjects that settle whether this record holds its unique value or counts in its sum. */
     readonly awaits: readonly string[];
 } | Refusal;
-/** What any request gives. */
 export type Outcome = ReadOutcome | WriteOutcome;
-/** Which records from elsewhere were let in, and why each of the others was not. */
 export interface Admitted {
     readonly admitted: readonly string[];
     readonly refused: readonly {
@@ -107,7 +100,6 @@ export interface Admitted {
         readonly reason: string;
     }[];
 }
-/** Answers requests over a store. Each is checked against the schema and the access rule before anything is read or written. */
 export declare class Engine<const S extends Schema = Schema> {
     readonly schema: S;
     private readonly o;

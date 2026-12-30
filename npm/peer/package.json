@@ -1,14 +1,14 @@
 {
   "name": "@cosys/peer",
-  "version": "0.8.0",
+  "version": "0.7.0",
   "description": "Sync between devices: identity, pairing, an encrypted wire, a mailbox for offline delivery, sharing, revocation and erasure.",
   "ring": [
     "transport"
   ],
   "type": "module",
   "dependencies": {
-    "@cosys/crypto": "0.8.0",
-    "@cosys/record": "0.8.0",
+    "@cosys/crypto": "0.7.0",
+    "@cosys/record": "0.7.0",
     "zod": "^4.6.6"
   },
   "license": "Apache-2.0",

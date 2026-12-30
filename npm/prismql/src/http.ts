@@ -10,7 +10,6 @@ import type { Engine, Outcome, RefusalCode } from './engine';
 import { operationsOf } from './operations';
 import type { Schema } from './schema';
 
-/** How requests over HTTP are told apart, and their limits. */
 export interface HttpOptions {
   /**
    * The key this request speaks for, once its proof is checked (a session, a signed header), or

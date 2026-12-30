@@ -46,11 +46,8 @@ export interface Model {
   readonly relations?: Readonly<Record<string, Relation>>;
   /** Whether a later record may replace one (`update`). */
   readonly update?: boolean;
-  /**
-   * Whether a later record may end one (`delete`), and what that takes. A name is that of the concept in this schema by
-   * which it is requested, such as `deletionRequest`. Over PenLog it is always a name. `true` asks for no request.
-   */
-  readonly delete?: boolean | string;
+  /** Whether a later record may end one (`delete`). */
+  readonly delete?: boolean;
   /** Fields whose value one record at most may hold: which one is chosen by a commitment. */
   readonly unique?: readonly string[];
   /**
@@ -62,7 +59,6 @@ export interface Model {
   readonly seal?: SealRule;
 }
 
-/** The concepts of a program, each under the name its operations go by. `defineSchema` makes one. */
 export type Schema = Readonly<Record<string, Model>>;
 
 /** The columns every row has. A field or relation may not take one of these names. */
@@ -79,42 +75,11 @@ export const ROW_COLUMNS = [
 ] as const;
 
 /** Relation roles the engine writes itself. */
-const ENGINE_ROLES = [
-  'supersedes',
-  'retracts',
-  'answers',
-  'cosigns',
-  'strikes',
-  'seals',
-  'subject',
-];
+const ENGINE_ROLES = ['supersedes', 'retracts', 'cosigns', 'strikes', 'seals', 'subject'];
 
 /** Concepts the engine writes itself, so no schema may declare them. */
 export const COMMITMENT = 'commitment@1';
-/** The concept of a signature under a commitment. The engine writes it, so no schema may declare it. */
 export const ATTEST = 'attest@1';
-
-/** Why a record may be ended: somebody's administrative duty, or a law. */
-const BASES = ['administrative', 'legal'];
-
-/**
- * A request to delete, as a concept to put in a schema: `deletionRequest: { ...deletionRequest, seal }`. It is about the same
- * entity as the records it asks for, and says on what basis and why. Decide in `access`, and in the log's door, who may write one.
- */
-export const deletionRequest = {
-  concept: {
-    name: 'deletion-request',
-    version: 1,
-    metatype: 'organisational',
-    archetype: 'categorical',
-  },
-  fields: {
-    basis: { type: 'string', oneOf: ['administrative', 'legal'] },
-    reason: { type: 'string' },
-    /** The number of the order or the case, where there is one. */
-    reference: { type: 'string', optional: true },
-  },
-} as const satisfies Model;
 
 /** Thrown when a schema cannot be served as declared. */
 export class SchemaError extends Error {
@@ -158,22 +123,6 @@ export function defineSchema<const S extends Schema>(schema: S): S {
       if (m.bound.min > 0) bad('a bound starts from an empty sum, so min is zero or below');
       if (m.update || m.delete) bad('a bounded concept corrects by a new entry, never in place');
     }
-    if (typeof m.delete === 'string') {
-      const asked = Object.hasOwn(schema, m.delete) ? schema[m.delete] : undefined;
-      if (!asked) return bad(`delete names ${m.delete}, not in this schema`);
-      const basis = Object.hasOwn(asked.fields, 'basis') ? asked.fields['basis'] : undefined;
-      if (
-        basis?.type !== 'string' ||
-        basis.optional ||
-        !basis.oneOf?.every((b) => BASES.includes(b))
-      )
-        bad(`${m.delete} needs a field basis that is one of ${BASES.join(' and ')}`);
-      // What was ended would come back.
-      if (asked.update || asked.delete)
-        bad(`${m.delete} is a request, so it is not changed or ended`);
-      if (m.seal && !asked.seal)
-        bad(`${m.delete} is read with it, so it needs a seal rule as well`);
-    }
     if ((m.unique?.length || m.bound) && !m.seal)
       bad('a unique field or a bound is settled by a commitment, so it needs a seal rule');
     if (m.seal) {
@@ -195,7 +144,7 @@ export const modelOf = (schema: Schema, name: string): Model | undefined =>
   Object.hasOwn(schema, name) ? schema[name] : undefined;
 
 /** Whether a concept lets a later record replace or end one. */
-export const hasLater = (m: Model): boolean => m.update === true || Boolean(m.delete);
+export const hasLater = (m: Model): boolean => m.update === true || m.delete === true;
 
 /** Why a value does not fit a field, or `null`. */
 export function valueRefusal(f: Field, v: unknown): string | null {

@@ -84,10 +84,10 @@ await log.append([{ ...reading('d', 5, 112), refs: [{ role: 'supersedes', target
 // => ['b', 'c', 'd']
 ```
 
-Series, vectors, arrays and searches by meaning read every version. `current: true` leaves out what another record
-supersedes, as held, and `asOf` answers as of a stamp. A search by value, list item or entity looks only at rows that can
-match, by lists made in memory the first time, so that one is slower. A log larger than memory also keeps a small filter
-on disk beside each tile. `filters: false` saves faster without them.
+A search by value, list item or entity looks only at rows that can match. The lists it goes by are made in
+memory the first time a path is searched, so that one search is slower. A log larger than memory also keeps a small
+filter on disk beside each tile, and reads only the tiles that may hold the value. `filters: false` saves faster
+without them.
 
 ## Reports
 
@@ -389,7 +389,7 @@ author did not sign is refused, whether it is written here or pulled.
 ```ts
 import { generateSigningKey } from '@cosys/crypto';
 import { kind, kindsOf, memoryVault, records, signerOf } from '@cosys/penlog';
-import { z } from 'zod'; // or Valibot, ArkType or Effect: any standard schema
+import { z } from 'zod'; // or Valibot or ArkType: any standard schema
 
 const ana = signerOf(generateSigningKey()); // or a signer that asks the phone's Keystore
 
@@ -454,9 +454,9 @@ await sql.ask('select avg(degrees) a from reading', { under: 'december' }); // e
 
 - Make an id the hash of the record's content. Otherwise the first record to arrive under an id wins.
 - Give `append` many records at once, and call `cut` now and then.
-- Check the author in `door`, and what a record holds with `...kindsOf(kinds)`, in any log. Both also judge what is pulled. A field
-  the schema does not know is refused, and so is a delete by `@cosys/prismql` without `delete: true` on the kind, or without the [request it answers](../../../prismql/README.md#delete-at-a-request). A plain log wants `Kind.read(body)`. See [the README](../../README.md#say-what-a-record-holds).
-- A sealed log's `door` cannot see inside. Without kinds, read each concept in `content`: `null` for one you do not know. Never change what a concept accepts: begin `reading@2`. A body `{ '@invalid': why }` could not be read: say so.
+- Check the author, the shape and the right to write in `door`. It also judges what is pulled.
+- A sealed log's `door` cannot see inside, so read each concept in `content` with a schema's `parse`, and return `null` for one you do not
+  know. Never change what a concept accepts: begin `reading@2`. A body `{ '@invalid': why }` could not be read: say so.
 - Look at `refused` after a `pull`. A tile is taken whole or not at all.
 - When people join and leave, judge authors with `Groups` in the door, `changeOf` for a change and `inEpoch` on every
   other record. Give it the groups you trust, since anyone can begin one, and `learn` the held `MEMBERSHIP` records

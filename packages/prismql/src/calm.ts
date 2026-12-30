@@ -23,10 +23,8 @@ import {
   type Where,
 } from './request.ts';
 
-/** What a commitment settles: which records count (`close`), which value holds (`choose`), or in what order they count (`order`). */
 export type CommitmentKind = 'close' | 'choose' | 'order';
 
-/** Whether a read's answer can stand by itself (`free`), or waits for a commitment, and why. */
 export type Need =
   | { readonly standing: 'free' }
   | { readonly standing: 'commitment'; readonly kind: CommitmentKind; readonly why: string };
@@ -154,18 +152,11 @@ export interface Scope {
   readonly entities: readonly string[] | null;
 }
 
-/** The concepts a read touches, and its entities when its filter names them. */
 export function scopeOf(schema: Schema, r: ReadRequest): Scope {
   const concepts = new Set([r.concept]);
   relations(schema, r, (_kind, concept) => concepts.add(concept));
   // A related record may be about another entity, so only a read of one concept is narrowed.
-  const alone = concepts.size === 1;
-  // What ends a record counts with its request, which is about the same entity.
-  for (const c of [...concepts]) {
-    const { delete: asked } = model(schema, c);
-    if (typeof asked === 'string') concepts.add(asked);
-  }
-  const e = alone && r.op !== 'findUnique' ? r.args.where?.['entity'] : undefined;
+  const e = concepts.size === 1 && r.op !== 'findUnique' ? r.args.where?.['entity'] : undefined;
   const t = typeof e === 'object' && e !== null ? (e as { equals?: string; in?: string[] }) : null;
   const named = typeof e === 'string' ? [e] : t?.equals !== undefined ? [t.equals] : t?.in;
   return {

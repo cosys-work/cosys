@@ -7,7 +7,6 @@
 import { type Rec } from '@cosys/meta';
 import type { AggregateArgs, FindManyArgs, ReadRequest, Where } from './request.js';
 import { type Model, type Relation, type Schema } from './schema.js';
-/** A record as a read gives it: its columns and fields by name. */
 export type Row = Readonly<Record<string, unknown>> & {
     readonly id: string;
 };
@@ -19,19 +18,14 @@ export declare class Held {
     readonly records: readonly Rec[];
     private readonly byId;
     private readonly byTarget;
-    /** For a concept whose records are ended at a request: the concept of that request. */
-    private readonly asked;
     constructor(schema: Schema, records: readonly Rec[], asOf?: number);
     rows(m: Model): Rec[];
     /** The records that replace or end `r`. Only a record of its concept and entity can. */
     later(r: Rec, role: 'supersedes' | 'retracts'): string[];
-    /** Whether what ends a record counts: at once, or when the request it answers is held, in whatever order the two came. */
-    private isAsked;
     isLive(r: Rec): boolean;
     /** The records a relation leads to. A `many` relation hides replaced records when `live`. */
     related(r: Rec, rel: Relation, live: boolean): Rec[];
 }
-/** Whether a record passes a filter, given what is held. `live` leaves out related records that were replaced or ended. */
 export declare function matches(h: Held, m: Model, r: Rec, w: Where, live: boolean): boolean;
 /** A record as a row, its marks beside it when `marked`. */
 export declare function rowOf(h: Held, m: Model, r: Rec, marked: boolean, live?: boolean, args?: Pick<FindManyArgs, 'select' | 'include'>): Row;

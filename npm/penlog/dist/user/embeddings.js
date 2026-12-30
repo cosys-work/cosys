@@ -5,7 +5,7 @@
  * @module
  */
 import { MADE_FROM } from '../kernel/log.js';
-import { amongNow, asHeld, rowsIn, standing, superseded, without, } from './answer.js';
+import { among, asHeld, rowsIn, settled } from './answer.js';
 import { allWithin, checked, nearestOf, } from './vectors.js';
 export const EMBEDDING = 'embedding@1';
 /** The shape that gives this model's vectors a packed column. Spread it into the log's `shapes`. */
@@ -98,17 +98,11 @@ function sourceAt(tile, at) {
 }
 /** The embeddings to look through: those of records that can be read here and pass the filters. */
 async function lookIn(log, { embedder, concept, like: _, until, ...filters }) {
-    const from = await amongNow(log, concept, {
-        ...filters,
-        ...(until !== undefined && { to: until }),
-    });
+    const from = await among(log, concept, { ...filters, ...(until !== undefined && { to: until }) });
     const held = new Set();
     for (const [tile, at] of rowsIn(from))
         held.add(tile.ids[at]);
-    let made = await madeBy(log, embedder, concept);
-    // An embedding can be corrected too, for one, when it was made from the wrong text.
-    if (filters.current)
-        made = without(made, await superseded(log, EMBEDDING, filters.asOf));
+    const made = await madeBy(log, embedder, concept);
     const parts = made.map((p) => ({
         ...p,
         rows: p.rows.filter((at) => held.has(sourceAt(p.tile, at))),
@@ -144,8 +138,9 @@ export async function similar(log, q) {
             return asHeld([...best.values()].slice(0, q.k), all);
     }
 }
+/** Every text at most this far away, nearest first. A later record adds to them and takes none back. */
 export async function alike(log, q) {
     const to = await vectorOf(q);
     const { parts, all } = await lookIn(log, q);
-    return standing(q, allWithin(parts, to, q.distance).map(found), all);
+    return settled(allWithin(parts, to, q.distance).map(found), all);
 }

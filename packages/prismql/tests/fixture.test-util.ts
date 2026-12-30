@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { gen, type Gen, type Rec } from '@cosys/meta';
 
-import { defineSchema, deletionRequest, type Request } from '../src/index.ts';
+import { defineSchema, type Request } from '../src/index.ts';
 
 const concept = (
   name: string,
@@ -17,7 +17,7 @@ export const schema = defineSchema({
     fields: { name: { type: 'string' } },
     relations: { readings: { kind: 'many', concept: 'reading', role: 'person' } },
     update: true,
-    delete: 'deletionRequest',
+    delete: true,
     seal,
   },
   reading: {
@@ -53,7 +53,6 @@ export const schema = defineSchema({
     bound: { field: 'change', min: 0 },
     seal,
   },
-  deletionRequest: { ...deletionRequest, seal },
   /** Replaceable, with no one to settle it. */
   draft: {
     concept: concept('draft', 'categorical'),
@@ -83,15 +82,7 @@ export const recordGen: Gen<Rec> = (r) => {
     return { ...make('person@1', `e:${p}`, [], { name: p }), id: p, author: 'ana', stamp: 1 };
   if (what < 0.45)
     return make('person@1', `e:${p}`, [{ role: 'supersedes', target: p }], { name: `${p}+` });
-  if (what < 0.52) {
-    // One that answers a request which may not have come, one of another person, or none at all.
-    const answers = r() < 0.8 ? [{ role: 'answers', target: `ask:${pick(PEOPLE)}` }] : [];
-    return make('person@1', `e:${p}`, [{ role: 'retracts', target: p }, ...answers], null);
-  }
-  if (what < 0.57) {
-    const ask = make('deletion-request@1', `e:${p}`, [], { basis: 'legal', reason: 'asked' });
-    return { ...ask, id: `ask:${p}`, author: 'ana', stamp: 1 };
-  }
+  if (what < 0.55) return make('person@1', `e:${p}`, [{ role: 'retracts', target: p }], null);
   const refs = r() < 0.8 ? [{ role: 'person', target: p }] : [];
   const body = {
     value: gen.int(0, 3)(r),

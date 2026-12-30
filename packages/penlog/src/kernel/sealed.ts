@@ -28,7 +28,7 @@ import {
 } from '@cosys/crypto';
 import { toBase64 } from '@cosys/crypto/base64';
 import { PenError, type Rec } from '@cosys/meta';
-import { canonicalJson, inScan, type Store } from '@cosys/prismql';
+import { ATTEST, canonicalJson, COMMITMENT, inScan, type Store } from '@cosys/prismql';
 
 import { Cache } from './cache.ts';
 import { Copies, type Sought } from './copies.ts';
@@ -42,7 +42,6 @@ import {
   type LogScan,
   type Lost,
   MADE_FROM,
-  OPEN,
   type Part,
   type Past,
   type Place,
@@ -253,6 +252,8 @@ function signedPart(r: Omit<Rec, 'id'>): { message: Uint8Array; fields: string }
   );
 }
 
+/** Stored open, as PrismQL writes them, and read only once their author's signature is held too. */
+const OPEN: ReadonlySet<string> = new Set([COMMITMENT, ATTEST]);
 const NOT_SEALED: ReadonlySet<string> = new Set([...OPEN, KEY_MOVE, SIGNATURE]);
 
 /** Whether a tile came from a sealed log; `null` when it holds only what every log keeps open. */
@@ -591,7 +592,6 @@ export class SealedLog implements Readable {
    */
   get store(): Store {
     return {
-      endsAtRequest: true,
       signs: {
         author: this.signer?.author ?? null,
         add: async (draft) => {

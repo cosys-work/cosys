@@ -27,10 +27,7 @@ import type { Engine } from './engine.js';
 import { type Clue } from './filter.js';
 import { type Interest, type Lack, type Takes } from './interest.js';
 import type { Remote, TileSource } from './remote.js';
-import type { Content } from './sealed.js';
 import { type Shapes, type Tile } from './tile.js';
-/** PrismQL's own records, which every log keeps open. A sealed one reads them once their author's signature is held too. */
-export declare const OPEN: ReadonlySet<string>;
 /** Lowest and highest value allowed, either of them open. */
 export type Range = readonly [low: number | null, high: number | null];
 /** Ranges by path. A record without a number at the path is outside every range of it. */
@@ -52,13 +49,6 @@ export interface LogOptions {
      * Every device has to answer alike on the same records, or they come to hold different logs.
      */
     readonly door: (r: Rec) => DoorAnswer;
-    /**
-     * Reads what a record of this concept holds, as a sealed log's does (`kindsOf`), after the door has let its author in. A
-     * record is kept as it was given, since its id was made of that, so one that is read as something else is refused: a
-     * default that was filled in, say. Give `append` what the kind reads. A concept it does not know waits, and a later
-     * version that knows it takes it at the next pull. Without this, records hold what they are given.
-     */
-    readonly content?: (concept: string, content: Content) => Content | null;
     /**
      * What to take from others, everything when absent. A tile comes whole, with whatever else is in it, and
      * what is appended here is kept either way. It may be widened when the log is next opened, and the next
@@ -182,11 +172,8 @@ export declare class Log implements Store, Readable {
     readonly sealed: false;
     /** This log as PrismQL's store. PrismQL takes the log itself and finds it. */
     readonly store: Store;
-    /** PrismQL's `delete` needs a request in every log. */
-    readonly endsAtRequest = true;
     private readonly engine;
     private readonly door;
-    private readonly content;
     readonly shapes: Shapes;
     private readonly filters;
     /** What this log takes from others, or `null` for everything. */
@@ -205,8 +192,6 @@ export declare class Log implements Store, Readable {
      * made while another is being written are written together, and each still succeeds or fails alone.
      */
     append(records: readonly Rec[]): Promise<void>;
-    /** Why a record may not come in, by its door and then by what it holds, or `null`. What is refused for good comes first. */
-    private judged;
     /** Writes what several callers gave, in one write. One with a conflict fails, and the others do not. */
     private writeAll;
     /** Writes entries with the next number, which says what they brought. */

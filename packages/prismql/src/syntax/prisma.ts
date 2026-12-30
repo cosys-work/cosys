@@ -40,7 +40,6 @@ type TestOf<V, Null> =
 
 type NullOf<F> = F extends { optional: true } ? null : never;
 
-/** A filter in Prisma's JSON, typed by the schema. */
 export type PrismaWhere<S extends Schema, M extends Model> = {
   AND?: PrismaWhere<S, M> | readonly PrismaWhere<S, M>[];
   OR?: readonly PrismaWhere<S, M>[];
@@ -94,11 +93,7 @@ export type PrismaCalls<S extends Schema, M extends Model> = {
       };
     }
   : unknown) &
-  (M extends { delete: true }
-    ? { delete?: { where: { id: string } } }
-    : M extends { delete: string }
-      ? { delete?: { where: { id: string }; request: string } }
-      : unknown);
+  (M extends { delete: true } ? { delete?: { where: { id: string } } } : unknown);
 
 /** Prisma's JSON: one concept, one operation, its arguments. */
 export type PrismaOf<S extends Schema> = { readonly [N in keyof S]?: PrismaCalls<S, S[N]> };

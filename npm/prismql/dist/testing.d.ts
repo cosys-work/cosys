@@ -5,7 +5,6 @@
  * @module
  */
 import { type Store } from './store.js';
-/** The seed of `storeLaws` and how many runs it makes. */
 export interface StoreLawOptions {
     readonly seed?: number;
     readonly runs?: number;

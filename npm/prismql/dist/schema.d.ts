@@ -39,11 +39,8 @@ export interface Model {
     readonly relations?: Readonly<Record<string, Relation>>;
     /** Whether a later record may replace one (`update`). */
     readonly update?: boolean;
-    /**
-     * Whether a later record may end one (`delete`), and what that takes. A name is that of the concept in this schema by
-     * which it is requested, such as `deletionRequest`. Over PenLog it is always a name. `true` asks for no request.
-     */
-    readonly delete?: boolean | string;
+    /** Whether a later record may end one (`delete`). */
+    readonly delete?: boolean;
     /** Fields whose value one record at most may hold: which one is chosen by a commitment. */
     readonly unique?: readonly string[];
     /**
@@ -57,40 +54,12 @@ export interface Model {
     /** Who signs a commitment on this concept. Without one, only monotone and as-held reads run. */
     readonly seal?: SealRule;
 }
-/** The concepts of a program, each under the name its operations go by. `defineSchema` makes one. */
 export type Schema = Readonly<Record<string, Model>>;
 /** The columns every row has. A field or relation may not take one of these names. */
 export declare const ROW_COLUMNS: readonly ["id", "entity", "author", "stamp", "replacedBy", "endedBy", "AND", "OR", "NOT"];
 /** Concepts the engine writes itself, so no schema may declare them. */
 export declare const COMMITMENT = "commitment@1";
-/** The concept of a signature under a commitment. The engine writes it, so no schema may declare it. */
 export declare const ATTEST = "attest@1";
-/**
- * A request to delete, as a concept to put in a schema: `deletionRequest: { ...deletionRequest, seal }`. It is about the same
- * entity as the records it asks for, and says on what basis and why. Decide in `access`, and in the log's door, who may write one.
- */
-export declare const deletionRequest: {
-    readonly concept: {
-        readonly name: "deletion-request";
-        readonly version: 1;
-        readonly metatype: "organisational";
-        readonly archetype: "categorical";
-    };
-    readonly fields: {
-        readonly basis: {
-            readonly type: "string";
-            readonly oneOf: readonly ["administrative", "legal"];
-        };
-        readonly reason: {
-            readonly type: "string";
-        };
-        /** The number of the order or the case, where there is one. */
-        readonly reference: {
-            readonly type: "string";
-            readonly optional: true;
-        };
-    };
-};
 /** Thrown when a schema cannot be served as declared. */
 export declare class SchemaError extends Error {
     readonly name = "SchemaError";

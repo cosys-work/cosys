@@ -8,8 +8,7 @@
  *
  * @module
  */
-import { asHeld, rowsIn, standing, superseded, together, without, } from './answer.js';
-import { only } from './table.js';
+import { asHeld, rowsIn, settled } from './answer.js';
 const cellsOf = (shape) => shape.reduce((n, s) => n * s, 1);
 /** For each axis, how far apart two neighbours on it lie. */
 function stridesOf(shape) {
@@ -31,17 +30,8 @@ function placesOf(shape, strides) {
     }
     return out;
 }
-/** The blocks to leave out. An operation finds them once, and not again for each share it reads. */
-const oldOf = async (log, { concept, current, asOf }) => current ? superseded(log, concept, asOf) : new Set();
-const upTo = (p, asOf) => only(p, (at) => p.tile.stamps[at] <= asOf);
-/** Every block of the version, whether or not it touches the box. */
-async function allOf(log, grid, old) {
-    const { concept, asOf } = grid;
-    const parts = await log.parts([concept], asOf === undefined ? {} : { '@stamp': [null, asOf] });
-    return without(asOf === undefined ? parts : parts.map((p) => upTo(p, asOf)), old);
-}
 /** The blocks that touch a box, by id, so every device that holds the same records reads them alike. */
-async function blocksIn(log, { concept, axes, cells: path, asOf }, box, old) {
+async function blocksIn(log, { concept, axes, cells: path }, box) {
     if (axes.length === 0 || box.length !== axes.length || box.some(([a, b]) => !(b > a)))
         throw new Error('a slice gives a low and a high end for each axis');
     if (!box.flat().every(Number.isSafeInteger))
@@ -54,8 +44,7 @@ async function blocksIn(log, { concept, axes, cells: path, asOf }, box, old) {
     const inBlock = stridesOf(sizes);
     const inBox = stridesOf(box.map(([a, b]) => b - a));
     const total = cellsOf(sizes);
-    const held = await log.parts([concept], asOf === undefined ? ranges : { ...ranges, '@stamp': [null, asOf] });
-    const parts = without(asOf === undefined ? held : held.map((p) => upTo(p, asOf)), old);
+    const parts = await log.parts([concept], ranges);
     const blocks = [];
     for (const [tile, at] of rowsIn(parts)) {
         const start = axes.map((x) => tile.value(x.path, at));
@@ -85,8 +74,8 @@ async function blocksIn(log, { concept, axes, cells: path, asOf }, box, old) {
     }
     return { parts, blocks: blocks.sort((a, b) => (a.id < b.id ? -1 : 1)) };
 }
-async function sliceOf(log, grid, box, old) {
-    const { parts, blocks } = await blocksIn(log, grid, box, old);
+async function sliceOf(log, grid, box) {
+    const { parts, blocks } = await blocksIn(log, grid, box);
     const shape = box.map(([a, b]) => b - a);
     const data = new Float64Array(cellsOf(shape)).fill(NaN);
     /** Which block gave each cell, from 1. */
@@ -114,9 +103,10 @@ async function sliceOf(log, grid, box, old) {
     const missing = from.reduce((n, x) => n + (x === 0 ? 1 : 0), 0);
     return { value: { shape, data, missing, contested: [...contested.values()] }, parts };
 }
+/** The cells inside a box. Blocks outside it are not read. */
 export async function slice(log, grid, box) {
-    const { value, parts } = await sliceOf(log, grid, box, await oldOf(log, grid));
-    return standing(grid, value, parts);
+    const { value, parts } = await sliceOf(log, grid, box);
+    return settled(value, parts);
 }
 // Arithmetic on arrays in memory.
 const dense = ({ shape, data }) => {
@@ -270,9 +260,8 @@ export async function sums(log, grid, box, axes) {
     const strides = stridesOf(shape);
     const data = new Float64Array(cellsOf(shape));
     const gaps = [];
-    const old = await oldOf(log, grid);
     for (const share of shares(grid, box, others(box.length, []), SHARE)) {
-        const { value } = await sliceOf(log, grid, share, old);
+        const { value } = await sliceOf(log, grid, share);
         gaps.push(value);
         const part = reduced(value, axes, SUM_PRODUCT);
         const base = kept.reduce((n, i, k) => n + (share[i][0] - box[i][0]) * strides[k], 0);
@@ -280,10 +269,14 @@ export async function sums(log, grid, box, axes) {
             data[base + p] = data[base + p] + part.data[i];
         });
     }
-    return asHeld({ shape, data, ...gapsOf(gaps) }, await allOf(log, grid, old));
+    return asHeld({ shape, data, ...gapsOf(gaps) }, await log.parts([grid.concept]));
 }
+/**
+ * The least and the greatest of the cells in a box, `null` when there is none. Settled as bounds: a
+ * later block only moves them apart. So both values of a cell that two records dispute count.
+ */
 export async function extremes(log, grid, box) {
-    const { parts, blocks } = await blocksIn(log, grid, box, await oldOf(log, grid));
+    const { parts, blocks } = await blocksIn(log, grid, box);
     let [least, greatest] = [Infinity, -Infinity];
     for (const { cells, runs } of blocks)
         runs((source, _, length) => {
@@ -295,7 +288,7 @@ export async function extremes(log, grid, box) {
                     greatest = cell;
             }
         });
-    return standing(grid, least > greatest ? null : { least, greatest }, parts);
+    return settled(least > greatest ? null : { least, greatest }, parts);
 }
 /**
  * Contracts two arrays in the log, reading a share of the paired axes at a time, as `contracted` does in memory. The
@@ -307,7 +300,6 @@ export async function product(log, a, b, pairs, ring = SUM_PRODUCT) {
     const data = new Float64Array(cellsOf(shape)).fill(ring.zero);
     const gaps = [];
     const along = pairs.map((p) => p[0]);
-    const [oldA, oldB] = [await oldOf(log, a.grid), await oldOf(log, b.grid)];
     for (const share of shares(a.grid, a.box, along, SHARE)) {
         // The same stretch of the paired axes in `b`.
         const box = b.box.map((whole, j) => {
@@ -318,10 +310,10 @@ export async function product(log, a, b, pairs, ring = SUM_PRODUCT) {
             const [low, high] = share[i];
             return [low + by, high + by];
         });
-        const [x, y] = [await sliceOf(log, a.grid, share, oldA), await sliceOf(log, b.grid, box, oldB)];
+        const [x, y] = [await sliceOf(log, a.grid, share), await sliceOf(log, b.grid, box)];
         gaps.push(x.value, y.value);
         joinInto(data, x.value, y.value, pairs, ring);
     }
-    const read = [...(await allOf(log, a.grid, oldA)), ...(await allOf(log, b.grid, oldB))];
-    return asHeld({ shape, data, ...gapsOf(gaps) }, together(read));
+    const concepts = [...new Set([a.grid.concept, b.grid.concept])];
+    return asHeld({ shape, data, ...gapsOf(gaps) }, await log.parts(concepts));
 }

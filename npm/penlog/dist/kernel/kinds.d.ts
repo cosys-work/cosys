@@ -56,18 +56,13 @@ export interface Kind<In = never, Out = unknown> {
     /** Reads a body, or throws a `PenError` that says what is wrong with it. */
     readonly read: (body: unknown) => Out;
     readonly shape?: Shape;
-    /** Whether a record of it can be ended by another that has no body. */
-    readonly delete?: boolean;
     /** What a build keeps of it. */
     readonly described: Described;
 }
 /** What is saved of a kind: how its schema describes itself, and what it made of its samples. */
 export interface Described {
-    /** A JSON Schema of what it takes. */
     readonly schema: unknown;
     readonly samples: readonly Sample[];
-    /** There when a record of it can be ended. */
-    readonly delete?: true;
 }
 export interface Sample {
     readonly given: unknown;
@@ -78,28 +73,14 @@ export interface Sample {
 /**
  * Defines a kind. Give samples of what it takes and of what it refuses. A rule that a schema cannot describe, such as
  * Zod's `refine`, is held to them alone.
- *
- * A body with a field that the schema would leave out is refused, so that nothing is lost without a word.
  */
 export declare function kind<In, Out>(concept: string, o: {
     readonly body: Schema<In, Out>;
     /** Fields that get a packed column. */
     readonly shape?: Shape;
     readonly samples: readonly [unknown, ...unknown[]];
-    /** Leaves out the fields that the schema does not know, where a body that has one is refused otherwise. */
-    readonly dropsUnknown?: boolean;
-    /**
-     * Lets in a record whose body is `null`, which is how `delete` of `@cosys/prismql` ends another. It is refused
-     * otherwise, as the schema refuses it. The log itself refuses one that names no request to delete.
-     */
-    readonly delete?: boolean;
-    /** A JSON Schema of the body, for a schema that cannot give its own. */
-    readonly describes?: Readonly<Record<string, unknown>>;
 }): Kind<In, Out>;
-/**
- * For `PenLog.open`, sealed or not: the reader of these kinds and no others, and the columns of each. Changes of
- * membership, seals and stamps are known without a kind, with an empty body.
- */
+/** For a sealed `PenLog.open`: a door that knows these kinds and no others, and the columns of each. */
 export declare function kindsOf(kinds: readonly Kind[]): {
     readonly content: (concept: string, given: Content) => Content | null;
     readonly shapes: Shapes;
@@ -111,14 +92,11 @@ export interface ConceptCodec {
     valid(value: never): boolean;
 }
 /**
- * For `PenLog.open`, sealed or not: a door that reads each concept with its codec, such as `CONCEPTS` of `@cosys/macer`, whose
+ * For a sealed `PenLog.open`: a door that reads each concept with its codec, such as `CONCEPTS` of `@cosys/macer`, whose
  * types and checks are written from the Lean spec. A record that ends another has no body, and is let through.
  */
 export declare const contentOfCodecs: (codecs: Readonly<Record<string, ConceptCodec>>) => (concept: string, { entity, body }: Content) => Content | null;
-/**
- * What to save of these kinds, in a file beside them. Add to it, and change nothing in it. A kind whose schema cannot
- * describe itself is a `PenError`.
- */
+/** What to save of these kinds, in a file beside them. Add to it, and change nothing in it. */
 export declare const describedKinds: (kinds: readonly Kind[]) => Record<string, Described>;
 /**
  * What differs from what was saved, in words, for a test that expects none. Records are never rewritten, so a kind that

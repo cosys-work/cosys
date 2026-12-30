@@ -16,15 +16,8 @@ export class Held {
     records;
     byId = new Map();
     byTarget = new Map();
-    /** For a concept whose records are ended at a request: the concept of that request. */
-    asked = new Map();
     constructor(schema, records, asOf = Number.POSITIVE_INFINITY) {
         this.schema = schema;
-        for (const m of Object.values(schema)) {
-            const request = typeof m.delete === 'string' ? modelOf(schema, m.delete) : undefined;
-            if (request)
-                this.asked.set(conceptKey(m.concept), conceptKey(request.concept));
-        }
         this.records = records.filter((r) => r.stamp <= asOf).sort(canonical);
         for (const r of this.records) {
             this.byId.set(r.id, r);
@@ -45,17 +38,8 @@ export class Held {
     later(r, role) {
         return (this.byTarget.get(r.id) ?? [])
             .filter((x) => x.concept === r.concept && x.entity === r.entity)
-            .filter((x) => targets(x, role).includes(r.id) && (role !== 'retracts' || this.isAsked(x)))
+            .filter((x) => targets(x, role).includes(r.id))
             .map((x) => x.id);
-    }
-    /** Whether what ends a record counts: at once, or when the request it answers is held, in whatever order the two came. */
-    isAsked(x) {
-        const concept = this.asked.get(x.concept);
-        return (concept === undefined ||
-            targets(x, 'answers').some((id) => {
-                const request = this.byId.get(id);
-                return request?.concept === concept && request.entity === x.entity && isRow(request);
-            }));
     }
     isLive(r) {
         return this.later(r, 'supersedes').length === 0 && this.later(r, 'retracts').length === 0;
@@ -98,7 +82,6 @@ function passes(v, t) {
         ? k === 'not' || k === 'notIn' || (k === 'isSet' && x === false)
         : TESTS[k](v, x));
 }
-/** Whether a record passes a filter, given what is held. `live` leaves out related records that were replaced or ended. */
 export function matches(h, m, r, w, live) {
     return Object.entries(w).every(([k, v]) => {
         if (k === 'AND')

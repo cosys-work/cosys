@@ -42,7 +42,6 @@ export interface Syntax<S extends Schema> {
     /** `{ reading: { findMany: { … } } }`, as in `db.query.reading.findMany({ … })`. */
     drizzle<const Q extends DrizzleOf<S>, const O extends ReadOptions = Record<never, never>>(query: Q & Verdict<Wrong<Q, DrizzleOf<S>>>, options?: O): Promise<DrizzleOutcome<S, Q, O>>;
 }
-/** The name of a syntax that queries can be written in. */
 export type SyntaxName = keyof Syntax<Schema>;
 /**
  * Reads a query of any syntax into the PrismQL request it means, or throws a `RequestError`. For one

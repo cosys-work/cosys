@@ -8,24 +8,19 @@
  * @module
  */
 
-import type { Part, Readable } from '../kernel/log.ts';
-import {
-  among,
-  amongNow,
-  asHeld,
-  rowsIn,
-  settled,
-  together,
-  type Among,
-  type AsHeld,
-  type Current,
-  type Settled,
-} from './answer.ts';
+import { closedRows, type Part, type Readable } from '../kernel/log.ts';
+import { among, asHeld, rowsIn, settled, type Among, type AsHeld, type Settled } from './answer.ts';
 
 export interface Points extends Among {
   readonly concept: string;
   /** The number to follow. */
   readonly path: string;
+}
+
+/** For answers that are as held anyway. */
+export interface Current {
+  /** Leaves out what a later record supersedes, such as a reading that was corrected. */
+  readonly current?: boolean;
 }
 
 export interface Series extends Points {
@@ -90,8 +85,20 @@ function pointsIn(parts: readonly Part[], path: string): Point[] {
   return out.sort(order);
 }
 
-const partsOf = (log: Readable, q: Points & Current): Promise<Part[]> =>
-  amongNow(log, q.concept, q);
+/** The parts to read, without the rows that another record of the concept supersedes. */
+async function partsOf(log: Readable, q: Points & Current): Promise<Part[]> {
+  const parts = await among(log, q.concept, q);
+  if (!q.current) return parts;
+  const old = new Set<string>();
+  // All of them: a correction may be stamped later, belong to nobody here, or have been redacted.
+  for (const { tile, rows, closed } of await log.parts([q.concept]))
+    for (const at of [...rows, ...closedRows(closed)])
+      for (const x of tile.refs(at)) if (x.role === 'supersedes') old.add(x.target);
+  return parts.map((p) => ({
+    ...p,
+    rows: p.rows.filter((at) => !old.has(p.tile.ids[at] as string)),
+  }));
+}
 
 /** Every value, oldest first. */
 export async function points(log: Readable, q: Points): Promise<Settled<Point[]>> {
@@ -317,5 +324,15 @@ export async function matched(
     };
   });
   // One concept read twice is one set of records.
-  return asHeld(value, together([...left, ...right]));
+  const all = new Map<string, Set<number>>();
+  const tiles = new Map([...left, ...right].map((p) => [p.tile.id, p]));
+  for (const { tile, rows } of [...left, ...right]) {
+    const set = all.get(tile.id) ?? new Set();
+    for (const at of rows) set.add(at);
+    all.set(tile.id, set);
+  }
+  return asHeld(
+    value,
+    [...tiles].map(([id, p]) => ({ ...p, rows: [...(all.get(id) as Set<number>)] })),
+  );
 }

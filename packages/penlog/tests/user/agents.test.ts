@@ -203,7 +203,6 @@ describe('the tools of an agent', () => {
       concept: 'reading@1',
       where: { 'at.place': 'roof' },
       to: '2026-12-01',
-      current: false,
     });
     expect(found).toMatchObject({ total: 4, shortened: expect.stringContaining('newest 3') });
     expect(found.results[0]).toEqual({
@@ -249,11 +248,12 @@ describe('the tools of an agent', () => {
   it('begin days at local midnight', async () => {
     const { ask } = asking(agentTools({ log: await log(), concepts, utcOffset: 120 }));
     const day = { concept: 'reading@1', from: '2026-12-02', to: '2026-12-02' };
-    const found = async (more: object) =>
-      ids((await ask('find_records', { ...day, ...more })).results as { id: string }[]);
-    expect(await found({ current: false })).toEqual(['r7', 'r6', 'r5', 'r4']);
-    // `fix` supersedes r7, though it was made a day later.
-    expect(await found({})).toEqual(['r6', 'r5', 'r4']);
+    expect(ids((await ask('find_records', day)).results as { id: string }[])).toEqual([
+      'r7',
+      'r6',
+      'r5',
+      'r4',
+    ]);
     const s = await ask('time_series', { ...day, field: 'value', every: '1d' });
     expect(s.results).toMatchObject([{ from: '2026-12-01T22:00:00.000Z' }]);
   });

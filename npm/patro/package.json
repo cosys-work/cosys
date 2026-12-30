@@ -1,6 +1,6 @@
 {
   "name": "@cosys/patro",
-  "version": "0.8.0",
+  "version": "0.7.0",
   "description": "Bikram Sambat dates: AD to BS and back for BS 1970 to 2090, the fiscal year, and month names in English and Nepali.",
   "ring": [
     "surface"
