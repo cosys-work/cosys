@@ -118,6 +118,8 @@ A bridge is a server-side actor that converts a foreign export into signed rows 
 ### Assertions
 
 - `signAssertion(header, assertion, seed)` signs a claim as an `assert` row. `verifyAssertion(row, context)` checks the signature and validity window, and limits what a paired clinic's key may claim (`AssertionContext`, `AssertionRefusal`). `licensedClinicAssertion` reads a signed clinic entry as an assertion.
+- `agentAssertion` builds a pseudonym's grant to a program (`agent_for`), and `revokingAssertion` takes an assertion back.
+- `mayAct(act, context)` says whether a key may do an act, from the assertions the receiver holds as of a cut. A person needs a vetting from a directory key the receiver believes, and the role the act asks for. A program needs a grant that covers the act's area, from a pseudonym that meets both. A reserved act is always refused to a program. It answers `{ as: 'person' }`, `{ as: 'agent', for, grant }` or `{ refused }`.
 
 ### Relay access
 

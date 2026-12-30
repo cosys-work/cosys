@@ -3,6 +3,11 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## Unreleased
+
+- A new claim, **`agent_for`**: a pseudonym's grant to a program, with the areas it covers and an end date.
+  A reader on an older version refuses the row as a shape it does not know.
+
 ## 0.6.4
 
 - An erasure receipt may carry `derivedMore`, how many derived artifacts it affected beyond the 64 it names.

@@ -35,8 +35,12 @@
  *   one. Its signer is the old key, its subject the new key. From then on the old key's
  *   memberships name nobody, so a former holder of it adds no one; the rotating holder re-signs
  *   the members it keeps under the new key and hands the new key to the holders it keeps.
+ * - `agent_for` (2026-12-30, ADR-49 §4): a program's own key, and the pseudonym it works for. Its
+ *   subject is the program's key and its signer the pseudonym's. It names the areas it covers
+ *   (`areas`) and always has an end date. It ends by that date, or by `revoked` from the same signer.
+ *   It names no person, and the program it names can grant nothing.
  */
-export declare const ASSERT_CLAIMS: readonly ["licensed_clinic", "operated_by", "bridge_of", "paired_with", "revoked", "same_as", "witnessed", "vetted_by", "sink_for", "rotated", "named_as"];
+export declare const ASSERT_CLAIMS: readonly ["licensed_clinic", "operated_by", "bridge_of", "paired_with", "revoked", "same_as", "witnessed", "vetted_by", "sink_for", "rotated", "named_as", "agent_for"];
 /**
  * What a `vetted_by` assertion may grant beside the vetting (ADR-25 §3, Accepted 2026-10-30), a
  * closed list like the claims and, like them, no number. `redistribution`: a paired clinic may

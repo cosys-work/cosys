@@ -65,7 +65,9 @@ export type { ForwardCheck, ForwardRefusal, LabForwardOptions } from './lab-forw
 export { checkForwardedImport, labForwardRoute } from './lab-forward.js';
 export { MAX_BATCH_ENTRIES } from './messages.js';
 export type { AssertionContext, AssertionRefusal } from './assertions.js';
-export { grantsRedistribution, licensedClinicAssertion, signAssertion, vettedAssertion, verifyAssertion, } from './assertions.js';
+export { agentAssertion, grantsRedistribution, licensedClinicAssertion, revokingAssertion, signAssertion, vettedAssertion, verifyAssertion, } from './assertions.js';
+export type { Act, ActContext, ActRefusal, ActVerdict } from './authority.js';
+export { mayAct } from './authority.js';
 export type { Invitation, Vetting } from './invitation.js';
 export { INVITATION_PREFIX, readInvitation, vettingOf } from './invitation.js';
 export type { DirectoryClient, DirectoryIntake, DirectoryRecord, DirectoryClientOptions, } from './directory.js';

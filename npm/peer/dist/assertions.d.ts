@@ -95,3 +95,25 @@ export declare function vettedAssertion(input: {
  * referenced and not carried.
  */
 export declare function grantsRedistribution(payload: AssertPayload, subject: string, operators: readonly string[]): boolean;
+/**
+ * A pseudonym's grant to a program (ADR-49 §4): `agent_for`, about the program's own key, signed by
+ * the pseudonym with `signAssertion`. It says which areas of the app the program may act in, and until
+ * when. `mayAct` reads it.
+ */
+export declare function agentAssertion(input: {
+    /** The program's own key, lowercase hex. */
+    readonly agent: string;
+    /** Names from the app's closed list of areas. */
+    readonly areas: readonly string[];
+    readonly validFrom: string;
+    readonly validUntil: string;
+}): AssertionInput;
+/**
+ * Taking an assertion back: `revoked`, about the row `id`. It counts only when the key that signed
+ * that row signs this one too, which whoever reads it checks (`mayAct` does).
+ */
+export declare function revokingAssertion(input: {
+    /** The id of the `assert` row it ends. */
+    readonly id: string;
+    readonly validFrom: string;
+}): AssertionInput;

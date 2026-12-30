@@ -10,7 +10,7 @@
 // `--write` fills in from the manifests. The copies leave the versions out: they are published, and
 // one package's release would make every other's list old. A crate marked `publish = false` is not
 // listed.
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
@@ -66,6 +66,28 @@ for (const dir of [...folders('packages'), ...folders('npm')]) {
     writeFileSync(join(root, dir, 'README.md'), text.replace(own, () => list));
     written += 1;
   } else problems.push(`${dir}/README.md has another list, or none; edit the root README's and run this with --write`);
+}
+
+/**
+ * A crate's README may carry the same list, and one of the crates on crates.io, both from the root's.
+ * What stands between a pair of markers is replaced whole.
+ */
+const crateRows = [...current.matchAll(/^\| `[^`]+`.*\[crates\.io\]\([^)]*\) *\|$/gm)].map(([row]) =>
+  row.split('|').slice(1, -1).filter((_, i) => i !== 1).map((cell) => cell.trim()).join(' | '),
+);
+const crateList = `<!-- cosys-crates:start (edit the root README, then node scripts/check-readmes.mjs --write) -->\n\n| Crate | What it is | crates.io |\n| --- | --- | --- |\n${crateRows.map((row) => `| ${row} |`).join('\n')}\n\n<!-- cosys-crates:end -->`;
+const cratesOf = (text) => /<!-- cosys-crates:start[^\n]*-->[\s\S]*?<!-- cosys-crates:end -->/.exec(text)?.[0];
+for (const dir of folders('crates')) {
+  if (!existsSync(join(root, dir, 'README.md'))) continue;
+  const text = read(dir, 'README.md');
+  let next = text;
+  if (listOf(text) !== undefined) next = next.replace(listOf(text), () => list);
+  if (cratesOf(text) !== undefined) next = next.replace(cratesOf(text), () => crateList);
+  if (next === text) continue;
+  if (write) {
+    writeFileSync(join(root, dir, 'README.md'), next);
+    written += 1;
+  } else problems.push(`${dir}/README.md has an old list; run this with --write`);
 }
 
 if (problems.length > 0) {

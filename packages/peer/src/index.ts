@@ -348,12 +348,18 @@ export { MAX_BATCH_ENTRIES } from './messages.ts';
 // Assertions (ADR-23 §5; PLAN M20-4): signed claims with no number in them.
 export type { AssertionContext, AssertionRefusal } from './assertions.ts';
 export {
+  agentAssertion,
   grantsRedistribution,
   licensedClinicAssertion,
+  revokingAssertion,
   signAssertion,
   vettedAssertion,
   verifyAssertion,
 } from './assertions.ts';
+
+// Whether a key may do an act, checked by whoever receives it (ADR-49 §5).
+export type { Act, ActContext, ActRefusal, ActVerdict } from './authority.ts';
+export { mayAct } from './authority.ts';
 
 // The public posts app's invitation and vetting, read (ADR-25 §3; SOMA WP-3).
 export type { Invitation, Vetting } from './invitation.ts';
