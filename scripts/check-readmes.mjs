@@ -69,8 +69,8 @@ for (const dir of [...folders('packages'), ...folders('npm')]) {
 }
 
 /**
- * A crate's README may carry the same list, and one of the crates on crates.io, both from the root's.
- * What stands between a pair of markers is replaced whole.
+ * The README of every crate on crates.io carries the same list, and one of those crates, both from the
+ * root's. What stands between a pair of markers is replaced whole.
  */
 const crateRows = [...current.matchAll(/^\| `[^`]+`.*\[crates\.io\]\([^)]*\) *\|$/gm)].map(([row]) =>
   row.split('|').slice(1, -1).filter((_, i) => i !== 1).map((cell) => cell.trim()).join(' | '),
@@ -78,8 +78,9 @@ const crateRows = [...current.matchAll(/^\| `[^`]+`.*\[crates\.io\]\([^)]*\) *\|
 const crateList = `<!-- cosys-crates:start (edit the root README, then node scripts/check-readmes.mjs --write) -->\n\n| Crate | What it is | crates.io |\n| --- | --- | --- |\n${crateRows.map((row) => `| ${row} |`).join('\n')}\n\n<!-- cosys-crates:end -->`;
 const cratesOf = (text) => /<!-- cosys-crates:start[^\n]*-->[\s\S]*?<!-- cosys-crates:end -->/.exec(text)?.[0];
 for (const dir of folders('crates')) {
-  if (!existsSync(join(root, dir, 'README.md'))) continue;
-  const text = read(dir, 'README.md');
+  const text = existsSync(join(root, dir, 'README.md')) ? read(dir, 'README.md') : '';
+  if (crateList.includes(`| \`${dir.split('/').pop()}\` |`) && !(listOf(text) && cratesOf(text)))
+    problems.push(`${dir} is on crates.io, and its README lacks the list of packages or of crates`);
   let next = text;
   if (listOf(text) !== undefined) next = next.replace(listOf(text), () => list);
   if (cratesOf(text) !== undefined) next = next.replace(cratesOf(text), () => crateList);
