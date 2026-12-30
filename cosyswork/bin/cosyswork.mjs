@@ -163,7 +163,7 @@ function cache() {
   const steps = stepsOf(scripts[chain], scripts, [chain]);
   console.log(`\nwrote nx.json. Run your checks with: npx nx ${chain}`);
   console.log(steps.length > 0 ? `${steps.length} steps run side by side, and one that passed on the same files is skipped.` : `"${chain}" is one step; split it into scripts joined by && to run them side by side.`);
-  console.log('The cache stays on this machine. A step that needs the network or the time belongs under "uncached" in nx.json.');
+  console.log('The cache stays on this machine. A step that needs the network or the time, or that builds files, belongs under "uncached" in nx.json.');
 }
 
 if (values.version) {

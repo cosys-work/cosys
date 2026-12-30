@@ -120,7 +120,8 @@ skipped. With another script, name it: `npx cosyswork cache verify`.
   This works with the workspaces of npm, pnpm, Yarn and Bun.
 - A step that names none is set to read the whole repository, under `reads` in `nx.json`. Give it `paths` or `workspaces` in
   place of `everything` to run it less often.
-- List a step under `uncached` when its answer can change while the files do not, such as one that asks a server.
+- List a step under `uncached` when its answer can change while the files do not, such as one that asks a server, or when it
+  writes files that are needed later, such as a build. The cache remembers that a step passed, and not what it wrote.
 - A step you add later that names no workspace runs every time until `reads` says what it needs.
 - A test that reads a file outside its workspace and its dependencies needs that file in `reads`. Otherwise a
   change to the file does not run the test.
