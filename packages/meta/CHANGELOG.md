@@ -3,7 +3,7 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
-## 0.8.0
+## 1.0.0
 
 - **Levels as values** (`levels`). `concept`, `metatype`, `archetype`, `one` and `many` declare them;
   `versioned`, `product`, `allOf`, `extend`, `path` and `andThen` compose them; `match` takes one apart

@@ -1,6 +1,6 @@
 {
   "name": "@cosys/macer",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "description": "The MACER records in TypeScript: types, CBOR codecs, validity checks and JSON.",
   "ring": [
     "MA"
@@ -11,10 +11,15 @@
       "react-native": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./runtime": {
+      "react-native": "./src/runtime.ts",
+      "types": "./dist/runtime.d.ts",
+      "default": "./dist/runtime.js"
     }
   },
   "dependencies": {
-    "@cosys/cbor": "0.8.0"
+    "@cosys/cbor": "1.0.0"
   },
   "license": "Apache-2.0",
   "files": [

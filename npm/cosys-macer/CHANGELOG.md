@@ -3,8 +3,12 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
-## 0.8.0
+## 1.0.0: breaking
 
+- **Only the general records are here.** The health records left the package: their types, their codecs
+  and their entries in `CONCEPTS` and `TYPES`. Versions up to 0.7.0 keep them.
+- **`@cosys/macer/runtime`** exports the building blocks the generated codecs use, for a package that
+  generates records of its own.
 - **`Archetype` gains `versioned` and `product`, and `Metatype` gains `allOf`**, after the cases there were,
   so what was encoded before keeps its bytes. A product's parts are a list, each with its path.
 - **`ConceptRecord` gains `kinds`**, the metatypes and archetypes that users declare. A record without them
