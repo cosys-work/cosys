@@ -379,7 +379,7 @@ give `putFile` a store of your own when files must be cleared to save space.
 
 ## Redact
 
-A sealed log seals each record's entity and body under a key of its own, which is kept in a vault apart
+Only one program may have a sealed log open. A sealed log seals each record's entity and body under a key of its own, which is kept in a vault apart
 from the log. The concept, author, stamp and refs stay readable. To redact a record is to move its key to
 the null group: the move is added to the log and the key is destroyed.
 

@@ -165,7 +165,7 @@ RocksDB is the engine to bundle with a desktop app, since it needs no server. Po
 once the app is installed. SQLite is the engine for phones, and DuckDB for data analysis. [`examples/engines.ts`](https://github.com/cosys-work/cosys/tree/main/packages/penlog/examples/engines.ts) has a working adapter for each.
 Triggers in Postgres and SQLite refuse a change from any program, but for the owner of a Postgres table, who
 can drop them. DuckDB and RocksDB have none, so there this package alone keeps the rule. Several programs can
-share one Postgres store. Leave `synchronous_commit` on, or a saved record can be lost with the power.
+share one Postgres store when the log is not sealed. A [sealed log](#redact) may be open in one program at a time. Leave `synchronous_commit` on, or a saved record can be lost with the power.
 
 On a server, or on RocksDB, put a layer under the log that leaves only ciphertext below it:
 
@@ -615,6 +615,9 @@ Every read takes a sealed log where it takes a plain one, and names the records 
 `@stamp` and `@ref.*` still counts a redacted record. An exact answer under a close is refused once a
 record it covers is redacted.
 
+- **Only one program may have a sealed log open.** A second one with the same store and vault does not hear of a redaction or a key
+  that came through the first until it pulls, settles or is opened again, so it can go on showing what was redacted. Devices
+  that each have a store and vault of their own share by `push` and `pull`.
 - Without `copies`, each start opens every record again, and a search reads every tile. With it, the first read of one
   entity among 24,576 records took 9 ms and not 1.7 s. Give it a store of its own, never the log's. A redaction closes what
   is in it too, and it can be deleted at any time. Keep it out of backups. One program at a time may use it.

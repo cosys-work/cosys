@@ -228,6 +228,27 @@ describe('copies of opened tiles', () => {
     expect(await answer(log, {})).toEqual(plain);
   });
 
+  it('are not read when one shows a record that is redacted', async () => {
+    const d = device();
+    const [first = ''] = await (await start(d, false)).append(drafts());
+    const log = await start(d);
+    let redacted = false;
+    const copies: Engine = {
+      ...d.copies,
+      write: async (entries) => {
+        await d.copies.write(entries);
+        // The other program does not hear of it, and goes on to keep what it had opened.
+        if (redacted || !entries.some(([k]) => k.startsWith('k/'))) return;
+        redacted = true;
+        await log.redact([first], { stamp: 1000 });
+      },
+    };
+    await answer(await start({ ...d, copies }), {});
+    const plain = await answer(await start(d, false), {});
+    expect(plain.redacted).toEqual([first]);
+    expect(await answer(log, {})).toEqual(plain);
+  });
+
   it('that cannot be kept cost no answer', async () => {
     const d = device();
     const copies = { ...memoryEngine(), write: () => Promise.reject(new Error('disk full')) };

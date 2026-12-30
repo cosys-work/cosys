@@ -1173,6 +1173,8 @@ export class SealedLog implements Readable {
             moved: none,
             invalid: none,
           };
+          // However it came to be there, a copy with the content of a redacted record is not read.
+          if (o.tile.ids.some((r, at) => this.redacted.has(r) && !o.redacted.has(at))) continue;
           read.push([id, o, bytes.length]);
           out.set(id, o);
         }
