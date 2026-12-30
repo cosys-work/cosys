@@ -38,6 +38,7 @@ export async function containing(
 
 // Versions.
 
+/** Whose versions to read, of which concept, and as of when. */
 export interface VersionQuery {
   readonly concept: string;
   readonly entity: string;

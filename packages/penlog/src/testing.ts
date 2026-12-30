@@ -13,6 +13,10 @@ import type { Remote } from './kernel/remote.ts';
 import { tileId } from './kernel/tile.ts';
 import { inOrder, memoryGraph, type Graph, type GraphLink } from './user/graph.ts';
 
+/**
+ * Which random runs a law is tried on. A law that fails names its seed, and the same seed gives the same runs
+ * again.
+ */
 export interface LawOptions {
   readonly seed?: number;
   readonly runs?: number;

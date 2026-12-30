@@ -9,6 +9,10 @@
 import type { Readable } from '../kernel/log.js';
 import type { Draft } from '../kernel/sealed.js';
 import { type Cell, type Table } from './table.js';
+/**
+ * A change to one row of a table, for `edited` to make into a record. A column that is not named in `set`
+ * keeps its value.
+ */
 export interface Edit {
     /** The record whose row is changed: what a column of `@id` shows. */
     readonly id: string;

@@ -153,6 +153,10 @@ function malformed(r, native) {
 }
 /** How many records that were turned away are remembered. */
 const TURNED = 1000;
+/**
+ * A log whose records are each encrypted under a key of their own and signed, so that one can be redacted and
+ * the log still holds together. `PenLog.open` makes one when it is given a vault.
+ */
 export class SealedLog {
     sealed = true;
     log;

@@ -158,6 +158,10 @@ export function withoutFileKeys(body) {
     const { fileKey: _, ...file } = body;
     return Object.fromEntries(Object.entries(isFile(body) ? file : body).map(([k, v]) => [k, withoutFileKeys(v)]));
 }
+/**
+ * Whether a value in a body names a file kept by `putFile`. It looks at the form alone, and not at whether
+ * the pieces are held.
+ */
 export function isFile(x) {
     if (!isObj(x))
         return false;

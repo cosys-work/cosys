@@ -22,11 +22,20 @@
 import type { Rec } from '@cosys/meta';
 import { type DoorAnswer } from './log.js';
 import type { Order } from './order.js';
+/** The concept of a record that begins a group or changes who is in it. */
 export declare const MEMBERSHIP = "membership@1";
+/** The role that points from a change to an earlier one its author knew. */
 export declare const KNOWS = "knows";
+/** The role that points from a change to the key of a new member. */
 export declare const ADDS = "adds";
+/** The role that points from a change to the key of a new member who may change the group too. */
 export declare const MANAGES = "manages";
+/** The role that points from a change to the key of someone who is out. */
 export declare const REMOVES = "removes";
+/**
+ * The role that points from any other record to the changes its author knew. Whether the author belonged is
+ * asked as of these.
+ */
 export declare const EPOCH = "epoch";
 type Refs = Rec['refs'];
 type Head = Pick<Rec, 'id' | 'concept' | 'author' | 'refs'>;
@@ -39,6 +48,7 @@ export interface Epoch {
     /** The changes that no other in it knew: enough to name it. */
     readonly heads: readonly string[];
 }
+/** What one change does to a group, by the keys of those it is about. */
 export interface Changes {
     readonly adds?: readonly string[];
     readonly manages?: readonly string[];

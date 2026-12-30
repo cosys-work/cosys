@@ -33,11 +33,20 @@ export interface TileSource {
      */
     since?(after: string | null, interest?: Takes): Promise<Tail>;
 }
+/**
+ * A place where devices leave tiles for each other, to push to and pull from. It has no verb that removes a
+ * tile.
+ */
 export interface Remote extends TileSource {
     /** Keeps a tile's bytes. One already kept is left as it is. */
     put(tile: string, bytes: Uint8Array): Promise<void>;
 }
+/**
+ * The part of the platform's `fetch` that a remote uses. Pass one that signs in, since no remote here holds a
+ * password.
+ */
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+/** A remote in memory, for tests and for devices that run in one program. */
 export declare function memoryRemote(): Remote;
 /** A CouchDB database, by its URL. Each tile is a document with one attachment. */
 export declare function couchRemote(options: {

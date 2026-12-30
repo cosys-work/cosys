@@ -47,6 +47,10 @@ export interface DraftOf<In> {
 /** A record that was opened, with the body that its kind reads. */
 export type RecOf<Out> = Omit<Rec, 'body'> & { readonly body: Out };
 
+/**
+ * A kind of record, as `kind` defines it. Give it to `kindsOf` to open a log that takes it, and to `records`
+ * to read and write its records with their types.
+ */
 export interface Kind<In = never, Out = unknown> {
   /** Its name and version, as in `reading@1`. */
   readonly concept: string;
@@ -69,6 +73,10 @@ export interface Described {
   /** There when a record of it can be ended. */
   readonly delete?: true;
 }
+/**
+ * What a kind made of one of its samples. A build that saved it can tell when the kind begins to read the
+ * same body differently.
+ */
 export interface Sample {
   readonly given: unknown;
   /** What was read of it, or that it is refused. */

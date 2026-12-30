@@ -76,6 +76,7 @@ function rowsBut({ count, repeats }) {
     const not = new Set(repeats);
     return Array.from({ length: count }, (_, at) => at).filter((at) => !not.has(at));
 }
+/** All the closed rows of a part, whatever the reason. None when nothing in it is closed. */
 export const closedRows = (closed) => closed ? [...closed.sealed, ...closed.redacted, ...closed.moved, ...closed.invalid] : [];
 /** A tile holds at most this many records, and about this many bytes. */
 const MOST_RECORDS = 4096;
@@ -113,7 +114,15 @@ export const mayScan = (s) => {
         (!ids || ids.has(tile.ids[at])) &&
         (!entities || entities.has(tile.entities[at]));
 };
+/**
+ * Whether a row's numbers lie in all of these ranges. A row with no number at one of the paths does not pass.
+ */
 export const inRanges = (tile, at, ranges) => Object.entries(ranges).every(([path, range]) => within(tile.value(path, at), range));
+/**
+ * A log whose records are kept as they are given, neither encrypted nor signed. It is PrismQL's store as
+ * well. `PenLog.open` makes one when it is given no vault, and `SealedLog` is the one whose records can be
+ * redacted.
+ */
 export class Log {
     /** Its records are open, where a `SealedLog`'s are encrypted and signed. */
     sealed = false;

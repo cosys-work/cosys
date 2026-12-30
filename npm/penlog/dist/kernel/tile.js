@@ -24,6 +24,10 @@ export const CELLS = {
     i16: Int16Array,
     u8: Uint8Array,
 };
+/**
+ * Records that cannot be laid out as a tile, bytes that are not one, or a tile that the log names and does
+ * not hold.
+ */
 export class TileError extends Error {
     name = 'TileError';
 }
@@ -130,6 +134,7 @@ function repeated(xs) {
     // One text for all needs no places.
     return list(names([...places.keys()]), places.size > 1 ? packed(at) : CBOR.Bytes(new Uint8Array(0)));
 }
+/** The name of a tile: the SHA-256 of its bytes, in hex. */
 export const tileId = (bytes) => bytesToHex(sha256Bytes(bytes));
 /** A record's body nests at most this many lists and objects in one another. */
 export const MOST_DEEP = 100;

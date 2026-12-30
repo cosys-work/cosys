@@ -8,6 +8,10 @@ import type { Content } from './kernel/sealed.js';
 import { type Engine } from './kernel/engine.js';
 import type { Remote } from './kernel/remote.js';
 import { type Graph } from './user/graph.js';
+/**
+ * Which random runs a law is tried on. A law that fails names its seed, and the same seed gives the same runs
+ * again.
+ */
 export interface LawOptions {
     readonly seed?: number;
     readonly runs?: number;

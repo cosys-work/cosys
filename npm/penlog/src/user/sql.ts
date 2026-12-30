@@ -48,6 +48,7 @@ type Tables = Readonly<
   >
 >;
 
+/** One row of an answer, by the names of its columns. */
 export type SqlRow = Readonly<Record<string, Cell>>;
 
 /** What runs the plans: the shape of `@cosys/datafusion`'s engine. */
@@ -56,6 +57,7 @@ export interface PlanEngine {
   produceSubstrait?(tables: Tables, sql: string): Promise<Uint8Array>;
 }
 
+/** What SQL is asked over: a log, an engine that runs the plans, and the tables a query may name. */
 export interface SqlOptions {
   readonly log: Readable;
   readonly engine: PlanEngine;
@@ -64,6 +66,10 @@ export interface SqlOptions {
   readonly schema?: Schema;
 }
 
+/**
+ * What one question may add. Without any of these, a query whose answer could be taken back gives a deferral
+ * and no rows.
+ */
 export interface AskOptions {
   /** Answer from the records held here, whatever the query, and name them. */
   readonly asHeld?: boolean;
@@ -78,6 +84,10 @@ export interface AskOptions {
   readonly given?: Readonly<Record<string, Settled<readonly Hit[]> | AsHeld<readonly Hit[]>>>;
 }
 
+/**
+ * What a question gives: rows with how far they can be trusted to stay, what it waits for, or why it is
+ * refused.
+ */
 export type SqlAnswer =
   | {
       readonly kind: 'response';
@@ -138,6 +148,10 @@ const CLOCK =
 const KEPT = 4096;
 const AT_ONCE = 4;
 
+/**
+ * SQL over the records of a log, as the tables you name. Each plan is judged before it runs, so an answer
+ * always says whether a later record could take it back.
+ */
 export class Sql {
   private readonly answers = new Map<string, readonly SqlRow[]>();
   private readonly plans = new Map<string, Promise<Uint8Array>>();

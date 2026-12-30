@@ -1,5 +1,6 @@
 /** Patterns over JSON bodies. @module */
 import type { Tile } from '../kernel/tile.js';
+/** A value that JSON can hold. */
 export type Json = string | number | boolean | null | readonly Json[] | {
     readonly [k: string]: Json;
 };

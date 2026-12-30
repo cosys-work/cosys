@@ -46,6 +46,7 @@ interface Seen {
   readonly rows: readonly SqlRow[];
 }
 
+/** A question that is asked again and again, and gives only what came since. `Sql.follow` makes one. */
 export class Following {
   private seen: Seen | null = null;
   private last: Promise<unknown> = Promise.resolve();

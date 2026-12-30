@@ -7,6 +7,7 @@
  * @module
  */
 import { only } from './table.js';
+/** A question that is asked again and again, and gives only what came since. `Sql.follow` makes one. */
 export class Following {
     o;
     seen = null;

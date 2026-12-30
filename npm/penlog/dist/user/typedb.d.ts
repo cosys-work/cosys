@@ -10,6 +10,7 @@ import type { Fetch } from '../kernel/remote.js';
 import { type Graph } from './graph.js';
 /** What the database holds. */
 export declare const TYPEDB_SCHEMA: string;
+/** How to reach a TypeDB server. The password goes to that address alone, through the `fetch` given here. */
 export interface TypeDbOptions {
     /** Where its HTTP interface is, such as `http://127.0.0.1:8000`. */
     readonly url: string;

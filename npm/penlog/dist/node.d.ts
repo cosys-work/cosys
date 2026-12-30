@@ -5,6 +5,10 @@
  */
 import { type Kind } from './kernel/kinds.js';
 import type { SealedLog, SealedLogOptions } from './kernel/sealed.js';
+/**
+ * What `openFolder` needs. Only `key` and `kinds` are required. Without a `signer` nothing can be written,
+ * and without a `door` as well nothing is taken from others.
+ */
 export interface FolderOptions extends Partial<Pick<SealedLogOptions, 'signer' | 'door' | 'interest' | 'member' | 'nativeCheck' | 'memory'>> {
     /** 32 bytes from the system's keystore. Without them nothing in the folder can be read again. */
     readonly key: Uint8Array;

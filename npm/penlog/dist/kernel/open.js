@@ -49,4 +49,8 @@ async function open(given) {
 }
 // `PenLog.open` in `@cosys/meta` looks here, so that neither package depends on being loaded first.
 Object.defineProperty(globalThis, Symbol.for('@cosys/penlog'), { value: open, configurable: true });
+/**
+ * The class to open a log with. It is the `PenLog` of `@cosys/meta`, whose own records stay in memory, and
+ * importing this package gives its `open` an engine to keep them in.
+ */
 export const PenLog = InMemory;

@@ -32,13 +32,21 @@ import { PenError, type Rec } from '@cosys/meta';
 import { bit, has, within } from './bits.ts';
 import { NOT_YET, type DoorAnswer } from './log.ts';
 
+/** The concept of a seal: a record that lists which records count and which do not. */
 export const SEAL = 'seal@1';
+/** The concept of a stamp, by which a key agrees to seals and says what it had seen. */
 export const STAMP = 'stamp@1';
+/** The role that points from a seal or a stamp to what is sealed: a group's id, or any name agreed ahead. */
 export const OF = 'of';
+/** The role that points from a seal to an earlier one of the same, whose lists it takes over. */
 export const EXTENDS = 'extends';
+/** The role that points from a seal to a record that counts. */
 export const COUNTS = 'counts';
+/** The role that points from a seal to a record that does not count. */
 export const REFUSES = 'refuses';
+/** The role that points from a stamp to a seal its author agrees to, and so to all that the seal extends. */
 export const AGREES = 'agrees';
+/** The role that points from a stamp to a record its author had seen by the stamp's time. */
 export const SAW = 'saw';
 
 type Refs = Rec['refs'];
