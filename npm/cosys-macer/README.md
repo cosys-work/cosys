@@ -13,7 +13,7 @@ MetatypeCodec.valid({ $: 'temporal' }); // true
 MetatypeCodec.toJson({ $: 'temporal' }); // { $: 'temporal' }
 ```
 
-`decode` refuses bytes that are not the one deterministic encoding of a value, and throws a `MacerError` naming what it refused. `CONCEPTS` maps each concept's `name@version` to its codec.
+`decode` refuses bytes that are not the one deterministic encoding of a value, and throws a `MacerError` naming what it refused. `CONCEPTS` maps each concept's `name@version` to its codec. A package that generates records of its own takes the building blocks of the codecs from `@cosys/macer/runtime`.
 
 ## The cosys packages
 
