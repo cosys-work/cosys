@@ -1,6 +1,6 @@
 {
   "name": "@cosys/posts",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "Posts, reactions and reshares as signed rows addressed to an audience.",
   "ring": [
     "CIC"
@@ -14,8 +14,8 @@
     }
   },
   "dependencies": {
-    "@cosys/crypto": "0.6.4",
-    "@cosys/record": "0.6.4",
+    "@cosys/crypto": "0.6.5",
+    "@cosys/record": "0.6.5",
     "zod": "^4.6.6"
   },
   "license": "Apache-2.0",
