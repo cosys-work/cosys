@@ -241,3 +241,22 @@ it('what the schema does not have is refused, by the types and when run', async 
   const q12 = say.prisma({ reading: { findMany: {} } }, { given: { floor: 1 } });
   expect(await why(q12)).toMatch(/given/);
 });
+
+it('either deletes at a request, and at nothing less', async () => {
+  const add = async (entity: string) => {
+    const made = await ana.person.create({ data: { entity, name: 'Twice' } });
+    const ask = { data: { entity, basis: 'administrative', reason: 'twice' } } as const;
+    return { id: value(made).id, request: value(await ana.deletionRequest.create(ask)).id };
+  };
+  const [one, two] = [await add('p:8'), await add('p:9')];
+  const a = { delete: { where: { id: one.id }, request: one.request } };
+  expect((await say.prisma({ person: a })).kind).toBe('effect');
+  const b = { delete: { where: { id: { eq: two.id } }, request: two.request } };
+  expect((await say.drizzle({ person: b })).kind).toBe('effect');
+  // @ts-expect-error it names no request
+  const bare = say.prisma({ person: { delete: { where: { id: one.id } } } });
+  expect(await why(bare)).toMatch(/names the deletionRequest/);
+  // @ts-expect-error it names no request
+  const plain = say.drizzle({ person: { delete: { where: { id: two.id } } } });
+  expect(await why(plain)).toMatch(/names the deletionRequest/);
+});

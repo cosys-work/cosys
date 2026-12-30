@@ -38,23 +38,25 @@ import {
 import { aggregates, evaluate, Held, isRow, rowOf, type Row } from './evaluate.ts';
 import { canonicalJson } from './json.ts';
 import {
-  parseRequest,
-  RequestError,
   type AggregateArgs,
   type CreateArgs,
+  type DeleteArgs,
+  parseRequest,
   type ReadRequest,
   type Request,
+  RequestError,
   type Scalar,
   type UpdateArgs,
 } from './request.ts';
 import {
   ATTEST,
-  COMMITMENT,
   bodyRefusal,
-  modelOf,
+  COMMITMENT,
   type Model,
+  modelOf,
   type Relation,
   type Schema,
+  SchemaError,
 } from './schema.ts';
 import { storeOf, type HasStore, type Store } from './store.ts';
 
@@ -197,6 +199,12 @@ export class Engine<const S extends Schema = Schema> {
     this.o = options;
     this.store = storeOf(options.store);
     this.schema = options.schema;
+    if (this.store.endsAtRequest)
+      for (const [name, m] of Object.entries(options.schema) as [string, Model][])
+        if (m.delete === true)
+          throw new SchemaError(
+            `${name}: PenLog ends a record only at a request, so delete names its concept, such as deletionRequest`,
+          );
     this.names = new Map(
       Object.entries(options.schema).map(([n, m]) => [conceptKey((m as Model).concept), n]),
     );
@@ -213,7 +221,7 @@ export class Engine<const S extends Schema = Schema> {
         case 'update':
           return await this.update(key, r.concept, r.args);
         case 'delete':
-          return await this.end(key, r.concept, r.args.where.id);
+          return await this.end(key, r.concept, r.args);
         default:
           return await this.read(key, r, needOf(this.schema, r));
       }
@@ -518,7 +526,9 @@ export class Engine<const S extends Schema = Schema> {
   /** Records with the ones that replace or end them. */
   private async withLater(records: readonly Rec[]): Promise<Rec[]> {
     const later = await this.store.scan({ targets: records.map((x) => x.id) });
-    return [...new Map([...records, ...later].map((x) => [x.id, x])).values()];
+    const ids = later.flatMap((x) => targets(x, 'answers'));
+    const requests = ids.length > 0 ? await this.store.scan({ ids }) : [];
+    return [...new Map([...records, ...later, ...requests].map((x) => [x.id, x])).values()];
   }
 
   // Writes. One at a time, so a stamp is never reused and a signer never signs two sides at once.
@@ -639,12 +649,24 @@ export class Engine<const S extends Schema = Schema> {
     });
   }
 
-  private end(key: string, concept: string, id: string): Promise<WriteOutcome> {
+  private end(
+    key: string,
+    concept: string,
+    { where: { id }, request }: DeleteArgs,
+  ): Promise<WriteOutcome> {
     return this.alone(async () => {
-      const found = await this.rowsToChange(key, modelOf(this.schema, concept) as Model, [id]);
+      const m = modelOf(this.schema, concept) as Model;
+      const found = await this.rowsToChange(key, m, [id]);
       if ('kind' in found) return found;
       const { concept: c, entity } = found[0] as Rec;
       const refs = [{ role: 'retracts', target: id }];
+      if (typeof m.delete === 'string') {
+        const asked = conceptKey((modelOf(this.schema, m.delete) as Model).concept);
+        const [r] = await this.store.scan({ ids: [request as string] });
+        if (r?.concept !== asked || r.entity !== entity)
+          return refuse('not-held', `no ${m.delete} about ${entity} is held: ${request}`);
+        refs.push({ role: 'answers', target: r.id });
+      }
       return this.effect(
         concept,
         await this.write({ concept: c, author: key, entity, refs, body: null }),
@@ -813,7 +835,11 @@ function refsRefusal(m: Model, r: Rec): string | null {
   const ones = Object.values(m.relations ?? {}).filter((x) => x.kind === 'one');
   const count = (role: string): number => targets(r, role).length;
   if (!isRow(r))
-    return m.delete && r.refs.length === 1 && r.body === null
+    return m.delete &&
+      r.body === null &&
+      count('retracts') === 1 &&
+      count('answers') === (m.delete === true ? 0 : 1) &&
+      r.refs.length === (m.delete === true ? 1 : 2)
       ? null
       : `${r.concept} records are not ended this way`;
   for (const { role } of r.refs) {

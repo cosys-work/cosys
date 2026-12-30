@@ -101,6 +101,8 @@ export interface UpdateArgs {
 /** What `delete` takes. It adds a record that ends the one named. */
 export interface DeleteArgs {
   readonly where: { readonly id: string };
+  /** The id of the request it answers, for a concept whose `delete` names one. */
+  readonly request?: string;
 }
 
 /** One operation on one concept, as JSON. */
@@ -365,8 +367,12 @@ export function parseRequest(schema: Schema, x: unknown): Request {
     }
     case 'delete': {
       if (!m.delete) fail('request.op', `${concept} records are not ended`);
-      const a = object(p, r['args'], ['where']);
+      const asked = typeof m.delete === 'string';
+      const a = object(p, r['args'], asked ? ['where', 'request'] : ['where']);
       text(`${p}.where.id`, object(`${p}.where`, a['where'], ['id'])['id']);
+      if (asked && a['request'] === undefined)
+        fail(`${p}.request`, `names the ${String(m.delete)} it answers, by its id`);
+      if (asked) text(`${p}.request`, a['request']);
       break;
     }
   }

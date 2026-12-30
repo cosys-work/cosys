@@ -545,8 +545,18 @@ impl Log {
         self.signer.as_deref().ok_or(LogError::NoSigner)
     }
 
+    /// The door's answer, and before it the one rule of every log: a record that ends another answers a request for it, which
+    /// is a record too. Its refs say so, and they are never sealed. To withdraw a grant is not to delete.
+    fn may_write(&self, record: &Record) -> Verdict {
+        let count = |role: &str| record.refs.iter().filter(|r| r.role == role).count();
+        if record.concept != "grant@1" && count("retracts") > 0 && count("answers") != 1 {
+            return Verdict::No("it ends a record, and names no request that it answers".into());
+        }
+        self.door.may_write(record)
+    }
+
     fn admit(&self, record: &Record) -> Result<(), LogError> {
-        match self.door.may_write(record) {
+        match self.may_write(record) {
             Verdict::Yes => Ok(()),
             Verdict::NotYet => Err(LogError::NotYet(record.concept.clone())),
             Verdict::No(why) => Err(LogError::Refused(record.concept.clone(), why)),
@@ -828,7 +838,7 @@ impl Log {
         let mut later = None;
         for (r, checked) in records.iter().zip(checked) {
             checked.map_err(|why| LogError::Refused(r.id.clone(), why.to_string()))?;
-            match self.door.may_write(r) {
+            match self.may_write(r) {
                 Verdict::Yes => {}
                 // Looked at to the end: a record that is refused for good refuses the tile for good.
                 Verdict::NotYet => later = Some(LogError::NotYet(r.id.clone())),
@@ -1482,6 +1492,38 @@ mod tests {
             self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (self.0 >> 33) as usize % n
         }
+    }
+
+    #[test]
+    fn a_record_is_ended_only_at_a_request() {
+        let door = Box::new(Learns(Arc::default()));
+        let parts = Parts {
+            engine: Box::new(MemoryEngine::default()),
+            vault: Box::new(MemoryVault::default()),
+            door,
+            signer: Some(Box::new(MemorySigner::from_secret([1; 32]))),
+            interest: None,
+        };
+        let log = Log::open(parts).unwrap();
+        let draft = |concept: &str, refs: &[(&str, &str)]| Draft {
+            concept: concept.into(),
+            stamp: 1,
+            entity: "sensor:1".into(),
+            refs: refs.iter().map(|&r| r.into()).collect(),
+            body: Value::Null,
+        };
+        let id = log.append(&[draft("reading@1", &[])]).unwrap().remove(0);
+        for refs in [vec![("retracts", id.as_str())], vec![("retracts", &id), ("answers", "a"), ("answers", "b")]] {
+            let bad = log.append(&[draft("reading@1", &refs)]);
+            assert!(matches!(bad, Err(LogError::Refused(_, why)) if why.contains("names no request")));
+            // The same of one that was sent.
+            let mut sent = log.scan(&Scan::default()).unwrap().remove(0).record;
+            sent.refs = refs.iter().map(|&r| r.into()).collect();
+            assert!(matches!(log.may_write(&sent), Verdict::No(_)));
+        }
+        log.append(&[draft("reading@1", &[("retracts", &id), ("answers", "one on its way")])]).unwrap();
+        log.append(&[draft("grant@1", &[("retracts", &id)])]).unwrap();
+        assert_eq!(log.scan(&Scan::default()).unwrap().len(), 3);
     }
 
     #[test]

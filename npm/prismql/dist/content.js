@@ -16,7 +16,7 @@ export function contentOf(schema) {
             return null;
         if (typeof entity !== 'string' || entity === '')
             throw new RequestError('entity', 'names nothing');
-        // A record that ends another has no body, and only what may be deleted is ended.
+        // A record that ends another has no body, and only what may be deleted is ended. The log checks that it names a request.
         const why = body === null && m.delete ? null : bodyRefusal(m, body);
         if (why)
             throw new RequestError('body', why);

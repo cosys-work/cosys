@@ -189,8 +189,13 @@ export function drizzleRequest(schema, json, options) {
             const a = args('set', 'where');
             return request('update', { where: id(a), data: a['set'] });
         }
-        case 'delete':
-            return request('delete', { where: id(args('where')) });
+        case 'delete': {
+            const a = args('where', 'request');
+            return request('delete', {
+                where: id(a),
+                ...(a['request'] !== undefined && { request: a['request'] }),
+            });
+        }
         default:
             return fail(`query.${concept}`, `no query ${op}`);
     }

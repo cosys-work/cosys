@@ -22,7 +22,7 @@
  * @module
  */
 import { bytesToHex, randomKey } from '@cosys/crypto';
-import { PenError } from '@cosys/meta';
+import { GRANT, PenError } from '@cosys/meta';
 import { ATTEST, canonicalJson, COMMITMENT, inScan } from '@cosys/prismql';
 import { Cache } from './cache.js';
 import { filterOf, mayMatch } from './filter.js';
@@ -35,6 +35,17 @@ export const OPEN = new Set([COMMITMENT, ATTEST]);
 export const NOT_YET = Symbol('not yet');
 /** A door said `NOT_YET`. The same record may be let in later. */
 export class NotYetError extends PenError {
+}
+/**
+ * A record that ends another answers a request for it, which is a record too, as `deletionRequest` of `@cosys/prismql` is.
+ * Its refs say so, and they are never sealed, so any log can tell. To withdraw a grant is not to delete.
+ */
+function unasked(r) {
+    if (r.concept === GRANT || !r.refs.some((x) => x.role === 'retracts'))
+        return null;
+    if (r.refs.filter((x) => x.role === 'answers').length === 1)
+        return null;
+    return new PenError(`${r.id} is refused: it ends a record, and names no request that it answers`);
 }
 function turnedAway(id, said) {
     if (said === null)
@@ -100,6 +111,8 @@ export class Log {
     sealed = false;
     /** This log as PrismQL's store. PrismQL takes the log itself and finds it. */
     store = this;
+    /** PrismQL's `delete` needs a request in every log. */
+    endsAtRequest = true;
     engine;
     door;
     content;
@@ -149,7 +162,7 @@ export class Log {
     }
     /** Why a record may not come in, by its door and then by what it holds, or `null`. What is refused for good comes first. */
     judged(r) {
-        const no = turnedAway(r.id, this.door(r));
+        const no = unasked(r) ?? turnedAway(r.id, this.door(r));
         if (!this.content || OPEN.has(r.concept) || (no && !(no instanceof NotYetError)))
             return no;
         const { id, concept, entity, body } = r;

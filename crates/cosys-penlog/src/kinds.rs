@@ -63,7 +63,7 @@ impl RecordKind {
     }
 
     /// Lets in a record whose body is null, which is how `delete` of `@cosys/prismql` ends another. It is refused otherwise,
-    /// unless the type reads a null.
+    /// unless the type reads a null. The log itself refuses one that names no request to delete.
     pub fn deletable(self) -> RecordKind {
         RecordKind { deletable: true, ..self }
     }

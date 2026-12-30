@@ -90,7 +90,11 @@ export type DrizzleCalls<S extends Schema, M extends Model> = {
   $count?: { where?: DrizzleWhere<S, M> };
   insert?: { values: { entity: string } & Data<M> };
 } & (M extends { update: true } ? { update?: { set: Partial<Data<M>>; where: OneId } } : unknown) &
-  (M extends { delete: true } ? { delete?: { where: OneId } } : unknown);
+  (M extends { delete: true }
+    ? { delete?: { where: OneId } }
+    : M extends { delete: string }
+      ? { delete?: { where: OneId; request: string } }
+      : unknown);
 
 /** A query in Drizzle's JSON, typed by the schema. */
 export type DrizzleOf<S extends Schema> = { readonly [N in keyof S]?: DrizzleCalls<S, S[N]> };
@@ -344,8 +348,13 @@ export function drizzleRequest(schema: Schema, json: unknown, options: ReadOptio
       const a = args('set', 'where');
       return request('update', { where: id(a), data: a['set'] });
     }
-    case 'delete':
-      return request('delete', { where: id(args('where')) });
+    case 'delete': {
+      const a = args('where', 'request');
+      return request('delete', {
+        where: id(a),
+        ...(a['request'] !== undefined && { request: a['request'] }),
+      });
+    }
     default:
       return fail(`query.${concept}`, `no query ${op}`);
   }

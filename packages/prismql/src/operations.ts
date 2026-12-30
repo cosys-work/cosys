@@ -28,7 +28,7 @@ export interface Operation {
 const WRITES: readonly Op[] = ['create', 'update', 'delete'];
 
 const allows = (m: Model, op: Op): boolean =>
-  op === 'update' ? m.update === true : op === 'delete' ? m.delete === true : true;
+  op === 'update' ? m.update === true : op === 'delete' ? Boolean(m.delete) : true;
 
 const ref = (name: string): JsonSchema => ({ $ref: `#/components/schemas/${name}` });
 
@@ -244,7 +244,11 @@ function conceptDefinitions(schema: Schema, name: string, m: Model): Record<stri
       },
       ['where', 'data'],
     );
-  if (m.delete) out[`${name}.delete`] = closed({ where: ID }, ['where']);
+  if (m.delete)
+    out[`${name}.delete`] =
+      m.delete === true
+        ? closed({ where: ID }, ['where'])
+        : closed({ where: ID, request: TEXT }, ['where', 'request']);
 
   out[`${name}.row`] = {
     ...closed(

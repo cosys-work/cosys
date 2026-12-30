@@ -90,7 +90,7 @@ export declare function kind<In, Out>(concept: string, o: {
     readonly dropsUnknown?: boolean;
     /**
      * Lets in a record whose body is `null`, which is how `delete` of `@cosys/prismql` ends another. It is refused
-     * otherwise, as the schema refuses it.
+     * otherwise, as the schema refuses it. The log itself refuses one that names no request to delete.
      */
     readonly delete?: boolean;
     /** A JSON Schema of the body, for a schema that cannot give its own. */

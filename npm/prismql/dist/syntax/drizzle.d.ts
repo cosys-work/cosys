@@ -106,6 +106,13 @@ export type DrizzleCalls<S extends Schema, M extends Model> = {
     delete?: {
         where: OneId;
     };
+} : M extends {
+    delete: string;
+} ? {
+    delete?: {
+        where: OneId;
+        request: string;
+    };
 } : unknown);
 /** A query in Drizzle's JSON, typed by the schema. */
 export type DrizzleOf<S extends Schema> = {
