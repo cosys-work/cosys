@@ -189,7 +189,11 @@ Where the answer has to be exact, close a period or an entity, and ask `under` t
 ## Delete at a request
 
 A record is ended because somebody asked for it, on administrative or legal grounds, and that request is a record too. Name its
-concept in `delete`. `deletionRequest` is one to start with. A concept of your own needs a field `basis` with those two values.
+concept in `delete`. `deletionRequest` is one to start with. A concept of your own needs `asks: true` and a field `basis` with those
+two values.
+
+A request covers the records whose ids it lists in `asks`, and no other. For a person who wants everything about them deleted, write
+`asks: 'everything'`: it covers every record about that entity, up to the time of the request. One that lists nothing is refused.
 
 ```ts
 import { deletionRequest, memoryStore } from '@cosys/prismql';
@@ -217,17 +221,28 @@ const desk = clientOf(records, 'ana');
 const visit = await desk.visit.create({
   data: { entity: 'p:1', note: 'Entered for the wrong person' },
 });
+if (visit.kind !== 'effect') throw new Error('refused');
 const request = await desk.deletionRequest.create({
-  data: { entity: 'p:1', basis: 'administrative', reason: 'Entered twice' },
+  data: {
+    entity: 'p:1',
+    basis: 'administrative',
+    reason: 'Entered for the wrong person',
+    asks: [visit.value.id],
+  },
 });
-if (visit.kind !== 'effect' || request.kind !== 'effect') throw new Error('refused');
+if (request.kind !== 'effect') throw new Error('refused');
 
 await desk.visit.delete({ where: { id: visit.value.id }, request: request.value.id }); // => { kind: 'effect' }
 await desk.visit.findMany({ asHeld: true }); // => { standing: 'as-held', value: [] }
 ```
 
 The request has to be about the same entity. Where the deletion arrives on a device before its request, the record stays in view
-until the request comes. Decide in `access`, and in a log's door, who may write a request and on which basis.
+until the request comes. Once ended by someone who may write about it, it stays so, also when the request or the deletion is redacted later. Decide in `access`, and in a log's door, who may write a request and on which basis.
+
+What a record asked for, ended or replaced stays readable when it is redacted, but not whom it was about. So a redacted request,
+deletion or newer version counts only for the records that its author may write about. The answer then lists it in `closed`, also an
+exact one, since it takes the record at its word. Let the log's door refuse what `access` would, so that nothing counts while it is
+open and not afterwards.
 
 Over PenLog, `delete` is always a name, and the log refuses a record that ends another without naming a request, also one that was sent.
 Over your own two tables `delete: true` ends a record without one. In both, what was ended is still held and `versions: 'all'` shows it. To take away what

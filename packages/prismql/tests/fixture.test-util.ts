@@ -89,7 +89,10 @@ export const recordGen: Gen<Rec> = (r) => {
     return make('person@1', `e:${p}`, [{ role: 'retracts', target: p }, ...answers], null);
   }
   if (what < 0.57) {
-    const ask = make('deletion-request@1', `e:${p}`, [], { basis: 'legal', reason: 'asked' });
+    // It lists the person, asks for everything, or says neither. The id is fixed, so what it says follows from the name.
+    const asks = { p1: ['p1'], p2: ['*'], p3: [] }[p] as string[];
+    const refs = asks.map((target) => ({ role: 'asks', target }));
+    const ask = make('deletion-request@1', `e:${p}`, refs, { basis: 'legal', reason: 'asked' });
     return { ...ask, id: `ask:${p}`, author: 'ana', stamp: 1 };
   }
   const refs = r() < 0.8 ? [{ role: 'person', target: p }] : [];

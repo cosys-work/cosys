@@ -33,6 +33,8 @@ export interface Scope {
     readonly concepts: readonly string[];
     readonly entities: readonly string[] | null;
 }
+/** The concepts whose rows a read shows or tests. */
+export declare function conceptsRead(schema: Schema, r: ReadRequest): Set<string>;
 /** The concepts a read touches, and its entities when its filter names them. */
 export declare function scopeOf(schema: Schema, r: ReadRequest): Scope;
 /** Whether a close over `outer` settles a read of `inner`. */

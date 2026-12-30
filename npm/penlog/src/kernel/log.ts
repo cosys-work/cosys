@@ -77,13 +77,16 @@ export type DoorAnswer = string | null | typeof NOT_YET;
 export class NotYetError extends PenError {}
 
 /**
- * A record that ends another answers a request for it, which is a record too, as `deletionRequest` of `@cosys/prismql` is.
+ * A record ends one other, and answers a request for it, which is a record too, as `deletionRequest` of `@cosys/prismql` is.
  * Its refs say so, and they are never sealed, so any log can tell. To withdraw a grant is not to delete.
  */
 function unasked(r: Rec): PenError | null {
-  if (r.concept === GRANT || !r.refs.some((x) => x.role === 'retracts')) return null;
-  if (r.refs.filter((x) => x.role === 'answers').length === 1) return null;
-  return new PenError(`${r.id} is refused: it ends a record, and names no request that it answers`);
+  const count = (role: string): number => r.refs.filter((x) => x.role === role).length;
+  if (r.concept === GRANT || count('retracts') === 0) return null;
+  if (count('retracts') === 1 && count('answers') === 1) return null;
+  return new PenError(
+    `${r.id} is refused: it has to end one record and name one request that it answers`,
+  );
 }
 
 function turnedAway(id: string, said: DoorAnswer): PenError | null {

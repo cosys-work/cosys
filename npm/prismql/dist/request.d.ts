@@ -143,6 +143,10 @@ export declare const OPS: readonly Op[];
 export type ReadRequest = Extract<Request, {
     op: 'findMany' | 'findUnique' | 'aggregate' | 'groupBy';
 }>;
+/** What `asks` says of a request for every record about its entity, up to the time it was made. */
+export declare const EVERYTHING = "everything";
+/** The same in the request's refs, where a record's id would stand. It is no id, and stays readable once the request is closed. */
+export declare const ALL = "*";
 /** How deep relations nest in one request. */
 export declare const MAX_DEPTH = 4;
 /** Row columns a filter or an order may name, beside the concept's fields. */

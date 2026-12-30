@@ -261,8 +261,10 @@ document.openapi; // => '3.1.0'
   concept instead of a `status` field, and no `updatedAt` or `deletedAt`. Leave `update` and `delete` out until they are needed. See
   [the README](../../README.md#design-a-schema-for-records-that-are-only-added).
 - A delete answers a request on an administrative or legal basis: `delete: 'deletionRequest'` in the model, and
-  `delete({ where: { id }, request })`. PenLog refuses any other. Never write the request yourself to get a delete through: a person
+  `delete({ where: { id }, request })`. The request covers the ids in its `asks`, or everything about its entity with
+  `asks: 'everything'`, which you write only when the person said so in those terms. PenLog refuses any other. Never write the request yourself to get a delete through: a person
   who may ask for it does. See [the README](../../README.md#delete-at-a-request).
+- Show `closed` with an answer that has it: redacted records that ended or replaced one of its rows, taken at their word.
 - Never turn a deferral into an empty result or a zero. Show that it waits, or ask with `asHeld`.
 - There is no `upsert`, `updateMany`, `deleteMany`, `findFirst` or `count`; the refusal names what to
   use instead. `update` and `delete` append a record that replaces or ends one.

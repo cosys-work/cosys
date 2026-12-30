@@ -9,12 +9,12 @@
  * @module
  */
 import { check, conceptKey, EPOCH, GRANT, targets, PenError, PenLog, } from '@cosys/meta';
-import { covers, needOf, scopeOf } from './calm.js';
+import { conceptsRead, covers, needOf, scopeOf, } from './calm.js';
 import { ballotOf, commitmentRefusal, conflicts, counting, rulesOf, scopeOfClose, signersOf, subjectOf, } from './commitment.js';
-import { aggregates, evaluate, Held, isRow, rowOf } from './evaluate.js';
+import { aggregates, asksFor, evaluate, Held, isClosed, isRow, pairOf, rowOf, } from './evaluate.js';
 import { canonicalJson } from './json.js';
-import { parseRequest, RequestError, } from './request.js';
-import { ATTEST, bodyRefusal, COMMITMENT, modelOf, SchemaError, } from './schema.js';
+import { ALL, EVERYTHING, parseRequest, RequestError, } from './request.js';
+import { ATTEST, bodyRefusal, COMMITMENT, hasLater, modelOf, SchemaError, } from './schema.js';
 import { storeOf } from './store.js';
 /**
  * The access check of `@cosys/meta` over a log of grants, `read` and `write` being relations of the entity. The log is one in memory, or a
@@ -82,7 +82,12 @@ export class Engine {
             return this.underClose(key, r, r.args.under);
         if (need.standing === 'free') {
             const held = await this.gather(key, r);
-            return { kind: 'response', standing: 'settled', value: evaluate(held, r, true) };
+            return {
+                kind: 'response',
+                standing: 'settled',
+                value: evaluate(held, r, true),
+                ...behind(held),
+            };
         }
         switch (need.kind) {
             case 'choose':
@@ -94,7 +99,7 @@ export class Engine {
         }
     }
     async asHeld(key, r, need) {
-        const respond = (value, records) => ({
+        const respond = (value, records, held) => ({
             kind: 'response',
             standing: 'as-held',
             value,
@@ -105,6 +110,7 @@ export class Engine {
                     .sort()
                     .join('\n')),
             },
+            ...(held && behind(held)),
         });
         if (need.standing === 'commitment' && need.kind === 'order') {
             const a = r;
@@ -116,10 +122,10 @@ export class Engine {
         if (need.standing === 'commitment' && need.kind === 'choose') {
             const { claims, m, held } = await this.claims(key, r);
             const first = claims[0];
-            return respond(first ? rowOf(held, m, first, true, false) : null, held.records);
+            return respond(first ? rowOf(held, m, first, true, false) : null, held.seen, held);
         }
         const held = await this.gather(key, r);
-        return respond(evaluate(held, r, false), held.records);
+        return respond(evaluate(held, r, false), held.seen, held);
     }
     async underClose(key, r, name) {
         const subject = `close:${name}`;
@@ -136,12 +142,17 @@ export class Engine {
         if (cut.length < body.cut.length)
             return this.missing(body.cut, cut);
         const records = cut.filter((x) => this.inScope(scope, x));
-        if ((await this.readable(key, records)).length < records.length)
+        const reads = conceptsRead(this.schema, r);
+        const shown = (x) => isRow(x) && reads.has(this.names.get(x.concept));
+        // The answer stays exact without what a closed record held, unless the read shows its concept.
+        if (!(await this.isWhole(key, scope, records)) || records.some((x) => isClosed(x) && shown(x)))
             return refuse('not-allowed', `${name} covers records this key may not read`);
+        const held = await this.held(key, records, r.args.asOf);
         return {
             kind: 'response',
             standing: 'settled',
-            value: evaluate(new Held(this.schema, records, r.args.asOf), r, false),
+            value: evaluate(held, r, false),
+            ...behind(held),
             under: { kind: 'close', subject, commitment: found.id },
         };
     }
@@ -163,12 +174,14 @@ export class Engine {
         const winner = near.find((x) => x.id === body.winner);
         if (!winner)
             return { kind: 'deferral', needs: 'records', missing: [body.winner] };
-        if (!(await this.o.access.may(key, 'read', winner.entity)))
+        if (isClosed(winner) || !(await this.o.access.may(key, 'read', winner.entity)))
             return refuse('not-allowed', 'the record chosen is one this key may not read');
+        const held = await this.held(key, near);
         return {
             kind: 'response',
             standing: 'settled',
-            value: rowOf(new Held(this.schema, near), m, winner, true, false),
+            value: rowOf(held, m, winner, true, false),
+            ...behind(held),
             under: { kind: 'choose', subject, commitment: found.id },
         };
     }
@@ -190,6 +203,8 @@ export class Engine {
         const records = await this.store.scan({ ids: cut });
         if (records.length < cut.length)
             return this.missing(cut, records);
+        if (records.some(isClosed))
+            return refuse('not-allowed', 'the order covers records that are closed here');
         return {
             kind: 'response',
             standing: 'settled',
@@ -235,18 +250,21 @@ export class Engine {
         const [field, value] = Object.entries(r.args.where)[0];
         const m = modelOf(this.schema, r.concept);
         const all = await this.store.scan({ concepts: [conceptKey(m.concept)] });
-        const held = new Held(this.schema, await this.readable(key, all));
+        const held = await this.held(key, await this.withLater(all, all));
         const claims = held
             .rows(m)
             .filter((x) => held.isLive(x) && x.body[field] === value);
         return { claims, m, held };
     }
     async proposeClose(key, scope, name) {
-        const records = await this.inScopeHeld(scope);
-        const cut = records.map((x) => x.id).sort();
+        const records = await this.withClosed(scope, await this.inScopeHeld(scope));
+        // Only what the key may read, and the closed records behind it: a name that moved with the rest would tell when a
+        // record it may not read arrived.
+        const { seen } = await this.held(key, records);
+        const cut = seen.map((x) => x.id).sort();
         // Unnamed, a close is named by what it closes, so two devices holding the same records agree.
         const named = name ?? this.o.hash(canonicalJson([scope, cut]));
-        const whole = (await this.readable(key, records)).length === records.length;
+        const whole = await this.isWhole(key, scope, records);
         return {
             subject: `close:${named}`,
             proposal: whole ? { kind: 'close', name: named, ...scope, cut } : null,
@@ -288,7 +306,8 @@ export class Engine {
         const name = this.names.get(r.concept);
         return (name !== undefined &&
             scope.concepts.includes(name) &&
-            (scope.entities === null || scope.entities.includes(r.entity)));
+            // Of a closed record nobody can tell, so it is kept and the read decides.
+            (scope.entities === null || isClosed(r) || scope.entities.includes(r.entity)));
     }
     inScopeHeld(scope) {
         return this.store.scan({
@@ -305,18 +324,71 @@ export class Engine {
                 may.set(entity, await this.o.access.may(key, 'read', entity));
         return records.filter((r) => may.get(r.entity));
     }
+    /**
+     * The records a key may read, and the closed ones, whose refs still count. Nobody here can tell what a closed one was about,
+     * so it replaces or ends a record only when its author might write about that record's entity at the time, and a closed
+     * request asks for a record on the same terms. Each pair is judged by itself: one that is void takes nothing from the rest.
+     */
+    async held(key, records, asOf) {
+        const open = await this.readable(key, records);
+        const all = [...open, ...records.filter(isClosed)];
+        const byId = new Map(all.map((x) => [x.id, x]));
+        const known = new Map();
+        const mayWrite = async (x, entity) => {
+            const at = canonicalJson([x.author, entity, x.stamp]);
+            const said = known.get(at) ?? (await this.o.access.may(x.author, 'write', entity, x.stamp));
+            known.set(at, said);
+            return said;
+        };
+        const isVoid = new Set();
+        for (const x of all) {
+            const requests = targets(x, 'answers').flatMap((id) => byId.get(id) ?? []);
+            const behind = [x, ...requests].filter(isClosed);
+            if (behind.length === 0)
+                continue;
+            for (const id of [...targets(x, 'supersedes'), ...targets(x, 'retracts')]) {
+                const entity = byId.get(id)?.entity;
+                // A closed target is shown to nobody.
+                if (!entity)
+                    continue;
+                for (const y of behind)
+                    if (!(await mayWrite(y, entity)))
+                        isVoid.add(pairOf(x, id));
+            }
+        }
+        return new Held(this.schema, all, asOf, isVoid);
+    }
+    /** Whether a key may read all of these, or could not learn more: a closed deletion or request says all it has to in its refs. */
+    async isWhole(key, scope, records) {
+        const requests = scope.concepts.flatMap((c) => {
+            const asked = modelOf(this.schema, c)?.delete;
+            return typeof asked === 'string' ? [asked] : [];
+        });
+        const enough = records.filter((x) => isClosed(x) && (!isRow(x) || requests.includes(this.names.get(x.concept))));
+        return (await this.readable(key, records)).length + enough.length === records.length;
+    }
+    /** What was found by entity, with the closed records that replace or end it: they have no entity to be found by. */
+    async withClosed(scope, records) {
+        if (scope.entities === null ||
+            !scope.concepts.some((c) => hasLater(modelOf(this.schema, c))))
+            return records;
+        const all = await this.withLater(records);
+        return all.filter((x) => isClosed(x) || this.inScope(scope, x));
+    }
     /** The records a read can depend on, those the key may not read left out before anything is computed. */
     async gather(key, r) {
         const asOf = r.op === 'findUnique' ? undefined : r.args.asOf;
         if (r.op === 'findUnique') {
             const near = await this.withLater(await this.store.scan({ ids: [r.args.where['id']] }));
-            return new Held(this.schema, await this.readable(key, near));
+            return await this.held(key, near);
         }
-        return new Held(this.schema, await this.readable(key, await this.inScopeHeld(scopeOf(this.schema, r))), asOf);
+        const scope = scopeOf(this.schema, r);
+        const records = await this.withClosed(scope, await this.inScopeHeld(scope));
+        return await this.held(key, records, asOf);
     }
-    /** Records with the ones that replace or end them. */
-    async withLater(records) {
-        const later = await this.store.scan({ targets: records.map((x) => x.id) });
+    /** Records with the ones that replace or end them, and the requests those answer. `after` is given when it is held already. */
+    async withLater(records, after) {
+        const later = after ?? (await this.store.scan({ targets: records.map((x) => x.id) }));
         const ids = later.flatMap((x) => targets(x, 'answers'));
         const requests = ids.length > 0 ? await this.store.scan({ ids }) : [];
         return [...new Map([...records, ...later, ...requests].map((x) => [x.id, x])).values()];
@@ -382,13 +454,18 @@ export class Engine {
     create(key, concept, a) {
         return this.alone(async () => {
             const m = modelOf(this.schema, concept);
-            const { entity, ...data } = a.data;
+            const { entity, asks, ...rest } = a.data;
+            // On another concept a field may have that name.
+            const data = m.asks || asks === undefined ? rest : { ...rest, asks };
             const other = this.writerRefusal(key);
             if (other)
                 return other;
             if (!(await this.o.access.may(key, 'write', entity)))
                 return refuse('not-allowed', `this key may not write ${entity}`);
             const { body, refs } = split(m, data);
+            if (m.asks)
+                for (const target of asks === EVERYTHING ? [ALL] : asks)
+                    refs.push({ role: 'asks', target });
             const why = bodyRefusal(m, body);
             if (why)
                 return refuse('bad-request', `args.data: ${why}`);
@@ -435,6 +512,8 @@ export class Engine {
                 const [r] = await this.store.scan({ ids: [request] });
                 if (r?.concept !== asked || r.entity !== entity)
                     return refuse('not-held', `no ${m.delete} about ${entity} is held: ${request}`);
+                if (!asksFor(r, found[0]))
+                    return refuse('not-allowed', `the ${m.delete} does not ask for this record: ${id}`);
                 refs.push({ role: 'answers', target: r.id });
             }
             return this.effect(concept, await this.write({ concept: c, author: key, entity, refs, body: null }));
@@ -580,6 +659,8 @@ export class Engine {
             : `its author may not write ${r.entity}, by the grants held here`;
     }
 }
+/** What a response says of the closed records it relies on, when there are any. */
+const behind = (held) => held.behind.length > 0 ? { closed: held.behind } : {};
 /** Splits `data` into a body and the refs its `connect`s name. */
 function split(m, data) {
     const body = {};
@@ -606,7 +687,16 @@ function refsRefusal(m, r) {
             r.refs.length === (m.delete === true ? 1 : 2)
             ? null
             : `${r.concept} records are not ended this way`;
+    if (m.asks) {
+        const asked = targets(r, 'asks');
+        if (asked.length === 0)
+            return 'the request asks for nothing';
+        if (new Set(asked).size < asked.length || (asked.includes(ALL) && asked.length > 1))
+            return 'the request lists records twice, or beside everything';
+    }
     for (const { role } of r.refs) {
+        if (role === 'asks' && m.asks)
+            continue;
         if (role === 'supersedes' && m.update)
             continue;
         if (!ones.some((x) => x.role === role))

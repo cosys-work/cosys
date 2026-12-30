@@ -44,6 +44,8 @@ export interface Model {
      * which it is requested, such as `deletionRequest`. Over PenLog it is always a name. `true` asks for no request.
      */
     readonly delete?: boolean | string;
+    /** Whether a record of this concept asks for others to be ended, as `deletionRequest` does. It says which in `asks`. */
+    readonly asks?: boolean;
     /** Fields whose value one record at most may hold: which one is chosen by a commitment. */
     readonly unique?: readonly string[];
     /**
@@ -67,7 +69,7 @@ export declare const COMMITMENT = "commitment@1";
 export declare const ATTEST = "attest@1";
 /**
  * A request to delete, as a concept to put in a schema: `deletionRequest: { ...deletionRequest, seal }`. It is about the same
- * entity as the records it asks for, and says on what basis and why. Decide in `access`, and in the log's door, who may write one.
+ * entity as the records it asks for, lists them in `asks` or says `'everything'` there, and says on what basis and why. Decide in `access`, and in the log's door, who may write one.
  */
 export declare const deletionRequest: {
     readonly concept: {
@@ -90,6 +92,7 @@ export declare const deletionRequest: {
             readonly optional: true;
         };
     };
+    readonly asks: true;
 };
 /** Thrown when a schema cannot be served as declared. */
 export declare class SchemaError extends Error {

@@ -6,27 +6,53 @@
  */
 import { canonical, conceptKey, targets } from '@cosys/meta';
 import { signOf } from './calm.js';
-import { columnOf } from './request.js';
+import { ALL, columnOf, EVERYTHING } from './request.js';
 import { hasLater, modelOf } from './schema.js';
 /** An entry has a body; a retraction has none and is never a row. */
 export const isRow = (r) => targets(r, 'retracts').length === 0;
+/**
+ * Whether this device cannot open a record, as one that was redacted. It has no entity then, and says nothing of what it held.
+ * Its concept and refs stay readable, so what it replaced, ended or asked for stays so.
+ */
+export const isClosed = (r) => r.entity === '';
+/**
+ * Whether a request asks for a record to be ended: it lists the record, or it asks for everything about its entity and was
+ * not made before the record. One that says both or neither asks for nothing.
+ */
+export function asksFor(request, r) {
+    const asked = targets(request, 'asks');
+    const fits = isClosed(request) || request.entity === r.entity;
+    if (asked.includes(ALL))
+        return fits && asked.length === 1 && r.stamp <= request.stamp;
+    return fits && asked.includes(r.id);
+}
+/** A later record and one that it replaces or ends. */
+export const pairOf = (x, target) => `${x.id} ${target}`;
 /** A set of records, indexed for one read. */
 export class Held {
     schema;
+    isVoid;
+    /** Those that are open. */
     records;
+    closed;
     byId = new Map();
     byTarget = new Map();
     /** For a concept whose records are ended at a request: the concept of that request. */
     asked = new Map();
-    constructor(schema, records, asOf = Number.POSITIVE_INFINITY) {
+    constructor(schema, records, asOf = Number.POSITIVE_INFINITY, 
+    /** Pairs of a later record and one it names, where an author behind the first had no say over the second. */
+    isVoid = new Set()) {
         this.schema = schema;
+        this.isVoid = isVoid;
         for (const m of Object.values(schema)) {
             const request = typeof m.delete === 'string' ? modelOf(schema, m.delete) : undefined;
             if (request)
                 this.asked.set(conceptKey(m.concept), conceptKey(request.concept));
         }
-        this.records = records.filter((r) => r.stamp <= asOf).sort(canonical);
-        for (const r of this.records) {
+        const all = records.filter((r) => r.stamp <= asOf).sort(canonical);
+        this.records = all.filter((r) => !isClosed(r));
+        this.closed = all.filter(isClosed);
+        for (const r of all) {
             this.byId.set(r.id, r);
             for (const x of r.refs) {
                 const list = this.byTarget.get(x.target);
@@ -37,24 +63,41 @@ export class Held {
             }
         }
     }
+    /** The closed records among `seen`: whoever asks is told that the answer relies on what they say of themselves. */
+    get behind() {
+        return this.seen.filter(isClosed).map((x) => x.id);
+    }
+    /** What an answer was read from: the open records, and the closed ones that replace, end or ask for the end of one. */
+    get seen() {
+        if (this.closed.length === 0)
+            return this.records;
+        const later = this.closed.filter((x) => x.refs.some(({ role, target }) => {
+            const r = this.byId.get(target);
+            return (role === 'supersedes' || role === 'retracts') && r && !isClosed(r);
+        }));
+        const asked = new Set([...this.records, ...later].flatMap((x) => targets(x, 'answers')));
+        return [...this.records, ...this.closed.filter((x) => later.includes(x) || asked.has(x.id))];
+    }
     rows(m) {
         const key = conceptKey(m.concept);
         return this.records.filter((r) => r.concept === key && isRow(r));
     }
-    /** The records that replace or end `r`. Only a record of its concept and entity can. */
+    /** The records that replace or end `r`. Only a record of its concept and entity can, or a closed one of its concept. */
     later(r, role) {
         return (this.byTarget.get(r.id) ?? [])
-            .filter((x) => x.concept === r.concept && x.entity === r.entity)
-            .filter((x) => targets(x, role).includes(r.id) && (role !== 'retracts' || this.isAsked(x)))
+            .filter((x) => x.concept === r.concept && (x.entity === r.entity || isClosed(x)))
+            .filter((x) => targets(x, role).includes(r.id) &&
+            !this.isVoid.has(pairOf(x, r.id)) &&
+            (role !== 'retracts' || this.isAsked(x, r)))
             .map((x) => x.id);
     }
-    /** Whether what ends a record counts: at once, or when the request it answers is held, in whatever order the two came. */
-    isAsked(x) {
+    /** Whether `x`, which ends `r`, counts: at once, or when it answers a held request for `r`, in whatever order the two came. */
+    isAsked(x, r) {
         const concept = this.asked.get(x.concept);
         return (concept === undefined ||
             targets(x, 'answers').some((id) => {
                 const request = this.byId.get(id);
-                return request?.concept === concept && request.entity === x.entity && isRow(request);
+                return request?.concept === concept && isRow(request) && asksFor(request, r);
             }));
     }
     isLive(r) {
@@ -67,7 +110,10 @@ export class Held {
         const found = rel.kind === 'one'
             ? targets(r, rel.role).flatMap((id) => this.byId.get(id) ?? [])
             : (this.byTarget.get(r.id) ?? []).filter((x) => targets(x, rel.role).includes(r.id));
-        return found.filter((x) => x.concept === key && isRow(x) && (rel.kind === 'one' || !live || this.isLive(x)));
+        return found.filter((x) => x.concept === key &&
+            isRow(x) &&
+            !isClosed(x) &&
+            (rel.kind === 'one' || !live || this.isLive(x)));
     }
 }
 /** A record's value for a field or column; `undefined` when an optional field is absent. */
@@ -127,6 +173,7 @@ export function rowOf(h, m, r, marked, live = true, args = {}) {
         author: r.author,
         stamp: r.stamp,
         ...r.body,
+        ...(m.asks && { asks: targets(r, 'asks').includes(ALL) ? EVERYTHING : targets(r, 'asks') }),
     };
     // The id stays, so two rows never look like one.
     const row = args.select

@@ -51,6 +51,8 @@ export interface Model {
    * which it is requested, such as `deletionRequest`. Over PenLog it is always a name. `true` asks for no request.
    */
   readonly delete?: boolean | string;
+  /** Whether a record of this concept asks for others to be ended, as `deletionRequest` does. It says which in `asks`. */
+  readonly asks?: boolean;
   /** Fields whose value one record at most may hold: which one is chosen by a commitment. */
   readonly unique?: readonly string[];
   /**
@@ -83,6 +85,7 @@ const ENGINE_ROLES = [
   'supersedes',
   'retracts',
   'answers',
+  'asks',
   'cosigns',
   'strikes',
   'seals',
@@ -99,7 +102,7 @@ const BASES = ['administrative', 'legal'];
 
 /**
  * A request to delete, as a concept to put in a schema: `deletionRequest: { ...deletionRequest, seal }`. It is about the same
- * entity as the records it asks for, and says on what basis and why. Decide in `access`, and in the log's door, who may write one.
+ * entity as the records it asks for, lists them in `asks` or says `'everything'` there, and says on what basis and why. Decide in `access`, and in the log's door, who may write one.
  */
 export const deletionRequest = {
   concept: {
@@ -114,6 +117,7 @@ export const deletionRequest = {
     /** The number of the order or the case, where there is one. */
     reference: { type: 'string', optional: true },
   },
+  asks: true,
 } as const satisfies Model;
 
 /** Thrown when a schema cannot be served as declared. */
@@ -158,19 +162,23 @@ export function defineSchema<const S extends Schema>(schema: S): S {
       if (m.bound.min > 0) bad('a bound starts from an empty sum, so min is zero or below');
       if (m.update || m.delete) bad('a bounded concept corrects by a new entry, never in place');
     }
-    if (typeof m.delete === 'string') {
-      const asked = Object.hasOwn(schema, m.delete) ? schema[m.delete] : undefined;
-      if (!asked) return bad(`delete names ${m.delete}, not in this schema`);
-      const basis = Object.hasOwn(asked.fields, 'basis') ? asked.fields['basis'] : undefined;
+    if (m.asks) {
+      const basis = Object.hasOwn(m.fields, 'basis') ? m.fields['basis'] : undefined;
       if (
         basis?.type !== 'string' ||
         basis.optional ||
         !basis.oneOf?.every((b) => BASES.includes(b))
       )
-        bad(`${m.delete} needs a field basis that is one of ${BASES.join(' and ')}`);
+        bad(`a request needs a field basis that is one of ${BASES.join(' and ')}`);
+      if (Object.hasOwn(m.fields, 'asks') || Object.hasOwn(m.relations ?? {}, 'asks'))
+        bad('asks is what the request asks for, so nothing else takes that name');
       // What was ended would come back.
-      if (asked.update || asked.delete)
-        bad(`${m.delete} is a request, so it is not changed or ended`);
+      if (m.update || m.delete) bad('a request is not changed or ended');
+    }
+    if (typeof m.delete === 'string') {
+      const asked = Object.hasOwn(schema, m.delete) ? schema[m.delete] : undefined;
+      if (!asked) return bad(`delete names ${m.delete}, not in this schema`);
+      if (!asked.asks) bad(`${m.delete} does not say asks: true, so it asks for nothing`);
       if (m.seal && !asked.seal)
         bad(`${m.delete} is read with it, so it needs a seal rule as well`);
     }

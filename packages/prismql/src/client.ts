@@ -26,6 +26,11 @@ export type Body<M extends Model> = {
   -readonly [K in Exclude<keyof M['fields'], Optional<M>>]: Value<M['fields'][K]>;
 } & { -readonly [K in Optional<M>]?: Value<M['fields'][K]> };
 
+/** What a request asks for, on a concept that is one. */
+export type Asks<M extends Model> = M extends { asks: true }
+  ? { asks: readonly string[] | 'everything' }
+  : unknown;
+
 export type Columns = { id: string; entity: string; author: string; stamp: number };
 export type Marks = { replacedBy?: string[]; endedBy?: string[] };
 export type Relations<M extends Model> =
@@ -101,7 +106,7 @@ type Included<S extends Schema, M extends Model, I> = {
 /** The row a call gives, narrowed by its `select` and widened by its `include`. */
 export type RowOf<S extends Schema, M extends Model, A> = (A extends { select: infer P }
   ? { id: string } & Pick<Columns & Body<M>, keyof P & keyof (Columns & Body<M>)>
-  : Columns & Body<M>) &
+  : Columns & Body<M> & Asks<M>) &
   Marks &
   (A extends { include: infer I } ? Included<S, M, I> : unknown);
 
@@ -121,7 +126,7 @@ export type Data<M extends Model> = Body<M> & {
   [K in keyof Relations<M> as Relations<M>[K] extends { kind: 'one' } ? K : never]?: {
     connect: { id: string };
   };
-};
+} & Asks<M>;
 
 export type UniqueWhere<M extends Model> =
   | { id: string }

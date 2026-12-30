@@ -128,10 +128,15 @@ function hidden(schema, r) {
     });
     return out;
 }
-/** The concepts a read touches, and its entities when its filter names them. */
-export function scopeOf(schema, r) {
+/** The concepts whose rows a read shows or tests. */
+export function conceptsRead(schema, r) {
     const concepts = new Set([r.concept]);
     relations(schema, r, (_kind, concept) => concepts.add(concept));
+    return concepts;
+}
+/** The concepts a read touches, and its entities when its filter names them. */
+export function scopeOf(schema, r) {
+    const concepts = conceptsRead(schema, r);
     // A related record may be about another entity, so only a read of one concept is narrowed.
     const alone = concepts.size === 1;
     // What ends a record counts with its request, which is about the same entity.
