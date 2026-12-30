@@ -1,4 +1,22 @@
 import { type Codec } from './codec.js';
+/** Macer.PlainMetatype. */
+export type PlainMetatype = {
+    readonly $: 'temporal';
+} | {
+    readonly $: 'monetary';
+} | {
+    readonly $: 'medical';
+} | {
+    readonly $: 'cadastral';
+} | {
+    readonly $: 'organisational';
+} | {
+    readonly $: 'electoral';
+} | {
+    readonly $: 'cryptographic';
+};
+/** The codec of `PlainMetatype`: its CBOR, its validity and its JSON. */
+export declare const PlainMetatypeCodec: Codec<PlainMetatype>;
 /** Macer.Metatype. */
 export type Metatype = {
     readonly $: 'temporal';
@@ -14,9 +32,44 @@ export type Metatype = {
     readonly $: 'electoral';
 } | {
     readonly $: 'cryptographic';
+} | {
+    readonly $: 'allOf';
+    readonly parts: readonly PlainMetatype[];
 };
 /** The codec of `Metatype`: its CBOR, its validity and its JSON. */
 export declare const MetatypeCodec: Codec<Metatype>;
+/** Macer.PlainArchetype. */
+export type PlainArchetype = {
+    readonly $: 'ephemeral';
+} | {
+    readonly $: 'numerical';
+} | {
+    readonly $: 'monoidal';
+} | {
+    readonly $: 'categorical';
+} | {
+    readonly $: 'algebraic';
+};
+/** The codec of `PlainArchetype`: its CBOR, its validity and its JSON. */
+export declare const PlainArchetypeCodec: Codec<PlainArchetype>;
+/** Macer.ShapePart. */
+export type ShapePart = {
+    readonly $: 'part';
+    readonly path: readonly string[];
+    readonly archetype: PlainArchetype;
+};
+/** The codec of `ShapePart`: its CBOR, its validity and its JSON. */
+export declare const ShapePartCodec: Codec<ShapePart>;
+/** Macer.Shape. */
+export type Shape = {
+    readonly $: 'plain';
+    readonly archetype: PlainArchetype;
+} | {
+    readonly $: 'product';
+    readonly parts: readonly ShapePart[];
+};
+/** The codec of `Shape`: its CBOR, its validity and its JSON. */
+export declare const ShapeCodec: Codec<Shape>;
 /** Macer.Archetype. */
 export type Archetype = {
     readonly $: 'ephemeral';
@@ -28,6 +81,12 @@ export type Archetype = {
     readonly $: 'categorical';
 } | {
     readonly $: 'algebraic';
+} | {
+    readonly $: 'product';
+    readonly parts: readonly ShapePart[];
+} | {
+    readonly $: 'versioned';
+    readonly of: Shape;
 };
 /** The codec of `Archetype`: its CBOR, its validity and its JSON. */
 export declare const ArchetypeCodec: Codec<Archetype>;
@@ -124,6 +183,46 @@ export interface Presentation {
 }
 /** The codec of `Presentation`: its CBOR, its validity and its JSON. */
 export declare const PresentationCodec: Codec<Presentation>;
+/** Macer.KindSpace. */
+export type KindSpace = {
+    readonly $: 'metatype';
+} | {
+    readonly $: 'archetype';
+};
+/** The codec of `KindSpace`: its CBOR, its validity and its JSON. */
+export declare const KindSpaceCodec: Codec<KindSpace>;
+/** Macer.Decimal. */
+export interface Decimal {
+    readonly mantissa: bigint;
+    readonly scale: number;
+}
+/** The codec of `Decimal`: its CBOR, its validity and its JSON. */
+export declare const DecimalCodec: Codec<Decimal>;
+/** Macer.KindRule. */
+export type KindRule = {
+    readonly $: 'has';
+    readonly field: string;
+} | {
+    readonly $: 'among';
+    readonly field: string;
+    readonly values: readonly string[];
+} | {
+    readonly $: 'within';
+    readonly field: string;
+    readonly min?: Decimal;
+    readonly max?: Decimal;
+};
+/** The codec of `KindRule`: its CBOR, its validity and its JSON. */
+export declare const KindRuleCodec: Codec<KindRule>;
+/** Macer.Kind. */
+export interface Kind {
+    readonly space: KindSpace;
+    readonly name: string;
+    readonly version: bigint;
+    readonly rules: readonly KindRule[];
+}
+/** The codec of `Kind`: its CBOR, its validity and its JSON. */
+export declare const KindCodec: Codec<Kind>;
 /** `concept` v1 (Macer.ConceptRecord). */
 export interface ConceptRecord {
     readonly name: string;
@@ -134,6 +233,7 @@ export interface ConceptRecord {
     readonly fields: readonly FieldSpec[];
     readonly types: readonly TypeSpec[];
     readonly presentation?: Presentation;
+    readonly kinds?: readonly Kind[];
 }
 /** The codec of `ConceptRecord`: its CBOR, its validity and its JSON. */
 export declare const ConceptRecordCodec: Codec<ConceptRecord>;
@@ -282,13 +382,6 @@ export type Direction = {
 };
 /** The codec of `Direction`: its CBOR, its validity and its JSON. */
 export declare const DirectionCodec: Codec<Direction>;
-/** Macer.Decimal. */
-export interface Decimal {
-    readonly mantissa: bigint;
-    readonly scale: number;
-}
-/** The codec of `Decimal`: its CBOR, its validity and its JSON. */
-export declare const DecimalCodec: Codec<Decimal>;
 /** Macer.Money. */
 export interface Money {
     readonly amount: Decimal;
