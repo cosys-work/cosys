@@ -14,13 +14,14 @@ permissions:
 
 jobs:
   nx:
-    name: 'Nx ${{ matrix.nx }}'
+    name: 'Nx ${{ matrix.nx }} with ${{ matrix.manager }}'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         nx: [tested, latest]
+        manager: [npm, pnpm, yarn, bun]
     steps:
       - uses: actions/checkout@v4
 
@@ -28,10 +29,17 @@ jobs:
         with:
           node-version: 24
 
+      # The newest of each, as somebody who installs one today has.
+      - name: The package manager
+        if: matrix.manager != 'npm'
+        run: npm install --global ${{ matrix.manager == 'yarn' && '@yarnpkg/cli-dist' || matrix.manager }}
+
       - name: The plugin's own tests
         run: node --test test/nx.test.mjs
         working-directory: cosyswork
 
       - name: The steps run, are cached, and run again when what they read changes
-        run: node test/nx-real.mjs ${{ matrix.nx == 'latest' && 'latest' || '' }}
+        run: node test/nx-real.mjs "$NX" ${{ matrix.manager }}
+        env:
+          NX: ${{ matrix.nx == 'latest' && 'latest' || '24.2.1' }}
         working-directory: cosyswork

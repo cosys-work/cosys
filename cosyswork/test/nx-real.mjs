@@ -1,7 +1,7 @@
 /**
- * The plugin with a real Nx, in a small repository made for it: `node test/nx-real.mjs [version]`, where
- * the version is the one this package installs unless another is named, such as `latest`. It needs npm's
- * registry. `.github/workflows/cosyswork-nx.yml` runs it every week with the newest Nx.
+ * The plugin with a real Nx, in a small repository made for it: `node test/nx-real.mjs [version] [manager]`, where
+ * the version is the one this package installs unless another is named, such as `latest`, and the package manager is
+ * npm, or pnpm, yarn or bun, which has to be installed. It needs npm's registry. `.github/workflows/cosyswork-nx.yml` runs it every week with the newest Nx.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,9 +10,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { NX_VERSION, nxJson } from '../src/nx.mjs';
+import { installOf, NX_VERSION, nxJson } from '../src/nx.mjs';
 
-const version = process.argv[2] ?? NX_VERSION;
+const [version = NX_VERSION, manager = 'npm'] = process.argv.slice(2);
 const home = fileURLToPath(new URL('..', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'cosyswork-nx-'));
 const env = { ...process.env, NX_DAEMON: 'false', NX_CACHE_DIRECTORY: join(root, '.nx/cache'), CI: 'true' };
@@ -25,10 +25,12 @@ const put = (path, text) => {
   writeFileSync(join(root, path), typeof text === 'string' ? text : JSON.stringify(text, null, 2));
 };
 
+const nx = (...args) => run(process.platform === 'win32' ? 'node_modules\\.bin\\nx' : 'node_modules/.bin/nx', ...args);
+
 /** Each step appends its name to a file outside the repository's inputs, so what ran is on record. */
 const ledger = join(mkdtempSync(join(tmpdir(), 'cosyswork-ran-')), 'ran');
 const ran = () => {
-  const { status, said } = run('npx', 'nx', 'check');
+  const { status, said } = nx('check');
   assert.equal(status, 0, said);
   const names = readFileSync(ledger, 'utf8').split('\n').filter(Boolean).sort();
   writeFileSync(ledger, '');
@@ -40,18 +42,21 @@ writeFileSync(ledger, '');
 
 try {
   const scripts = {
-    check: 'npm run lint && npm run a && npm run b && npm run c && npm run odd',
+    check: ['lint', 'a', 'b', 'c', 'odd'].map((step) => `${manager} run ${step}`).join(' && '),
     lint: note('lint'),
-    a: 'npm test -w @t/a',
-    b: 'npm test -w packages/b',
-    c: 'npm test -w @t/c',
+    ...{
+      npm: { a: 'npm test -w @t/a', b: 'npm test -w packages/b', c: 'npm test -w @t/c' },
+      pnpm: { a: 'pnpm --filter @t/a test', b: 'pnpm --filter ./packages/b test', c: 'pnpm --filter @t/c test' },
+      yarn: { a: 'yarn workspace @t/a test', b: 'yarn workspace @t/b test', c: 'yarn workspace @t/c test' },
+      bun: { a: 'bun run --filter @t/a test', b: 'bun run --filter ./packages/b test', c: 'bun run --filter @t/c test' },
+    }[manager],
     odd: note('odd'),
   };
   put('package.json', { name: 'made-up', private: true, workspaces: ['packages/*'], scripts });
   const workspace = (name, needs) => {
     put(`packages/${name}/package.json`, {
       name: `@t/${name}`, version: '1.0.0', scripts: { test: note(name) },
-      dependencies: Object.fromEntries(needs.map((need) => [`@t/${need}`, '1.0.0'])),
+      dependencies: Object.fromEntries(needs.map((need) => [`@t/${need}`, manager === 'npm' ? '1.0.0' : 'workspace:*'])),
     });
     put(`packages/${name}/index.js`, `export const ${name} = 1;\n`);
   };
@@ -59,6 +64,11 @@ try {
   workspace('b', ['a']);
   workspace('c', ['b']);
   put('docs/x.md', 'x\n');
+  if (manager === 'pnpm') put('pnpm-workspace.yaml', 'packages:\n  - packages/*\n');
+  if (manager === 'yarn') {
+    put('.yarnrc.yml', 'nodeLinker: node-modules\nenableScripts: false\n');
+    put('yarn.lock', '');
+  }
   put('.gitignore', 'node_modules\n.nx/\n');
   const settings = nxJson(scripts, 'check');
   settings.plugins[0].options.reads = { lint: { paths: ['docs/'] } };
@@ -67,9 +77,9 @@ try {
   const own = JSON.parse(readFileSync(join(home, 'package.json'), 'utf8')).version;
   const packed = `cosyswork-${own}.tgz`;
   assert.equal(run('npm', 'pack', home, '--pack-destination', root).status, 0);
-  const installed = run('npm', 'install', '--save-dev', '--save-exact', '--no-audit', '--no-fund', `nx@${version}`, `./${packed}`);
+  const self = manager === 'npm' ? `./${packed}` : `cosyswork@file:${join(root, packed)}`;
+  const installed = run(manager, ...installOf(manager, self, { workspace: manager === 'pnpm', nx: version }));
   assert.equal(installed.status, 0, installed.said);
-  rmSync(join(root, packed));
   for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=t', '-c', 'user.email=t@t.test', 'commit', '-qm', 'start']]) run('git', ...args);
 
   const all = ['a', 'b', 'c', 'lint', 'odd'];
@@ -82,10 +92,10 @@ try {
   appendFileSync(join(root, 'docs/x.md'), 'more\n');
   assert.deepEqual(ran(), ['lint', 'odd'], 'and a folder a step names');
   put('packages/a/package.json', { ...JSON.parse(readFileSync(join(root, 'packages/a/package.json'), 'utf8')), scripts: { test: 'exit 3' } });
-  assert.notEqual(run('npx', 'nx', 'check').status, 0, 'a failing step fails the run');
-  assert.notEqual(run('npx', 'nx', 'check').status, 0, 'and is not cached as passed');
+  assert.notEqual(nx('check').status, 0, 'a failing step fails the run');
+  assert.notEqual(nx('check').status, 0, 'and is not cached as passed');
   const { version: used } = JSON.parse(readFileSync(join(root, 'node_modules/nx/package.json'), 'utf8'));
-  console.log(`nx ${used}: the steps run, are cached, and run again when what they read changes`);
+  console.log(`nx ${used} with ${manager}: the steps run, are cached, and run again when what they read changes`);
 } finally {
   rmSync(root, { recursive: true, force: true });
   rmSync(dirname(ledger), { recursive: true, force: true });

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { hasPlugin, inputsOf, namedIn, nxJson, stepsOf, tasksOf } from '../src/nx.mjs';
+import { hasPlugin, inputsOf, installOf, NX_VERSION, namedIn, nxJson, stepsOf, tasksOf } from '../src/nx.mjs';
 
 const scripts = {
   check: 'npm run lint && npm run tests',
@@ -45,6 +45,13 @@ test('a step is cached only when what it reads is known', () => {
     '{workspaceRoot}/a.md',
   ]);
   assert.equal(tasksOf(scripts, {}, { manager: 'pnpm' }).a.command, 'pnpm run a');
+});
+
+test('the workflow tests the Nx that is installed', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/cosyswork-nx.yml', import.meta.url), 'utf8');
+  assert(workflow.includes(`|| '${NX_VERSION}'`));
+  assert.equal(installOf('deno', 'x'), null);
+  assert(installOf('pnpm', 'x', { workspace: true }).includes('-w') && !installOf('pnpm', 'x').includes('-w'));
 });
 
 test('a new nx.json sends nothing anywhere, and one that exists keeps what it says', () => {

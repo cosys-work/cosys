@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 
 import { GROUPS, find, isCrate } from '../src/catalogue.mjs';
 import { installCommands, managerOf, runnerOf } from '../src/project.mjs';
-import { hasPlugin, NX_VERSION, nxJson, stepsOf } from '../src/nx.mjs';
+import { hasPlugin, installOf, nxJson, stepsOf } from '../src/nx.mjs';
 import { copyStarter } from '../src/starter.mjs';
 import { compare, skillFolders, wantedSkills, writeSkills } from '../src/skills.mjs';
 
@@ -148,11 +148,8 @@ function cache() {
 
   const manager = values.with ?? managerOf(root);
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-  const dev = { npm: ['install', '--save-dev', '--save-exact'], pnpm: ['add', '-D', '-E'], yarn: ['add', '-D', '-E'], bun: ['add', '-d', '-E'] }[manager];
-  if (dev === undefined) fail('Nx needs npm, pnpm, yarn or bun');
-  // pnpm and Yarn refuse to add to the root of a workspace unless they are told it is meant.
-  const workspace = existsSync(at('pnpm-workspace.yaml')) && manager === 'pnpm' ? ['-w'] : [];
-  const install = [...dev, ...workspace, `nx@${NX_VERSION}`, `cosyswork@${version}`];
+  const install = installOf(manager, `cosyswork@${version}`, { workspace: existsSync(at('pnpm-workspace.yaml')) });
+  if (install === null) fail('Nx needs npm, pnpm, yarn or bun');
   console.log(`$ ${manager} ${install.join(' ')}`);
   if (!values['dry-run']) {
     const { status, error } = spawnSync(manager, install, { stdio: 'inherit', cwd: root });

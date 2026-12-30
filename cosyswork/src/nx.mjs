@@ -20,6 +20,19 @@ import { managerOf } from './project.mjs';
 /** The latest Nx this plugin was tested with, and what `cosyswork cache` installs. */
 export const NX_VERSION = '24.2.1';
 
+/** What a package manager is given to install Nx and `self`, this package, at exact versions; `null` for one not known. */
+export function installOf(manager, self, { workspace = false, nx = NX_VERSION } = {}) {
+  const add = {
+    npm: ['install', '--save-dev', '--save-exact'],
+    // pnpm adds to the root of a workspace only when told so. From 11 it also fails when a package's install script was
+    // not allowed to run. Nx's only prepares its daemon, so it is not needed.
+    pnpm: ['add', '-D', '-E', ...(workspace ? ['-w'] : []), '--config.strictDepBuilds=false'],
+    yarn: ['add', '-D', '-E'],
+    bun: ['add', '-d', '-E'],
+  }[manager];
+  return add ? [...add, `nx@${nx}`, self] : null;
+}
+
 const RUN = /^(?:npm|pnpm|yarn|bun)(?: run)?(?: -s| --silent)? ([\w:.-]+)$/;
 const NAMED = /(?:^|\s)(?:-w|--workspace|--filter|-F|yarn workspace)[ =](\S+)/g;
 
