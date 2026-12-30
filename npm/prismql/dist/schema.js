@@ -5,7 +5,7 @@
  *
  * @module
  */
-import { ARCHETYPES, METATYPES, conceptKey, ruleRefusal, } from '@cosys/meta';
+import { conceptKey, ruleRefusal, parseArchetype, parseMetatype, } from '@cosys/meta';
 /** The columns every row has. A field or relation may not take one of these names. */
 export const ROW_COLUMNS = [
     'id',
@@ -69,10 +69,13 @@ export function defineSchema(schema) {
         };
         if (!/^[a-z][A-Za-z0-9]*$/.test(name))
             bad('a concept is named in camelCase');
-        if (!METATYPES.includes(m.concept.metatype))
-            bad(`unknown metatype ${m.concept.metatype}`);
-        if (!ARCHETYPES.includes(m.concept.archetype))
-            bad(`unknown archetype ${m.concept.archetype}`);
+        try {
+            parseMetatype(m.concept.metatype);
+            parseArchetype(m.concept.archetype);
+        }
+        catch (e) {
+            bad(e.message);
+        }
         const key = conceptKey(m.concept);
         if (keys.has(key))
             bad(`${key} is declared twice or is the engine's own`);

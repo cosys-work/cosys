@@ -5,6 +5,7 @@
  *
  * @module
  */
+import { match, parseArchetype } from './levels.js';
 /** A join: commutative, associative, idempotent. Applies in any order, any number of times. */
 export const isJoin = (m) => m.commutative && m.idempotent;
 // The merges the archetypes name.
@@ -48,6 +49,23 @@ export const latestMerge = () => ({
     commutative: true,
     idempotent: true,
 });
+/**
+ * Several merges as one, each on its own part. It is a join when every part is, and applies in any order when
+ * every part does.
+ */
+export const productMerge = (parts) => {
+    const names = Object.keys(parts);
+    const each = (f) => names.map(f);
+    const made = (f) => Object.fromEntries(each((name) => [name, f(name)]));
+    const same = (name, a, b) => (parts[name].equals ?? Object.is)(a[name], b[name]);
+    return {
+        empty: made((name) => parts[name].empty),
+        combine: (a, b) => made((name) => parts[name].combine(a[name], b[name])),
+        commutative: each((name) => parts[name].commutative).every(Boolean),
+        idempotent: each((name) => parts[name].idempotent).every(Boolean),
+        equals: (a, b) => names.every((name) => same(name, a, b)),
+    };
+};
 /** Each archetype's rule for merging and seals (ADR-37 §3). */
 export const ARCHETYPE_RULES = {
     ephemeral: {
@@ -76,21 +94,43 @@ export const ARCHETYPE_RULES = {
         coordinationFree: false,
     },
 };
+/** The rule for merging and seals of any archetype, put together from those of its parts. */
+export function ruleOf(archetype) {
+    const a = parseArchetype(archetype);
+    switch (a._tag) {
+        case 'versioned': {
+            const of = ruleOf(a.of);
+            return {
+                merges: 'every version is kept; two made from one both stay until a later one names both',
+                sealWhen: `one version has to be the current one; and for each version: ${of.sealWhen}`,
+                coordinationFree: of.coordinationFree,
+            };
+        }
+        case 'product': {
+            const parts = Object.entries(a.parts).map(([name, part]) => [name, ruleOf(part)]);
+            return {
+                merges: parts.map(([name, r]) => `${name}: ${r.merges}`).join('; '),
+                sealWhen: parts.map(([name, r]) => `${name}: ${r.sealWhen}`).join('; '),
+                coordinationFree: parts.every(([, r]) => r.coordinationFree),
+            };
+        }
+        default:
+            return ARCHETYPE_RULES[a._tag];
+    }
+}
 /**
  * Whether a step on this archetype needs a seal, given what the concept declares. A monoidal step
  * with no bound, a categorical step whose competing arrows have an equation, and an algebraic step
- * whose operation is a join all run without one.
+ * whose operation is a join all run without one. A product needs one when a part does.
  */
 export function needsSeal(archetype, declared = {}) {
-    switch (archetype) {
-        case 'ephemeral':
-        case 'numerical':
-            return false;
-        case 'monoidal':
-            return declared.bound === true;
-        case 'categorical':
-            return declared.competingArrowsAgree !== true;
-        case 'algebraic':
-            return declared.operationIsJoin !== true;
-    }
+    return match(parseArchetype(archetype), {
+        ephemeral: () => false,
+        numerical: () => false,
+        monoidal: () => declared.bound === true,
+        categorical: () => declared.competingArrowsAgree !== true,
+        algebraic: () => declared.operationIsJoin !== true,
+        product: ({ parts }) => Object.entries(parts).some(([name, part]) => needsSeal(part, declared.parts?.[name])),
+        versioned: ({ of }) => declared.oneCurrent === true || needsSeal(of, declared),
+    });
 }

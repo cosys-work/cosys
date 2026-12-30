@@ -8,14 +8,7 @@
  *
  * @module
  */
-/** The domain a value belongs to, with that domain's invariants (ADR-37 §4, ADR-43). */
-export type Metatype = 'temporal' | 'monetary' | 'medical' | 'cadastral' | 'organisational' | 'electoral' | 'cryptographic';
-/** The shape of a value, which fixes how it merges and when a step needs a seal (ADR-37 §3). */
-export type Archetype = 'ephemeral' | 'numerical' | 'monoidal' | 'categorical' | 'algebraic';
-/** The seven metatypes: ADR-37's five, in its order, then ADR-43's two. */
-export declare const METATYPES: readonly Metatype[];
-/** The five archetypes, in ADR-37's order. */
-export declare const ARCHETYPES: readonly Archetype[];
+import type { Archetype, ArchetypeName, Kind, Metatype, MetatypeName } from './levels.js';
 /**
  * An edit window (ADR-37 §15, calls T3 and T4): strike-outs are allowed until it closes, capped by
  * time and never by count, and it closes only by a witnessed seal.
@@ -30,8 +23,11 @@ export interface WindowRule {
 export interface Concept {
     readonly name: string;
     readonly version: number;
-    readonly metatype: Metatype;
-    readonly archetype: Archetype;
+    /** A plain name stands for the case of that name. */
+    readonly metatype: Metatype | MetatypeName;
+    readonly archetype: Archetype | ArchetypeName;
+    /** The metatypes and archetypes that users declared, whose rules its records keep to as well. */
+    readonly kinds?: readonly Kind[];
     /** For an ephemeral concept: whether it is kept for audit (ADR-37 §3). Defaults to true. */
     readonly retained?: boolean;
     /** A concept whose versions may be struck out until a witnessed close (ADR-37 §15). */
