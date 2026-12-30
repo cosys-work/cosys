@@ -162,6 +162,8 @@ ended?.project(row) ?? null; // => null
 - Give every new row an id from `nextRowTime`, and look at `behind` after a session. Rows you refused
   or erased count in it too, so a log still named after `askWhole` is short on purpose.
 - `askWhole` asks for erased rows again as well. Send through `erasureRoute` so they stay gone.
+- To decide whether a key may approve, vote or publish, call `mayAct` where the row arrives. Never take a
+  key for a person because no grant calls it an agent.
 - Never log or send an identity seed, a nonce before its reveal, or a pairing code.
 - Never trust a peer until the confirmation codes match.
 - Every server address is configuration. The package has none built in.
