@@ -15,6 +15,7 @@ import Database from 'better-sqlite3';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { sha256Hex } from '@cosys/crypto';
+import { versioned } from '@cosys/meta';
 import { clientOf, defineSchema, drizzleRunner, Engine, ledgerSql, sqlStore } from '@cosys/prismql';
 
 // Who signs when an answer needs a commitment: two of three.
@@ -23,9 +24,9 @@ const about = { version: 1, metatype: 'organisational' } as const;
 
 const schema = defineSchema({
   patient: {
-    concept: { ...about, name: 'patient', archetype: 'categorical' },
+    // Its records have versions: a later one may replace an earlier.
+    concept: { ...about, name: 'patient', archetype: versioned('categorical') },
     fields: { name: { type: 'string' } },
-    update: true, // a later record may replace one
     seal,
   },
   reading: {
@@ -89,13 +90,13 @@ For another database change `run`, and create the tables with `ledgerSql(dialect
 
 ## Which reads wait
 
-- `findMany` on a concept with no `update` or `delete`, `findUnique` by `id`, and anything with
+- `findMany` on a concept that is not versioned and has no `delete`, `findUnique` by `id`, and anything with
   `versions: 'all'` are free. So are `_count`, `_min`, `_max` and a `_sum` of one sign, given as
   `{ atLeast }` or `{ atMost }`.
-- `_avg`, `take`, `none`, `every`, `NOT` over a relation, and live reads of a concept that allows
-  `update` or `delete` wait for a `close`, or take `asHeld: true`.
+- `_avg`, `take`, `none`, `every`, `NOT` over a relation, and live reads of a concept that is
+  versioned or allows `delete` wait for a `close`, or take `asHeld: true`.
 - `findUnique` by a unique field waits for a `choose`. The sum of a `bound` field waits for an `order`.
-- A concept with `update` also has `latest`: its current versions, from what this device holds. `await` it for one answer. For a
+- A versioned concept has `latest`: its current versions, from what this device holds. `await` it for one answer. For a
   screen, `subscribe` or loop over it with `for await`, and it answers again when they change. Never poll `findMany`.
 
 ```ts
@@ -260,7 +261,7 @@ document.openapi; // => '3.1.0'
 - Write the question so that later records only add to its answer: `some`, `versions: 'all'`, `_count` and `_max` as bounds. Check with
   `needOf(schema, request)`, which gives `{ standing: 'free' }`. Close a period only where the answer must be exact.
 - Design for records that are only added. One concept for each thing that happened, a change instead of a total, a new related
-  concept instead of a `status` field, and no `updatedAt` or `deletedAt`. Leave `update` and `delete` out until they are needed. See
+  concept instead of a `status` field, and no `updatedAt` or `deletedAt`. Make a concept `versioned`, and give it `delete`, only when it is needed. See
   [the README](../../README.md#design-a-schema-for-records-that-are-only-added).
 - A delete answers a request on an administrative or legal basis: `delete: 'deletionRequest'` in the model, and
   `delete({ where: { id }, request })`. The request covers the ids in its `asks`, or everything about its entity with
@@ -268,8 +269,14 @@ document.openapi; // => '3.1.0'
   who may ask for it does. See [the README](../../README.md#delete-at-a-request).
 - Show `closed` with an answer that has it: redacted records that ended or replaced one of its rows, taken at their word.
 - Never turn a deferral into an empty result or a zero. Show that it waits, or ask with `asHeld`.
-- There is no `upsert`, `updateMany`, `deleteMany`, `findFirst` or `count`; the refusal names what to
-  use instead. `update` and `delete` append a record that replaces or ends one.
+- `update`, `updateMany`, `upsert` and `latest` exist only for a concept whose archetype is `versioned(...)`, from `@cosys/meta`. There is no
+  `update: true`. Each write adds a new version, and the past ones stay.
+- `updateMany({ where, data, asHeld: true })` writes a new version of each current one held here that matches, or none when one would
+  be refused. Never report it as "all changed": say how many, and that it is what this device held.
+- `upsert({ where: { entity }, create, update })` refuses with `forked` when there are two current versions. Show them to a person, then
+  `update({ where: { id, alsoReplaces }, data })`. Never pick one yourself. It refuses with `deleted` where the entity was deleted, and it
+  is not there for a concept with a `unique` field.
+- There is no `deleteMany`, `findFirst` or `count`; the refusal names what to use instead.
 - A bounded sum is read whole, for one entity: `where: { entity }` and nothing else.
 - A concept with `unique` or `bound` needs a `seal`, and a seal needs more than half of its signers.
 - Write no SQL against the two tables. Their triggers refuse a change or a delete.

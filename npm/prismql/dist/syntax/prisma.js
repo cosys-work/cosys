@@ -151,6 +151,7 @@ export function prismaRequest(schema, json, options) {
         }
         case 'aggregate':
         case 'groupBy':
+        case 'updateMany':
             return request(op, { ...a, where: filter() });
         default:
             return request(op, a);

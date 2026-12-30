@@ -7,7 +7,7 @@
  */
 
 import { ALL, EVERYTHING, MAX_DEPTH, OPS, SCALAR_COLUMNS, testsOf, type Op } from './request';
-import { modelOf, type Field, type Model, type Schema } from './schema';
+import { canUpsert, isVersioned, modelOf, type Field, type Model, type Schema } from './schema';
 
 /** A JSON Schema. */
 export type JsonSchema = boolean | { readonly [keyword: string]: unknown };
@@ -25,10 +25,22 @@ export interface Operation {
   readonly args: JsonSchema;
 }
 
-const WRITES: readonly Op[] = ['create', 'update', 'delete'];
+const WRITES: readonly Op[] = ['create', 'update', 'updateMany', 'upsert', 'delete'];
 
-const allows = (m: Model, op: Op): boolean =>
-  op === 'update' ? m.update === true : op === 'delete' ? Boolean(m.delete) : true;
+/** Whether a concept has an operation. */
+export function allows(m: Model, op: Op): boolean {
+  switch (op) {
+    case 'update':
+    case 'updateMany':
+      return isVersioned(m);
+    case 'upsert':
+      return canUpsert(m);
+    case 'delete':
+      return Boolean(m.delete);
+    default:
+      return true;
+  }
+}
 
 const ref = (name: string): JsonSchema => ({ $ref: `#/components/schemas/${name}` });
 
@@ -254,13 +266,24 @@ function conceptDefinitions(schema: Schema, name: string, m: Model): Record<stri
     },
     ['data'],
   );
-  if (m.update)
+  const change = closed(data, [], { minProperties: 1 });
+  if (allows(m, 'update'))
     out[`${name}.update`] = closed(
       {
         where: closed({ id: TEXT, alsoReplaces: { type: 'array', items: TEXT } }, ['id']),
-        data: closed(data, [], { minProperties: 1 }),
+        data: change,
       },
       ['where', 'data'],
+    );
+  if (allows(m, 'updateMany'))
+    out[`${name}.updateMany`] = closed({ where, data: change, asHeld: { const: true } }, [
+      'data',
+      'asHeld',
+    ]);
+  if (allows(m, 'upsert'))
+    out[`${name}.upsert`] = closed(
+      { where: closed({ entity: TEXT }, ['entity']), create: closed(data, needed), update: change },
+      ['where', 'create', 'update'],
     );
   if (m.delete)
     out[`${name}.delete`] =
@@ -317,6 +340,7 @@ const CLOSED: JsonSchema = {
   description:
     'Records this device cannot open that replace, end or ask for the end of a record that was read. The answer takes them at their word.',
 };
+const CUT = closed({ size: { type: 'integer' }, digest: { type: 'string' } }, ['size', 'digest']);
 const KIND = { enum: ['close', 'choose', 'order'] };
 
 const SHARED: Readonly<Record<string, JsonSchema>> = {
@@ -344,7 +368,7 @@ const SHARED: Readonly<Record<string, JsonSchema>> = {
         kind: { const: 'response' },
         standing: { const: 'as-held' },
         value: true,
-        cut: closed({ size: { type: 'integer' }, digest: { type: 'string' } }, ['size', 'digest']),
+        cut: CUT,
         closed: CLOSED,
       },
       ['kind', 'standing', 'value', 'cut'],
@@ -362,6 +386,45 @@ const SHARED: Readonly<Record<string, JsonSchema>> = {
       },
     },
     ['kind', 'record', 'value', 'awaits'],
+  ),
+  effects: {
+    ...closed(
+      {
+        kind: { const: 'effects' },
+        standing: { const: 'as-held' },
+        records: { type: 'array', items: { type: 'object' } },
+        value: {
+          type: 'array',
+          items: closed({ id: { type: 'string' }, replaces: { type: 'string' } }, [
+            'id',
+            'replaces',
+          ]),
+        },
+        cut: CUT,
+        closed: CLOSED,
+        unwritten: {
+          ...(TEXTS as object),
+          description:
+            'Only when the store failed midway: versions that matched and were not replaced.',
+        },
+      },
+      ['kind', 'standing', 'records', 'value', 'cut'],
+    ),
+    description:
+      'A new version of each that matched among the records in `cut`. One that is not held yet may match as well.',
+  },
+  upserted: closed(
+    {
+      kind: { const: 'effect' },
+      standing: { const: 'as-held' },
+      did: { enum: ['create', 'update'], description: 'What it did, by the records in `cut`.' },
+      record: { type: 'object', description: 'The record appended, as it travels.' },
+      value: true,
+      awaits: TEXTS,
+      cut: CUT,
+      closed: CLOSED,
+    },
+    ['kind', 'standing', 'did', 'record', 'value', 'awaits', 'cut'],
   ),
   deferral: {
     description: 'The answer waits for a commitment, or for records a commitment names.',
@@ -418,8 +481,9 @@ function answerOf(schema: Schema, o: Operation): Readonly<Record<string, JsonSch
   const holding = (of: JsonSchema): JsonSchema => ({
     allOf: [of, { type: 'object', properties: { value } }],
   });
+  if (o.op === 'updateMany') return { 200: ref('effects'), 201: ref('effects') };
   return o.writes
-    ? { 201: holding(ref('effect')) }
+    ? { 201: holding(ref(o.op === 'upsert' ? 'upserted' : 'effect')) }
     : { 200: holding({ anyOf: [ref('settled'), ref('asHeld')] }) };
 }
 

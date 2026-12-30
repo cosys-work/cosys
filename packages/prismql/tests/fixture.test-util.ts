@@ -1,22 +1,29 @@
 import { createHash } from 'node:crypto';
 
-import { gen, type Gen, type Rec } from '@cosys/meta';
+import {
+  gen,
+  versioned,
+  type Archetype,
+  type ArchetypeName,
+  type Gen,
+  type Rec,
+} from '@cosys/meta';
 
 import { defineSchema, deletionRequest, type Request } from '../src/index.ts';
 
-const concept = (
+const concept = <const A extends Archetype | ArchetypeName>(
   name: string,
-  archetype: 'numerical' | 'monoidal' | 'categorical',
+  archetype: A,
   roles: string[] = [],
 ) => ({ name, version: 1, metatype: 'organisational', archetype, roles }) as const;
+const kept = versioned('categorical');
 const seal = { kind: 'quorum', parties: ['ana', 'bina', 'chandra'], need: 2 } as const;
 
 export const schema = defineSchema({
   person: {
-    concept: concept('person', 'categorical'),
+    concept: concept('person', kept),
     fields: { name: { type: 'string' } },
     relations: { readings: { kind: 'many', concept: 'reading', role: 'person' } },
-    update: true,
     delete: 'deletionRequest',
     seal,
   },
@@ -34,10 +41,9 @@ export const schema = defineSchema({
     seal,
   },
   note: {
-    concept: concept('note', 'categorical', ['about']),
+    concept: concept('note', kept, ['about']),
     fields: { text: { type: 'string' } },
     relations: { about: { kind: 'one', concept: 'reading', role: 'about' } },
-    update: true,
     seal,
   },
   booking: {
@@ -56,9 +62,8 @@ export const schema = defineSchema({
   deletionRequest: { ...deletionRequest, seal },
   /** Replaceable, with no one to settle it. */
   draft: {
-    concept: concept('draft', 'categorical'),
+    concept: concept('draft', kept),
     fields: { text: { type: 'string' } },
-    update: true,
   },
 });
 

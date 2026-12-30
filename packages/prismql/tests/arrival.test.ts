@@ -1,5 +1,5 @@
 /** The current versions are everything seen, less everything superseded, in whatever order records arrive. */
-import type { Rec } from '@cosys/meta';
+import { versioned, type Rec } from '@cosys/meta';
 import { expect, it } from 'vitest';
 
 import { hash } from './fixture.test-util.ts';
@@ -7,9 +7,13 @@ import { clientOf, defineSchema, Engine, memoryStore } from '../src/index.ts';
 
 const schema = defineSchema({
   plan: {
-    concept: { name: 'plan', version: 1, metatype: 'organisational', archetype: 'categorical' },
+    concept: {
+      name: 'plan',
+      version: 1,
+      metatype: 'organisational',
+      archetype: versioned('categorical'),
+    },
     fields: { goal: { type: 'string' } },
-    update: true,
   },
 });
 const rec = (id: string, stamp: number, ...old: string[]): Rec => ({

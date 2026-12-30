@@ -373,12 +373,15 @@ export class SealedLog {
             endsAtRequest: true,
             signs: {
                 author: this.signer?.author ?? null,
-                add: async (draft) => {
-                    const [id = ''] = await this.append([draft]);
-                    const [added] = await this.scan({ ids: [id] });
-                    if (!added)
-                        throw new PenError(`${id} was added and is not held`);
-                    return added;
+                add: async (drafts) => {
+                    const ids = await this.append(drafts);
+                    const held = new Map((await this.scan({ ids })).map((r) => [r.id, r]));
+                    return ids.map((id) => {
+                        const added = held.get(id);
+                        if (!added)
+                            throw new PenError(`${id} was added and is not held`);
+                        return added;
+                    });
                 },
             },
             append: (records) => this.inTurn(async () => {

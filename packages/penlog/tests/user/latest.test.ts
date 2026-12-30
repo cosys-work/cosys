@@ -1,5 +1,6 @@
 /** The current versions, awaited once or followed, over each place that keeps records. */
 import { generateSigningKey, sha256Hex } from '@cosys/crypto';
+import { versioned } from '@cosys/meta';
 import { clientOf, defineSchema, Engine, Latest, memoryStore, type HasStore } from '@cosys/prismql';
 import Database from 'better-sqlite3';
 import { ledgerSql, sqlStore } from '@cosys/prismql';
@@ -10,9 +11,13 @@ import { memoryEngine, memoryVault, PenLog, signerOf } from '../../src/index.ts'
 const signer = signerOf(generateSigningKey());
 const schema = defineSchema({
   plan: {
-    concept: { name: 'plan', version: 1, metatype: 'organisational', archetype: 'categorical' },
+    concept: {
+      name: 'plan',
+      version: 1,
+      metatype: 'organisational',
+      archetype: versioned('categorical'),
+    },
     fields: { goal: { type: 'string' } },
-    update: true,
   },
   note: {
     concept: { name: 'note', version: 1, metatype: 'organisational', archetype: 'categorical' },

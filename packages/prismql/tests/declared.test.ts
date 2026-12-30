@@ -30,7 +30,6 @@ const schema = defineSchema({
       },
       fields: { name: text() },
     }),
-    update: true,
   },
   reading: concept({
     ...{
@@ -73,11 +72,11 @@ it('takes what the builders of @cosys/meta make, with its types', async () => {
     },
   });
   expect(made.kind).toBe('effect');
-  // @ts-expect-error there is no such unit
   const bad = await db.reading.create({
     data: {
       entity: 'p:1',
       value: 6,
+      // @ts-expect-error there is no such unit
       unit: 'stone',
       person: { connect: { id: 'x' } },
     },

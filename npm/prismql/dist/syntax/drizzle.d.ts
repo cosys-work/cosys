@@ -1,16 +1,18 @@
 /**
  * Drizzle's queries as JSON. It is the one `db.query` takes (relational queries, version 2):
  * `{ reading: { findMany: { where: { glucose: { gte: 180 } }, with: { patient: true } } } }`. Beside it stand
- * the builder's `select`, `insert`, `$count`, and `update` and `delete` of one record by its id.
+ * the builder's `select`, `insert`, `$count`, `update`, and `delete` of one record by its id. An `update` by `id` alone replaces
+ * that version. By any other filter it is `updateMany`, and an `insert` with `onConflictDoUpdate` is `upsert`.
  *
  * A filter means what it means in SQL: a comparison with a field that has no value is neither true
  * nor false, so `ne` and `NOT` pass over records without one.
  *
  * @module
  */
-import type { Body, Column, Columns, Data, Marks as RowMarks, Num, Numbers, Relations, Target, Value } from '../client.js';
+import type { Body, Column, Columns, Data, IfUpsert, Marks as RowMarks, Num, Numbers, Relations, Target, Value } from '../client.js';
+import type { ManyOutcome, UpsertOutcome, WriteOutcome } from '../engine.js';
 import { type ReadOptions } from '../request.js';
-import { type Model, type Schema } from '../schema.js';
+import { type Model, type Schema, type VersionedModel } from '../schema.js';
 import { type Asked } from './shape.js';
 type FieldTests<V> = {
     eq?: V;
@@ -92,13 +94,16 @@ export type DrizzleCalls<S extends Schema, M extends Model> = {
         values: {
             entity: string;
         } & Data<M>;
-    };
-} & (M extends {
-    update: true;
-} ? {
+    } & IfUpsert<M, {
+        onConflictDoUpdate?: {
+            target: 'entity';
+            set: Partial<Data<M>>;
+        };
+    }>;
+} & (M extends VersionedModel ? {
     update?: {
         set: Partial<Data<M>>;
-        where: OneId;
+        where: DrizzleWhere<S, M>;
     };
 } : unknown) & (M extends {
     delete: true;
@@ -152,6 +157,12 @@ export type DrizzleAnswer<S extends Schema, M extends Model, Op, A, O> = Op exte
 } : DrizzleRow<S, M, unknown>)[] : Op extends 'delete' ? {
     id: string;
 } : DrizzleRow<S, M, unknown>;
+/** What a write answers. An `update` by one id, and an `insert` with nothing to update, add one record. */
+export type DrizzleWrote<S extends Schema, M extends Model, Op, A> = Op extends 'update' ? A extends {
+    where: infer W;
+} ? [keyof W] extends ['id'] ? W extends OneId ? WriteOutcome<DrizzleRow<S, M, unknown>> : ManyOutcome : ManyOutcome : never : A extends {
+    onConflictDoUpdate: object;
+} ? UpsertOutcome<DrizzleRow<S, M, unknown>> : WriteOutcome<DrizzleRow<S, M, unknown>>;
 /** Drizzle's JSON as a PrismQL request. What it leaves as it is, `parseRequest` judges. */
 export declare function drizzleRequest(schema: Schema, json: unknown, options: ReadOptions): Asked;
 export {};

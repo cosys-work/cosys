@@ -34,6 +34,8 @@ const STATUS: Readonly<Record<HttpCode, number>> = {
   'no-such-operation': 404,
   'not-held': 404,
   'not-a-post': 405,
+  forked: 409,
+  deleted: 410,
   'outside-close': 409,
   'conflicting-commitments': 409,
   'already-attested': 409,
@@ -49,6 +51,8 @@ export function statusOf(o: Outcome): number {
       return 200;
     case 'effect':
       return 201;
+    case 'effects':
+      return o.records.length > 0 ? 201 : 200;
     // The answer needs something the server lacks, and the body says what would settle it.
     case 'deferral':
       return 409;

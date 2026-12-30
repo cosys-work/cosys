@@ -41,7 +41,11 @@ export interface EngineOptions<S extends Schema> {
     readonly authentic: (r: Rec) => Awaitable<boolean>;
 }
 /** Why a request was refused, for a program to act on. */
-export type RefusalCode = 'bad-request' | 'not-allowed' | 'not-held' | 'no-seal-rule' | 'outside-close' | 'conflicting-commitments' | 'not-a-signer' | 'already-attested';
+export type RefusalCode = 'bad-request' | 'not-allowed' | 'not-held'
+/** An entity has more than one current version, and nobody said which to replace. */
+ | 'forked'
+/** The entity was deleted, and this does not bring it back. */
+ | 'deleted' | 'no-seal-rule' | 'outside-close' | 'conflicting-commitments' | 'not-a-signer' | 'already-attested';
 /** A request that was refused: its code, and the reason in words. */
 export interface Refusal {
     readonly kind: 'refusal';
@@ -100,8 +104,36 @@ export type WriteOutcome<T = Row> = {
     /** The subjects that settle whether this record holds its unique value or counts in its sum. */
     readonly awaits: readonly string[];
 } | Refusal;
+/** One new version: its id, and the id of the version it replaces. */
+export interface Replaced {
+    readonly id: string;
+    readonly replaces: string;
+}
+/**
+ * What `updateMany` gives: a new version for each current one that matched among the records in `cut`, which is what this
+ * device held. A version that has not come yet may match as well, so this never says that everything was changed.
+ */
+export type ManyOutcome = {
+    readonly kind: 'effects';
+    readonly standing: 'as-held';
+    readonly records: readonly Rec[];
+    readonly value: readonly Replaced[];
+    readonly cut: HeldCut;
+    readonly closed?: readonly string[];
+    /** Only when the store failed after it had written some: the versions that matched and were not replaced. */
+    readonly unwritten?: readonly string[];
+} | Refusal;
+/** What `upsert` gives: the record it added, and whether it is the first here or a new version, by the records in `cut`. */
+export type UpsertOutcome<T = Row> = (Extract<WriteOutcome<T>, {
+    kind: 'effect';
+}> & {
+    readonly standing: 'as-held';
+    readonly did: 'create' | 'update';
+    readonly cut: HeldCut;
+    readonly closed?: readonly string[];
+}) | Refusal;
 /** What any request gives. */
-export type Outcome = ReadOutcome | WriteOutcome;
+export type Outcome = ReadOutcome | WriteOutcome | ManyOutcome | UpsertOutcome;
 /** Which records from elsewhere were let in, and why each of the others was not. */
 export interface Admitted {
     readonly admitted: readonly string[];
@@ -136,6 +168,7 @@ export declare class Engine<const S extends Schema = Schema> {
     private read;
     /** Names a set of records. The set that was read before is named once. */
     private digestOf;
+    private cutOf;
     private asHeld;
     private underClose;
     private chosen;
@@ -188,9 +221,14 @@ export declare class Engine<const S extends Schema = Schema> {
     private writerRefusal;
     private append;
     private write;
+    /** Adds records of one concept in one call to the store. Where it fails having kept some, `kept` is told which. */
+    private writeAll;
     private effect;
     private create;
     private update;
+    /** Every one is judged before the first is written, and one that is refused refuses them all. */
+    private updateMany;
+    private upsert;
     private end;
     private rowsToChange;
     /** Writes a commitment and the caller's attestation to it. */

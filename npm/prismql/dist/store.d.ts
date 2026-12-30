@@ -55,8 +55,8 @@ export interface Store {
 export interface SigningStore {
     /** The one key that writes here, or `null` where nothing can be written. */
     readonly author: string | null;
-    /** Adds one record, and gives it back with the id and author it now has. */
-    add(record: Omit<Rec, 'id' | 'author'>): Promise<Rec>;
+    /** Adds records, all or none, and gives them back in the same order with the ids and the author they now have. */
+    add(records: readonly Omit<Rec, 'id' | 'author'>[]): Promise<Rec[]>;
 }
 /** What PrismQL can be given to keep its records in: a store, or anything that has one, as every open PenLog does. */
 export type HasStore = Store | {

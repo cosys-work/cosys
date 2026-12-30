@@ -11,10 +11,10 @@
 import { check, conceptKey, EPOCH, GRANT, targets, PenError, PenLog, } from '@cosys/meta';
 import { conceptsRead, covers, needOf, scopeOf, } from './calm.js';
 import { ballotOf, commitmentRefusal, conflicts, counting, rulesOf, scopeOfClose, signersOf, subjectOf, } from './commitment.js';
-import { aggregates, asksFor, evaluate, Held, isClosed, isRow, pairOf, rowOf, } from './evaluate.js';
+import { aggregates, asksFor, evaluate, Held, isClosed, isRow, matching, pairOf, rowOf, } from './evaluate.js';
 import { canonicalJson } from './json.js';
 import { ALL, EVERYTHING, parseRequest, RequestError, } from './request.js';
-import { ATTEST, bodyRefusal, COMMITMENT, hasLater, modelOf, SchemaError, } from './schema.js';
+import { ATTEST, bodyRefusal, COMMITMENT, hasLater, isVersioned, modelOf, SchemaError, } from './schema.js';
 import { storeOf } from './store.js';
 /**
  * The access check of `@cosys/meta` over a log of grants, `read` and `write` being relations of the entity. The log is one in memory, or a
@@ -83,6 +83,10 @@ export class Engine {
                     return await this.create(key, r.concept, r.args);
                 case 'update':
                     return await this.update(key, r.concept, r.args);
+                case 'updateMany':
+                    return await this.updateMany(key, r.concept, r.args);
+                case 'upsert':
+                    return await this.upsert(key, r.concept, r.args);
                 case 'delete':
                     return await this.end(key, r.concept, r.args);
                 default:
@@ -129,19 +133,22 @@ export class Engine {
         this.digests.set(records, digest);
         return digest;
     }
-    async asHeld(key, r, need) {
+    cutOf(from) {
         const digestOf = (records) => this.digestOf(records);
+        return {
+            size: from instanceof Held ? from.count : from.length,
+            // Naming the set takes all of it, so that is done for whoever looks.
+            get digest() {
+                return digestOf(from instanceof Held ? from.seen : from);
+            },
+        };
+    }
+    async asHeld(key, r, need) {
         const respond = (value, from) => ({
             kind: 'response',
             standing: 'as-held',
             value,
-            cut: {
-                size: from instanceof Held ? from.count : from.length,
-                // Naming the set takes all of it, so that is done for whoever looks.
-                get digest() {
-                    return digestOf(from instanceof Held ? from.seen : from);
-                },
-            },
+            cut: this.cutOf(from),
             ...(from instanceof Held && behind(from)),
         });
         if (need.standing === 'commitment' && need.kind === 'order') {
@@ -498,15 +505,30 @@ export class Engine {
             changed();
     }
     async write(content) {
-        const stamped = { ...content, stamp: this.stamp() };
+        return (await this.writeAll([content]))[0];
+    }
+    /** Adds records of one concept in one call to the store. Where it fails having kept some, `kept` is told which. */
+    async writeAll(contents, kept) {
+        if (contents.length === 0)
+            return [];
+        const stamped = contents.map((x) => ({ ...x, stamp: this.stamp() }));
         const { signs } = this.store;
-        if (signs && stamped.concept !== COMMITMENT && stamped.concept !== ATTEST) {
-            const { author: _, ...said } = stamped;
-            return signs.add(said);
+        const { concept } = stamped[0];
+        if (signs && concept !== COMMITMENT && concept !== ATTEST)
+            return signs.add(stamped.map(({ author: _, ...said }) => said));
+        const records = stamped.map((x) => ({ id: this.idOf(x), ...x }));
+        try {
+            await this.append(records);
         }
-        const r = { id: this.idOf(stamped), ...stamped };
-        await this.append([r]);
-        return r;
+        catch (e) {
+            const held = kept && (await this.store.scan({ ids: records.map((x) => x.id) }));
+            if (!held?.length)
+                throw e;
+            for (const changed of this.watchers)
+                changed();
+            kept?.(held);
+        }
+        return records;
     }
     effect(concept, r) {
         const m = modelOf(this.schema, concept);
@@ -562,21 +584,90 @@ export class Engine {
             const base = found[0];
             if (found.some((x) => x.entity !== base.entity))
                 return refuse('bad-request', 'args.where: the records are about different entities');
-            const { body: changed, refs: named } = split(m, a.data);
-            const roles = new Set(named.map((x) => x.role));
-            const refs = [
-                ...base.refs.filter((x) => x.role !== 'supersedes' && !roles.has(x.role)),
-                ...named,
-                ...ids.map((target) => ({ role: 'supersedes', target })),
-            ];
-            const body = { ...base.body, ...changed };
-            return this.effect(concept, await this.write({
-                concept: base.concept,
-                author: key,
-                entity: base.entity,
-                refs,
-                body,
-            }));
+            const next = versionOf(m, key, base, ids, a.data);
+            return 'kind' in next ? next : this.effect(concept, await this.write(next));
+        });
+    }
+    /** Every one is judged before the first is written, and one that is refused refuses them all. */
+    updateMany(key, concept, { where = {}, data }) {
+        return this.alone(async () => {
+            const m = modelOf(this.schema, concept);
+            const other = this.writerRefusal(key);
+            if (other)
+                return other;
+            const held = await this.gather(key, { op: 'findMany', concept, args: { where } });
+            // One for each, so that where an entity has two current versions it still has two.
+            const current = matching(held, m, where, true);
+            const next = [];
+            const may = new Map();
+            for (const base of current) {
+                const { entity } = base;
+                if (!may.has(entity))
+                    may.set(entity, await this.o.access.may(key, 'write', entity));
+                if (!may.get(entity))
+                    return refuse('not-allowed', `this key may not write ${entity}`);
+                const made = versionOf(m, key, base, [base.id], data);
+                if ('kind' in made)
+                    return made;
+                next.push(made);
+            }
+            let some;
+            const all = await this.writeAll(next, (kept) => {
+                some = new Set(kept.map((x) => x.id));
+            });
+            const pairs = all.map((r, i) => ({ id: r.id, replaces: current[i].id }));
+            const isIn = (id) => some?.has(id) ?? true;
+            return {
+                kind: 'effects',
+                standing: 'as-held',
+                records: all.filter((r) => isIn(r.id)),
+                value: pairs.filter((x) => isIn(x.id)),
+                cut: this.cutOf(held),
+                ...behind(held),
+                ...(some && { unwritten: pairs.filter((x) => !isIn(x.id)).map((x) => x.replaces) }),
+            };
+        });
+    }
+    upsert(key, concept, { where: { entity }, create, update }) {
+        return this.alone(async () => {
+            const m = modelOf(this.schema, concept);
+            const other = this.writerRefusal(key);
+            if (other)
+                return other;
+            // Which of the two it does tells whether something is held, so only a key that may read it is answered.
+            for (const ability of ['read', 'write'])
+                if (!(await this.o.access.may(key, ability, entity)))
+                    return refuse('not-allowed', `this key may not ${ability} ${entity}`);
+            const { body, refs } = split(m, create);
+            const why = bodyRefusal(m, body);
+            if (why)
+                return refuse('bad-request', `args.create: ${why}`);
+            const held = await this.gather(key, { op: 'findMany', concept, args: { where: { entity } } });
+            const rows = matching(held, m, { entity }, false);
+            const current = rows.filter((x) => held.isLive(x));
+            const [base, ...more] = current;
+            if (more.length > 0)
+                return refuse('forked', `${entity} has ${current.length} current versions: ${current.map((x) => x.id).join(', ')}. Update one, and name the others in alsoReplaces`);
+            if (!base) {
+                const no = goneRefusal(held, m, entity, rows);
+                if (no)
+                    return no;
+            }
+            const next = base
+                ? versionOf(m, key, base, [base.id], update)
+                : { concept: conceptKey(m.concept), author: key, entity, refs, body };
+            if ('kind' in next)
+                return next;
+            const effect = this.effect(concept, await this.write(next));
+            if (effect.kind === 'refusal')
+                return effect;
+            return {
+                ...effect,
+                standing: 'as-held',
+                did: base ? 'update' : 'create',
+                cut: this.cutOf(held),
+                ...behind(held),
+            };
         });
     }
     end(key, concept, { where: { id }, request }) {
@@ -961,6 +1052,37 @@ function split(m, data) {
     }
     return { body, refs };
 }
+/** What a new version of `base` says: all that it said, with the changes, in place of the versions named. */
+function versionOf(m, author, base, replaces, data) {
+    const { body: changed, refs: named } = split(m, data);
+    const roles = new Set(named.map((x) => x.role));
+    const refs = [
+        ...base.refs.filter((x) => x.role !== 'supersedes' && !roles.has(x.role)),
+        ...named,
+        ...replaces.map((target) => ({ role: 'supersedes', target })),
+    ];
+    const body = { ...base.body, ...changed };
+    // What is held may have been written under another schema.
+    const why = bodyRefusal(m, body);
+    return why
+        ? refuse('bad-request', `the new version of ${base.id}: ${why}`)
+        : { concept: base.concept, author, entity: base.entity, refs, body };
+}
+/** Why an entity without a current version is not new here, or `null`. `rows` are the versions of it that are held. */
+function goneRefusal(held, m, entity, rows) {
+    const ids = new Set(rows.map((x) => x.id));
+    const key = conceptKey(m.concept);
+    const isEnded = rows.some((x) => held.later(x, 'retracts').length > 0) ||
+        // A deletion may come before what it ends.
+        held.records.some((x) => x.concept === key &&
+            x.entity === entity &&
+            targets(x, 'retracts').some((id) => !ids.has(id)));
+    if (isEnded)
+        return refuse('deleted', `${entity} was deleted: create it again if it is to be back`);
+    return rows.length > 0
+        ? refuse('not-allowed', `the current version of ${entity} is closed to this device`)
+        : null;
+}
 function refsRefusal(m, r) {
     const ones = Object.values(m.relations ?? {}).filter((x) => x.kind === 'one');
     const count = (role) => targets(r, role).length;
@@ -982,7 +1104,7 @@ function refsRefusal(m, r) {
     for (const { role } of r.refs) {
         if (role === 'asks' && m.asks)
             continue;
-        if (role === 'supersedes' && m.update)
+        if (role === 'supersedes' && isVersioned(m))
             continue;
         if (!ones.some((x) => x.role === role))
             return `role ${role} is not one of ${r.concept}`;

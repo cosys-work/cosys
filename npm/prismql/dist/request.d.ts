@@ -97,6 +97,21 @@ export interface UpdateArgs {
     };
     readonly data: Readonly<Record<string, unknown>>;
 }
+/** What `updateMany` takes. It adds a new version of each current one that matches. */
+export interface UpdateManyArgs {
+    readonly where?: Where;
+    readonly data: Readonly<Record<string, unknown>>;
+    /** Always `true`: it acts on what this device holds now, which may not be all there is. */
+    readonly asHeld: true;
+}
+/** What `upsert` takes. It adds a new version of the entity's current one, or its first. */
+export interface UpsertArgs {
+    readonly where: {
+        readonly entity: string;
+    };
+    readonly create: Readonly<Record<string, unknown>>;
+    readonly update: Readonly<Record<string, unknown>>;
+}
 /** What `delete` takes. It adds a record that ends the one named. */
 export interface DeleteArgs {
     readonly where: {
@@ -130,6 +145,14 @@ export type Request = {
     readonly op: 'update';
     readonly concept: string;
     readonly args: UpdateArgs;
+} | {
+    readonly op: 'updateMany';
+    readonly concept: string;
+    readonly args: UpdateManyArgs;
+} | {
+    readonly op: 'upsert';
+    readonly concept: string;
+    readonly args: UpsertArgs;
 } | {
     readonly op: 'delete';
     readonly concept: string;

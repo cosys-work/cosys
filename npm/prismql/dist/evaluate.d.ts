@@ -107,6 +107,8 @@ export declare function rowOf(h: Held, m: Model, r: Rec, marked: boolean, live?:
  * sum of one sign, a greatest and a least are given as `atLeast` or `atMost`.
  */
 export declare function aggregates(m: Model, rs: readonly Rec[], a: AggregateArgs, free: boolean): Record<string, unknown>;
+/** The records of a concept that pass a filter, in canonical order: the current ones when `live`. */
+export declare function matching(h: Held, m: Model, where: Where, live: boolean): readonly Rec[];
 /** The answer to a read over the records held. `free` marks aggregates as bounds. */
 export declare function evaluate(h: Held, r: ReadRequest, free: boolean): unknown;
 export {};

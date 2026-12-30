@@ -14,17 +14,19 @@ import type {
   Column,
   Columns,
   Data,
+  IfUpsert,
   Num,
   Marks as RowMarks,
   OrderedTests,
   Relations,
   Target,
   UniqueWhere,
+  UpsertOf,
   Value,
 } from '../client.ts';
 import { fail, list, object } from '../guard.ts';
 import { columnOf, type ReadOptions, type Request, type Scalar } from '../request.ts';
-import { modelOf, type Model, type Relation, type Schema } from '../schema.ts';
+import { modelOf, type Model, type Relation, type Schema, type VersionedModel } from '../schema.ts';
 import { includeOf, partOf, present, type Asked, type Part } from './shape.ts';
 
 type TestOf<V, Null> =
@@ -86,14 +88,17 @@ export type PrismaCalls<S extends Schema, M extends Model> = {
   aggregate?: Folds<S, M>;
   groupBy?: Folds<S, M> & { by: readonly Column<M>[] };
   create?: { data: { entity: string } & Data<M> };
-} & (M extends { update: true }
+} & (M extends VersionedModel
   ? {
       update?: {
         where: { id: string; alsoReplaces?: readonly string[] };
         data: Partial<Data<M>>;
       };
+      /** `asHeld: true` goes here or in the options beside the query. */
+      updateMany?: { where?: PrismaWhere<S, M>; data: Partial<Data<M>>; asHeld?: true };
     }
   : unknown) &
+  IfUpsert<M, { upsert?: UpsertOf<M> }> &
   (M extends { delete: true }
     ? { delete?: { where: { id: string } } }
     : M extends { delete: string }
@@ -281,6 +286,7 @@ export function prismaRequest(schema: Schema, json: unknown, options: ReadOption
     }
     case 'aggregate':
     case 'groupBy':
+    case 'updateMany':
       return request(op, { ...a, where: filter() });
     default:
       return request(op, a);

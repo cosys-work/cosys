@@ -89,6 +89,20 @@ const OTHERS: readonly Request[] = [
     args: { where: { id: 'x', alsoReplaces: ['y'] }, data: { name: 'b' } },
   },
   {
+    op: 'updateMany',
+    concept: 'person',
+    args: { where: { name: { startsWith: 'a' } }, data: { name: 'b' }, asHeld: true },
+  },
+  {
+    op: 'upsert',
+    concept: 'note',
+    args: {
+      where: { entity: 'e:1' },
+      create: { text: 'a', about: { connect: { id: 'x' } } },
+      update: { text: 'b' },
+    },
+  },
+  {
     op: 'aggregate',
     concept: 'stock',
     args: { where: { entity: 'e:1' }, _count: true, _sum: { change: true } },
@@ -104,9 +118,9 @@ describe('operations', () => {
   it('leaves out what a concept does not allow', () => {
     const ids = operationsOf(schema).map((o) => o.id);
     expect(ids).toContain('person.update');
-    expect(ids).not.toContain('reading.update');
+    for (const op of ['update', 'updateMany', 'upsert']) expect(ids).not.toContain(`reading.${op}`);
     expect(ids).not.toContain('stock.delete');
-    expect(ids).toHaveLength(Object.keys(schema).length * (OPS.length - 2) + 3 + 2);
+    expect(ids).toHaveLength(Object.keys(schema).length * (OPS.length - 4) + 3 * 3 + 2);
     expect(Object.keys(document.paths)).toEqual(operationsOf(schema).map((o) => o.path));
   });
 

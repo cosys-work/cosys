@@ -15,6 +15,7 @@ import Database from 'better-sqlite3';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { sha256Hex } from '@cosys/crypto';
+import { versioned } from '@cosys/meta';
 import { clientOf, defineSchema, drizzleRunner, Engine, ledgerSql, sqlStore } from '@cosys/prismql';
 
 // Who signs when an answer needs a commitment: two of three.
@@ -23,9 +24,9 @@ const about = { version: 1, metatype: 'organisational' } as const;
 
 const schema = defineSchema({
   patient: {
-    concept: { ...about, name: 'patient', archetype: 'categorical' },
+    // Its records have versions: a later one may replace an earlier.
+    concept: { ...about, name: 'patient', archetype: versioned('categorical') },
     fields: { name: { type: 'string' } },
-    update: true, // a later record may replace one
     seal,
   },
   reading: {
@@ -114,9 +115,56 @@ await ana.reading.aggregate(december);
 `commit` signs with a key this device holds. In an app each signer runs it on their own device, and the
 records travel between them.
 
+## Versions
+
+A concept has versions when its archetype is `versioned`, from `@cosys/meta`. Only such a concept has `update`, `updateMany`, `upsert`
+and `latest`. Each of the three writes a new version that names the one before it. The past values stay, and `versions: 'all'` shows
+them. The current versions are all that this device holds, less those that another one held here replaces or a deletion ended.
+
+```ts
+const gita = await ana.patient.upsert({
+  where: { entity: 'p:7' },
+  create: { name: 'Gita' },
+  update: { name: 'Gita Rai' },
+});
+// => { kind: 'effect', standing: 'as-held', did: 'create', value: { name: 'Gita' } }
+
+await ana.patient.updateMany({
+  where: { name: { startsWith: 'Gita' } },
+  data: { name: 'Gita Rana' },
+  asHeld: true,
+});
+// => { kind: 'effects', standing: 'as-held', value: [{}], cut: {} }
+
+if (gita.kind === 'effect')
+  await bina.patient.update({ where: { id: gita.value.id }, data: { name: 'Geeta' } });
+await ana.patient.upsert({
+  where: { entity: 'p:7' },
+  create: { name: 'Gita' },
+  update: { name: 'Gita K' },
+});
+// => { kind: 'refusal', code: 'forked' }
+```
+
+The last one is refused because Bina changed a version that had been replaced already, so there are two current ones. Nothing here
+picks between them. One `update` settles it, by naming one in `id` and the others in `alsoReplaces`.
+
+- `updateMany` acts on the current versions this device holds that match, so it asks for `asHeld: true`. It writes one new version for
+  each, and a fork stays a fork. When one would be refused it writes none. The answer gives the pairs of new and replaced ids, and
+  the `cut` it was read from. A version that has not arrived may match as well.
+- `upsert` goes by the entity alone. With no version held it creates, with one it updates, and with more it refuses and names them. Two
+  devices that have not met can both create. Then both first versions stand, until one update replaces both.
+- An entity that was deleted is not brought back by `upsert`: the refusal is `deleted`. To start again, `create`. A redacted first
+  version no longer says whom it was about, so there `upsert` creates.
+- A concept with a `unique` field has no `upsert`, since a signed choice says who holds the value. Create, then settle it.
+- PenLog and the store in memory add a batch whole or not at all. Over your own two tables a long batch takes several statements, so
+  give `sqlStore` a runner inside a transaction. Without one, when the database fails midway, `records` has what was written and
+  `unwritten` names the versions that were not replaced. Running the same `updateMany` again would also change those already written, if
+  they still match.
+
 ## The latest versions, once or as they change
 
-A concept with `update` also has `latest`: its current versions, from what this device holds. It is a promise and a stream in one.
+A versioned concept also has `latest`: its current versions, from what this device holds. It is a promise and a stream in one.
 
 ```ts
 const latest = ana.patient.latest({ where: { entity: 'p:9' } });
@@ -187,9 +235,9 @@ const sum = await ana.stock.aggregate(left);
   over such records.
 - Store the change, and let `_sum` give the total. `stock` above has `change` and no field for what is left.
 - Give a new state its own concept, related to what it is about: a `delivery` that names its `order`. "Which orders were
-  delivered" is then `some`, which never waits. A `status` field would need `update`.
+  delivered" is then `some`, which never waits. A `status` field would need a versioned concept.
 - Keep `update` for a correction of something that was recorded wrong. The first version stays readable with `versions: 'all'`.
-- Leave `update` and `delete` out until a concept needs them. With either, its live rows wait for a close.
+- Make a concept versioned, or give it `delete`, only when it needs that. With either, its live rows wait for a close.
 - Leave out `updatedAt`, `deletedAt` and `isActive`. A record has its author and its time, and a later record says the rest.
 - To change what a concept holds, begin its next `version`. The earlier records keep the one they were written under.
 - Compute from rows with functions that only return a value, and append what they return. A write is one record made of its arguments, and
@@ -323,10 +371,10 @@ time, `requestOf(schema, syntax, json)` gives the request it means.
 
 Each is a part of its library, and what is left out is refused by name:
 
-| Syntax  | Read here                                                                                                                                                                                          |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Prisma  | the operations above, `findFirst`, `count`, `null`, `is`, `isNot`, and `select` inside a relation                                                                                                  |
-| Drizzle | `findMany` and `findFirst` with `where`, `columns`, `with`, `orderBy`, `limit`; `select` with `fields`, folds and `groupBy`; `$count`; `insert`, and `update` and `delete` of one record by its id |
+| Syntax  | Read here                                                                                                                                                                                                                                                                                              |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Prisma  | the operations above with `updateMany` and `upsert`, `findFirst`, `count`, `null`, `is`, `isNot`, and `select` inside a relation                                                                                                                                                                       |
+| Drizzle | `findMany` and `findFirst` with `where`, `columns`, `with`, `orderBy`, `limit`; `select` with `fields`, folds and `groupBy`; `$count`; `insert`, with `onConflictDoUpdate` on `entity` as `upsert`; `update` of one record by its id, or by a filter as `updateMany`; `delete` of one record by its id |
 
 - An answer is PrismQL's: a count is `{ atLeast: 2 }`, and a query that needs a commitment waits for it.
 - Drizzle's conditions mean what they mean in SQL, so `{ drift: { ne: 2 } }` passes over a record with no

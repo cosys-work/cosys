@@ -614,6 +614,11 @@ export function aggregates(
   return out;
 }
 
+/** The records of a concept that pass a filter, in canonical order: the current ones when `live`. */
+export function matching(h: Held, m: Model, where: Where, live: boolean): readonly Rec[] {
+  return h.among(m, where, live).filter((x) => matches(h, m, x, where, live));
+}
+
 /** The answer to a read over the records held. `free` marks aggregates as bounds. */
 export function evaluate(h: Held, r: ReadRequest, free: boolean): unknown {
   const m = modelOf(h.schema, r.concept) as Model;
@@ -624,8 +629,7 @@ export function evaluate(h: Held, r: ReadRequest, free: boolean): unknown {
     return found ? rowOf(h, m, found, true, false) : null;
   }
   const live = r.args.versions !== 'all';
-  const where = r.args.where ?? {};
-  const rows = h.among(m, where, live).filter((x) => matches(h, m, x, where, live));
+  const rows = matching(h, m, r.args.where ?? {}, live);
   if (r.op === 'aggregate') return aggregates(m, rows, r.args, free);
   if (r.op === 'groupBy') {
     const groups = new Map<string, Rec[]>();
