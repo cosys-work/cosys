@@ -10,6 +10,34 @@
  * @module
  */
 import type { Rec } from './macer.js';
+/** What `PenLog.open` takes, whichever package keeps the log. `@cosys/penlog` takes more, and types it. */
+export interface OpenOptions {
+    /** Judges every record before it is added: a reason to refuse it, or `null`. */
+    readonly door: (r: Rec) => unknown;
+    /** Where the log is kept, an engine of `@cosys/penlog`. Without one it is in memory, and gone with the program. */
+    readonly engine?: object;
+    /** Where the keys are kept. With one, each record is encrypted and signed. */
+    readonly vault?: object | null;
+}
+/** Which records to read: every key given must hold. */
+export interface OpenScan {
+    readonly concepts?: readonly string[];
+    readonly entities?: readonly string[];
+    readonly ids?: readonly string[];
+    /** Records with a ref to one of these. */
+    readonly targets?: readonly string[];
+}
+/**
+ * A log that is open, wherever it is kept. `PenLog.of(await log.scan({}))` is what it holds now, for the views,
+ * models and laws of this package.
+ */
+export interface OpenLog {
+    /** Whether its records are encrypted and signed. */
+    readonly sealed: boolean;
+    /** Adds records, all or none. A sealed log signs them itself, and gives each its author and id. */
+    append(records: readonly Rec[]): Promise<unknown>;
+    scan(scan: OpenScan): Promise<Rec[]>;
+}
 /**
  * A log written in pen: records are added and never changed or removed. Every write returns a new
  * log that holds every record the old one held.
@@ -26,6 +54,12 @@ export declare class PenLog<B = unknown> {
     private constructor();
     static empty<B = unknown>(): PenLog<B>;
     static of<B>(records: Iterable<Rec<B>>): PenLog<B>;
+    /**
+     * Opens a log that is kept. When the program has loaded `@cosys/penlog`, that package keeps it: on disk in the
+     * engine given, and sealed when a vault is given. Without it the log is in memory, and an engine
+     * or a vault is refused, since nothing here could use them.
+     */
+    static open(options: OpenOptions): Promise<OpenLog>;
     /**
      * A log a door takes a batch into: `append` adds in place, so each record of a set is checked
      * against what came before it without copying the held map per record. Its caller must not keep

@@ -13,6 +13,30 @@ For a coding agent: [`skills/cosys-meta/SKILL.md`](skills/cosys-meta/SKILL.md) h
 - **Laws**: `forAll` with a seed and shrinking, and `mergeLaws`, `orderFree`, `penLaw`,
   `monotoneView`, `naturality`, `doors`. Small generators are in `src/testing.ts`.
 
+`PenLog.of(records)` holds records in memory, and each write gives a new log. `PenLog.open` gives a log that is kept. When the program has loaded
+`@cosys/penlog`, that package keeps it on disk, and sealed if you give a vault. Otherwise it is in memory too, and an engine or a vault is refused.
+Either way these folds read it:
+
+```ts
+import { PenLog } from '@cosys/meta';
+
+const kept = await PenLog.open({
+  door: (r) => (r.author === 'mallory' ? 'not on the roll' : null),
+});
+await kept.append([
+  {
+    id: 'a',
+    concept: 'note@1',
+    author: 'ana',
+    stamp: 1,
+    entity: 'page:1',
+    refs: [],
+    body: 'hello',
+  },
+]);
+PenLog.of(await kept.scan({})).size; // => 1
+```
+
 ```ts
 import { gen, latestMerge, mergeLaws } from '@cosys/meta';
 

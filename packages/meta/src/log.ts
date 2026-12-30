@@ -12,6 +12,45 @@
 
 import type { Rec } from './macer.ts';
 
+/** What `PenLog.open` takes, whichever package keeps the log. `@cosys/penlog` takes more, and types it. */
+export interface OpenOptions {
+  /** Judges every record before it is added: a reason to refuse it, or `null`. */
+  readonly door: (r: Rec) => unknown;
+  /** Where the log is kept, an engine of `@cosys/penlog`. Without one it is in memory, and gone with the program. */
+  readonly engine?: object;
+  /** Where the keys are kept. With one, each record is encrypted and signed. */
+  readonly vault?: object | null;
+}
+
+/** Which records to read: every key given must hold. */
+export interface OpenScan {
+  readonly concepts?: readonly string[];
+  readonly entities?: readonly string[];
+  readonly ids?: readonly string[];
+  /** Records with a ref to one of these. */
+  readonly targets?: readonly string[];
+}
+
+/**
+ * A log that is open, wherever it is kept. `PenLog.of(await log.scan({}))` is what it holds now, for the views,
+ * models and laws of this package.
+ */
+export interface OpenLog {
+  /** Whether its records are encrypted and signed. */
+  readonly sealed: boolean;
+  /** Adds records, all or none. A sealed log signs them itself, and gives each its author and id. */
+  append(records: readonly Rec[]): Promise<unknown>;
+  scan(scan: OpenScan): Promise<Rec[]>;
+}
+
+/**
+ * Where `@cosys/penlog` puts its way to open a log when it is loaded. This package does not depend on it,
+ * and a program that holds two copies of this one still finds it.
+ */
+const KEEPER: unique symbol = Symbol.for('@cosys/penlog') as never;
+type Keeper = (options: OpenOptions) => Promise<OpenLog>;
+const keeper = (): Keeper | undefined => (globalThis as { [KEEPER]?: Keeper })[KEEPER];
+
 /**
  * A log written in pen: records are added and never changed or removed. Every write returns a new
  * log that holds every record the old one held.
@@ -37,6 +76,19 @@ export class PenLog<B = unknown> {
 
   static of<B>(records: Iterable<Rec<B>>): PenLog<B> {
     return PenLog.empty<B>().appendAll(records);
+  }
+
+  /**
+   * Opens a log that is kept. When the program has loaded `@cosys/penlog`, that package keeps it: on disk in the
+   * engine given, and sealed when a vault is given. Without it the log is in memory, and an engine
+   * or a vault is refused, since nothing here could use them.
+   */
+  static async open(options: OpenOptions): Promise<OpenLog> {
+    const keep = keeper();
+    if (keep) return keep(options);
+    if (options.engine || options.vault)
+      throw new PenError('import @cosys/penlog to keep a log in an engine or a vault');
+    return inMemory(options.door);
   }
 
   /**
@@ -67,7 +119,8 @@ export class PenLog<B = unknown> {
       for (const r of records) {
         const held = map.get(r.id);
         if (held) {
-          if (!sameRecord(held, r)) throw new PenError(`id ${r.id} already holds a different record`);
+          if (!sameRecord(held, r))
+            throw new PenError(`id ${r.id} already holds a different record`);
           continue;
         }
         map.set(r.id, r);
@@ -133,6 +186,34 @@ export class PenLog<B = unknown> {
   asOf(t: number): PenLog<B> {
     return PenLog.of(this.records().filter((r) => r.stamp <= t));
   }
+}
+
+function inMemory(door: OpenOptions['door']): OpenLog {
+  let log = PenLog.empty();
+  return {
+    sealed: false,
+    append: async (records) => {
+      // Its own copies: what a caller does to a record later does not reach the log.
+      const own = records.map((r) => JSON.parse(JSON.stringify(r)) as Rec);
+      for (const r of own) {
+        const no = door(r);
+        if (no !== null) throw new PenError(`${r.id} is refused: ${String(no)}`);
+      }
+      log = log.appendAll(own);
+    },
+    scan: async (s) =>
+      structuredClone(
+        log
+          .records()
+          .filter(
+            (r) =>
+              (s.concepts?.includes(r.concept) ?? true) &&
+              (s.entities?.includes(r.entity) ?? true) &&
+              (s.ids?.includes(r.id) ?? true) &&
+              (!s.targets || r.refs.some((x) => s.targets?.includes(x.target))),
+          ),
+      ),
+  };
 }
 
 /** Thrown when a write would put a different record under an id the log already holds. */

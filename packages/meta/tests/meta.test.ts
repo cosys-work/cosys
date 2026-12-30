@@ -456,3 +456,56 @@ describe('seal: witnessed time (PLAN M63-2)', () => {
     expect(sealCounts(lease, cosigned, stamped)).toEqual({ counts: true });
   });
 });
+
+describe('PenLog.open', () => {
+  const rec = (id: string, stamp: number, author = 'ana') => ({
+    id,
+    concept: 'note@1',
+    author,
+    stamp,
+    entity: 'page:1',
+    refs: [{ role: 'about', target: 't' }],
+    body: { says: id },
+  });
+  const door = (r: { author: string }) => (r.author === 'mallory' ? 'not on the roll' : null);
+
+  it('keeps a log in memory when nothing else can keep it', async () => {
+    const log = await PenLog.open({ door });
+    expect(log.sealed).toBe(false);
+    await log.append([rec('b', 2), rec('a', 1)]);
+    await log.append([rec('a', 1)]);
+    await expect(log.append([rec('c', 3), rec('d', 4, 'mallory')])).rejects.toThrow('d is refused');
+    await expect(log.append([rec('a', 9)])).rejects.toThrow(PenError);
+    expect((await log.scan({})).map((r) => r.id)).toEqual(['a', 'b']);
+    expect((await log.scan({ ids: ['b'], targets: ['t'], entities: ['page:1'] })).length).toBe(1);
+    expect(await log.scan({ concepts: [] })).toEqual([]);
+  });
+
+  it('holds its own copy of what it is given and gives', async () => {
+    const log = await PenLog.open({ door });
+    const mine = rec('a', 1);
+    await log.append([mine]);
+    mine.body.says = 'changed';
+    ((await log.scan({}))[0]?.body as { says: string }).says = 'changed';
+    expect((await log.scan({}))[0]?.body).toEqual({ says: 'a' });
+  });
+
+  it('refuses an engine or a vault that nothing here can use', async () => {
+    await expect(PenLog.open({ door, engine: {} })).rejects.toThrow('import @cosys/penlog');
+    await expect(PenLog.open({ door, vault: {} })).rejects.toThrow('import @cosys/penlog');
+  });
+
+  it('hands over to the package that keeps logs, once it is loaded', async () => {
+    const place = Symbol.for('@cosys/penlog');
+    const kept = { sealed: true, append: async () => {}, scan: async () => [] };
+    Object.defineProperty(globalThis, place, {
+      value: async () => kept,
+      configurable: true,
+    });
+    try {
+      expect(await PenLog.open({ door, engine: {} })).toBe(kept);
+    } finally {
+      Reflect.deleteProperty(globalThis, place);
+    }
+  });
+});
