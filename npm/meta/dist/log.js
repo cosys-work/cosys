@@ -112,6 +112,13 @@ export class PenLog {
         copy.sorted = this.sorted === null ? null : [...this.sorted];
         return copy;
     }
+    /**
+     * What an open log holds and this device can read, all of it or the part that `scan` asks for. A sealed record whose key is
+     * not here has no entity, and is left out.
+     */
+    static async held(log, scan = {}) {
+        return PenLog.of((await log.scan(scan)).filter((r) => r.entity !== ''));
+    }
     /** Set union by id: the join of two logs. */
     merge(other) {
         return this.appendAll(other.records());

@@ -8,10 +8,14 @@
  *
  * @module
  */
-import { canonical } from './log.js';
-/** The state after reading every record of the log, in canonical order. */
+import { canonical, PenLog } from './log.js';
+/**
+ * Does the work over a log in memory at once, and over an open one when its records are read. An open log can be of any kind,
+ * so every reader here takes whichever the program was given.
+ */
+const over = (log, work) => 'scan' in log ? PenLog.held(log).then((held) => work(held)) : work(log);
 export function run(m, log) {
-    return fold(m, log.records());
+    return over(log, (held) => fold(m, held.records()));
 }
 /** The state after reading `records` in the order given. */
 export function fold(m, records) {
@@ -36,10 +40,12 @@ export const viewOf = (m, project, name = m.name) => ({
     name,
     of: (records) => project(fold(m, [...records].sort(canonical))),
 });
-/** Read a view of a log. */
-export const read = (v, log) => v.of(log.records());
-/** Read a view as of record time `t` (ADR-37 §14): the cut, then the view. */
-export const readAsOf = (v, log, t) => v.of(log.asOf(t).records());
+export function read(v, log) {
+    return over(log, (held) => v.of(held.records()));
+}
+export function readAsOf(v, log, t) {
+    return over(log, (held) => v.of(held.asOf(t).records()));
+}
 /** Structural equality used when a view or merge gives none. */
 export const jsonEquals = (a, b) => JSON.stringify(normal(a)) === JSON.stringify(normal(b));
 const normal = (x) => {

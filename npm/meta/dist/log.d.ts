@@ -81,6 +81,11 @@ export declare class PenLog<B = unknown> {
      * log goes on growing. For an editable log the map is copied; an ordinary log needs no copy.
      */
     snapshot(): PenLog<B>;
+    /**
+     * What an open log holds and this device can read, all of it or the part that `scan` asks for. A sealed record whose key is
+     * not here has no entity, and is left out.
+     */
+    static held(log: OpenLog, scan?: OpenScan): Promise<PenLog>;
     /** Set union by id: the join of two logs. */
     merge(other: PenLog<B>): PenLog<B>;
     has(id: string): boolean;

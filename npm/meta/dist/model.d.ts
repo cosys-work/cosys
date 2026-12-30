@@ -9,7 +9,7 @@
  * @module
  */
 import type { Rec } from './macer.js';
-import { type PenLog } from './log.js';
+import { PenLog, type OpenLog } from './log.js';
 /** A box: an initial state, a step per record, and what it emits on that step. */
 export interface Model<S, B = unknown> {
     readonly name: string;
@@ -20,6 +20,7 @@ export interface Model<S, B = unknown> {
 }
 /** The state after reading every record of the log, in canonical order. */
 export declare function run<S, B>(m: Model<S, B>, log: PenLog<B>): S;
+export declare function run<S, B>(m: Model<S, B>, log: OpenLog): Promise<S>;
 /** The state after reading `records` in the order given. */
 export declare function fold<S, B>(m: Model<S, B>, records: readonly Rec<B>[]): S;
 /** The records a model emits reading a log, in order. */
@@ -34,8 +35,10 @@ export interface View<T, B = unknown> {
 /** A view read from a model's final state. */
 export declare const viewOf: <S, T, B>(m: Model<S, B>, project: (s: S) => T, name?: string) => View<T, B>;
 /** Read a view of a log. */
-export declare const read: <T, B>(v: View<T, B>, log: PenLog<B>) => T;
+export declare function read<T, B>(v: View<T, B>, log: PenLog<B>): T;
+export declare function read<T, B>(v: View<T, B>, log: OpenLog): Promise<T>;
 /** Read a view as of record time `t` (ADR-37 §14): the cut, then the view. */
-export declare const readAsOf: <T, B>(v: View<T, B>, log: PenLog<B>, t: number) => T;
+export declare function readAsOf<T, B>(v: View<T, B>, log: PenLog<B>, t: number): T;
+export declare function readAsOf<T, B>(v: View<T, B>, log: OpenLog, t: number): Promise<T>;
 /** Structural equality used when a view or merge gives none. */
 export declare const jsonEquals: (a: unknown, b: unknown) => boolean;
