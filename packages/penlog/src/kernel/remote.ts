@@ -10,6 +10,7 @@
 
 import { bytesToHex, hmacSha256, NONCE_BYTES, open, seal } from '@cosys/crypto';
 
+import { withoutEndSlashes } from './address.ts';
 import type { Takes } from './interest.ts';
 import { TileError } from './tile.ts';
 
@@ -80,7 +81,7 @@ const base64 = (bytes: Uint8Array): string => {
 /** A CouchDB database, by its URL. Each tile is a document with one attachment. */
 export function couchRemote(options: { readonly fetch: Fetch; readonly url: string }): Remote {
   const { fetch } = options;
-  const url = options.url.replace(/\/+$/, '');
+  const url = withoutEndSlashes(options.url);
   return {
     nameOf: same,
     list: async () => {
@@ -144,7 +145,7 @@ export function s3Remote(options: {
   readonly prefix?: string;
 }): Remote {
   const { fetch, prefix = 'tiles/' } = options;
-  const url = options.url.replace(/\/+$/, '');
+  const url = withoutEndSlashes(options.url);
   return {
     nameOf: same,
     list: async () => {

@@ -7,6 +7,7 @@
  * @module
  */
 
+import { withoutEndSlashes } from '../kernel/address';
 import type { Fetch } from '../kernel/remote';
 import { inOrder, type Graph, type GraphQuery } from './graph';
 
@@ -52,7 +53,7 @@ class Refused extends Error {
 /** A graph with `create`, which makes the database and what it holds. It can be called again. */
 export function typedbGraph(options: TypeDbOptions): Graph & { create(): Promise<void> } {
   const { fetch, database, user, password } = options;
-  const url = `${options.url.replace(/\/+$/, '')}/v1`;
+  const url = `${withoutEndSlashes(options.url)}/v1`;
   let token: Promise<string> | null = null;
 
   const send = async (path: string, body: unknown, bearer?: string): Promise<string> => {

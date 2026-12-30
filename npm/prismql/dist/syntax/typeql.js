@@ -9,7 +9,8 @@ import { fail, list, object, RequestError } from '../guard.js';
 const WRITES = ['insert', 'put', 'update', 'delete', 'define', 'undefine', 'redefine'];
 const STARTS = ['with', 'given', 'match'];
 const CLOSES = { '(': ')', '[': ']', '{': '}' };
-const PIECE = /(?:\s|#[^\n]*)+|"(?:[^"\\]|\\[^])*"|\$?[\p{L}\p{N}_][\p{L}\p{N}\p{M}_-]*|[^]/gu;
+/** Space, a string with the quote that closes it (empty when none does), a word, or any one character. */
+const PIECE = /(?:\s|#[^\n]*)+|"(?:[^"\\]|\\[^])*("?)|\$?[\p{L}\p{N}_][\p{L}\p{N}\p{M}_-]*|[^]/gu;
 /** A text that could be one question that reads, with a value for each name in its `given`. Only `parse` makes one. */
 export class Typeql {
     text;
@@ -33,7 +34,7 @@ export class Typeql {
         const open = [];
         const asked = new Set();
         let [clause, last] = ['', ';'];
-        for (const [w] of text.matchAll(PIECE)) {
+        for (const [w, closing] of text.matchAll(PIECE)) {
             if (/^[\s#]/.test(w))
                 continue;
             if (open.length === 0 && last === ';') {
@@ -43,7 +44,7 @@ export class Typeql {
                     fail('text', `${w} writes, and a question only reads`);
                 clause = w;
             }
-            if (w === '"')
+            if (closing === '')
                 fail('text', 'a string is not closed');
             const close = CLOSES[w];
             if (close !== undefined)

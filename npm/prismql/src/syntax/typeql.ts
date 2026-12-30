@@ -17,7 +17,8 @@ export type Given = Readonly<Record<string, Scalar>>;
 const WRITES = ['insert', 'put', 'update', 'delete', 'define', 'undefine', 'redefine'];
 const STARTS = ['with', 'given', 'match'];
 const CLOSES: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' };
-const PIECE = /(?:\s|#[^\n]*)+|"(?:[^"\\]|\\[^])*"|\$?[\p{L}\p{N}_][\p{L}\p{N}\p{M}_-]*|[^]/gu;
+/** Space, a string with the quote that closes it (empty when none does), a word, or any one character. */
+const PIECE = /(?:\s|#[^\n]*)+|"(?:[^"\\]|\\[^])*("?)|\$?[\p{L}\p{N}_][\p{L}\p{N}\p{M}_-]*|[^]/gu;
 
 /** A text that could be one question that reads, with a value for each name in its `given`. Only `parse` makes one. */
 export class Typeql {
@@ -42,7 +43,7 @@ export class Typeql {
     const open: string[] = [];
     const asked = new Set<string>();
     let [clause, last] = ['', ';'];
-    for (const [w] of text.matchAll(PIECE)) {
+    for (const [w, closing] of text.matchAll(PIECE)) {
       if (/^[\s#]/.test(w)) continue;
       if (open.length === 0 && last === ';') {
         if (clause === '' && !STARTS.includes(w))
@@ -50,7 +51,7 @@ export class Typeql {
         if (WRITES.includes(w)) fail('text', `${w} writes, and a question only reads`);
         clause = w;
       }
-      if (w === '"') fail('text', 'a string is not closed');
+      if (closing === '') fail('text', 'a string is not closed');
       const close = CLOSES[w];
       if (close !== undefined) open.push(close);
       else if (w === ')' || w === ']' || w === '}') {

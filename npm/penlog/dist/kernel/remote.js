@@ -8,6 +8,7 @@
  * @module
  */
 import { bytesToHex, hmacSha256, NONCE_BYTES, open, seal } from '@cosys/crypto';
+import { withoutEndSlashes } from './address.js';
 import { TileError } from './tile.js';
 const NAME = /^[0-9a-f]{64}$/;
 const same = (tile) => tile;
@@ -38,7 +39,7 @@ const base64 = (bytes) => {
 /** A CouchDB database, by its URL. Each tile is a document with one attachment. */
 export function couchRemote(options) {
     const { fetch } = options;
-    const url = options.url.replace(/\/+$/, '');
+    const url = withoutEndSlashes(options.url);
     return {
         nameOf: same,
         list: async () => {
@@ -93,7 +94,7 @@ const unescaped = (xml) => xml.replace(/&(amp|lt|gt|quot|apos);/g, (_, e) => ({ 
 /** A bucket on S3 or a store that speaks it. `url` is the bucket's, and `fetch` signs the request. */
 export function s3Remote(options) {
     const { fetch, prefix = 'tiles/' } = options;
-    const url = options.url.replace(/\/+$/, '');
+    const url = withoutEndSlashes(options.url);
     return {
         nameOf: same,
         list: async () => {

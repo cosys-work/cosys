@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { withoutEndSlashes } from '../kernel/address.js';
 import { inOrder } from './graph.js';
 /** What the database holds. */
 export const TYPEDB_SCHEMA = `define
@@ -32,7 +33,7 @@ class Refused extends Error {
 /** A graph with `create`, which makes the database and what it holds. It can be called again. */
 export function typedbGraph(options) {
     const { fetch, database, user, password } = options;
-    const url = `${options.url.replace(/\/+$/, '')}/v1`;
+    const url = `${withoutEndSlashes(options.url)}/v1`;
     let token = null;
     const send = async (path, body, bearer) => {
         const r = await fetch(`${url}${path}`, {

@@ -63,6 +63,9 @@ it('a text that could be no question that reads is not sent', async () => {
   expect(await why('match $r links (patient: $p];')).toMatch(/] stands where \)/);
   expect(await why('match not { $r isa reading;')).toMatch(/} is wanted at the end/);
   expect(await why('match $r has place "home;')).toMatch(/a string is not closed/);
+  expect(await why('match $r has place "home\\";')).toMatch(/a string is not closed/);
+  expect(await why('match $r has place "home\\')).toMatch(/a string is not closed/);
+  expect(await why(`match $r has place "${'\\"'.repeat(200_000)}`)).toMatch(/not closed/);
   for (const write of ['insert $x isa note;', 'delete $r;', 'update $r has a 1;', 'put $r isa a;'])
     expect(await why(`match $r isa reading; # then\n ${write}`)).toMatch(/only reads/);
   expect(await why('given $n: string; match $p has name == $n;')).toMatch(/\$n has no value/);
