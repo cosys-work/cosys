@@ -19,18 +19,21 @@ import { heads, versions } from './modes';
 import { changes, latest, windows, type Point } from './series';
 import type { Sql } from './sql';
 
+/** One field that an agent may see, and what it is told of it. */
 export interface FieldGuide {
   readonly type: 'number' | 'text' | 'boolean' | 'json';
   /** What it means, for the agent. */
   readonly about: string;
   readonly unit?: string;
 }
+/** One concept that an agent may see, and which of its fields. */
 export interface ConceptGuide {
   readonly about: string;
   /** By path into the body, with `.` between keys. A field that is not here is never shown or searched. */
   readonly fields: Readonly<Record<string, FieldGuide>>;
 }
 
+/** What the tools may show. An agent cannot widen any of it. */
 export interface ToolOptions {
   readonly log: Readable;
   /** What the agent may see, by concept key such as `reading@1`. */
@@ -47,11 +50,13 @@ export interface ToolOptions {
   readonly most?: number;
 }
 
+/** What a tool gives the agent. */
 export interface ToolResult {
   readonly isError: boolean;
   /** JSON for the agent; for an error, a sentence that says what to change. */
   readonly text: string;
 }
+/** One tool, in the form that MCP servers and model providers take. */
 export interface Tool {
   readonly name: string;
   readonly description: string;

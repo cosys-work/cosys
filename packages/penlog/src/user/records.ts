@@ -31,6 +31,7 @@ export interface Seen<Out> {
   readonly point: string | null;
 }
 
+/** The records of one kind, written and read with its types. `records` makes it. */
 export interface Records<In, Out> {
   /** Saves one, and gives its id. Give several to `addAll`, which saves them together or not at all. */
   add(d: DraftOf<In>): Promise<string>;

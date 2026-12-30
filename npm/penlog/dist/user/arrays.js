@@ -147,6 +147,7 @@ export function elementwise(f, ...given) {
     }
     return { shape, data };
 }
+/** Ordinary arithmetic: products added up, as in multiplying matrices. */
 export const SUM_PRODUCT = { zero: 0, plus: (a, b) => a + b, times: (a, b) => a * b };
 /** Shortest paths: a path's steps are added up, and the shortest one is kept. */
 export const MIN_SUM = { zero: Infinity, plus: Math.min, times: (a, b) => a + b };

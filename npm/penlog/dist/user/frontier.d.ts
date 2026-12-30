@@ -24,12 +24,15 @@ export declare function frontierIn(parts: readonly Part[], all: readonly Part[],
 };
 /** The records stamped by then, of a concept or of all. */
 export declare function byThen(log: Readable, concepts?: readonly string[], asOf?: number): Promise<Part[]>;
+/** What a column of a flat table holds. `real` is a number that may have a fraction. */
 export type FlatType = Column['type'] | 'real';
+/** A flat table: the names and types of its columns, and the cells of each row in that order. */
 export interface Flat {
     readonly columns: readonly (readonly [name: string, type: FlatType])[];
     /** One for each version, by entity and then by id. */
     readonly rows: readonly (readonly Cell[])[];
 }
+/** Which concept to export, as of when, and which versions of each entity. */
 export interface ExportQuery {
     readonly concept: string;
     /** Only records stamped at or before this. */

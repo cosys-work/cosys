@@ -18,6 +18,10 @@ import { PenLog } from './kernel/open';
 import type { SealedLog, SealedLogOptions } from './kernel/sealed';
 import { encryptedVault, sqlVault, vaultSql } from './kernel/vault';
 
+/**
+ * What `openFolder` needs. Only `key` and `kinds` are required. Without a `signer` nothing can be written,
+ * and without a `door` as well nothing is taken from others.
+ */
 export interface FolderOptions extends Partial<
   Pick<SealedLogOptions, 'signer' | 'door' | 'interest' | 'member' | 'nativeCheck' | 'memory'>
 > {

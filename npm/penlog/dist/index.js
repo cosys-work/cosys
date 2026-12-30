@@ -20,7 +20,7 @@ export * from './kernel/seals.js';
 export * from './kernel/kinds.js';
 export { signerOf } from './kernel/signed.js';
 export * from './user/plan.js';
-export * from './user/table.js';
+export { cutOf, existing, lostIn, only, shown, } from './user/table.js';
 export { edited } from './user/edit.js';
 export { Following } from './user/follow.js';
 export * from './user/sql.js';

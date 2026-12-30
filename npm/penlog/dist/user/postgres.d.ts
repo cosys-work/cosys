@@ -27,6 +27,10 @@ export interface VectorTable {
  * graph: for a log that holds much already, run it after the first `follow`, which is far quicker.
  */
 export declare function pgVectorSql(t: VectorTable): string[];
+/**
+ * Vectors of a plain `Log` copied into Postgres and searched there by pgvector's graph, for more of them than
+ * fit in memory. The table can be made again from the log at any time.
+ */
 export declare class PgVectors {
     private readonly log;
     private readonly run;

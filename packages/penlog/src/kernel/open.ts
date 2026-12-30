@@ -20,6 +20,11 @@ export interface PlainOptions extends LogOptions {
   readonly vault?: null;
 }
 
+/**
+ * How `PenLog.open` chooses the log to give: a vault makes it a `SealedLog`, and no vault makes it a `Log`.
+ * It throws a `PenError` when the engine already holds the other kind, but for a sealed log opened with
+ * `vault: null` to hold it unread.
+ */
 export interface OpensPenLog {
   /** With a vault: every record is encrypted under a key of its own and signed, and can be redacted. */
   open(options: SealedLogOptions): Promise<SealedLog>;
@@ -77,6 +82,10 @@ async function open(
 // `PenLog.open` in `@cosys/meta` looks here, so that neither package depends on being loaded first.
 Object.defineProperty(globalThis, Symbol.for('@cosys/penlog'), { value: open, configurable: true });
 
+/**
+ * The class to open a log with. It is the `PenLog` of `@cosys/meta`, whose own records stay in memory, and
+ * importing this package gives its `open` an engine to keep them in.
+ */
 export const PenLog: Omit<typeof InMemory, 'open' | 'prototype'> & OpensPenLog = InMemory as never;
 // eslint-disable-next-line @typescript-eslint/no-redeclare -- one name for the class and its type
 export type PenLog<B = unknown> = InMemory<B>;

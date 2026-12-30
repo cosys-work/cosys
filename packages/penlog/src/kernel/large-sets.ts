@@ -19,6 +19,10 @@ import { PenError } from '@cosys/meta';
 
 import type { Order } from './order.ts';
 
+/**
+ * The size of a set and a hash of it. Two sets with the same digest are the same, and nothing more has to be
+ * asked.
+ */
 export interface LargeSetHead {
   readonly size: number;
   /** One hash over the whole set. */
@@ -44,6 +48,7 @@ export interface LargeSetSource {
   idsUnder(beginnings: readonly string[]): Promise<readonly (readonly string[])[]>;
 }
 
+/** What two sets do not share. An id that both hold is in neither list. */
 export interface LargeSetDifference {
   /** Ids only this side has. */
   readonly mine: readonly string[];

@@ -137,6 +137,10 @@ function values(type, cells) {
     return out;
 }
 const MAGIC = new TextEncoder().encode('PAR1');
+/**
+ * Rows as the bytes of one Parquet file, not compressed. A cell is taken to be of its column's type and is
+ * not checked. `null` is written as a missing value.
+ */
 export function parquetOf(columns, rows) {
     const chunks = [MAGIC];
     let offset = MAGIC.length;

@@ -62,7 +62,16 @@ export * from './kernel/seals';
 export * from './kernel/kinds';
 export { signerOf, type NativeCheck, type Signer } from './kernel/signed';
 export * from './user/plan';
-export * from './user/table';
+export {
+  cutOf,
+  existing,
+  lostIn,
+  only,
+  shown,
+  type Cell,
+  type Column,
+  type Table,
+} from './user/table';
 export { edited, type Edit } from './user/edit';
 export { Following, type Came } from './user/follow';
 export * from './user/sql';

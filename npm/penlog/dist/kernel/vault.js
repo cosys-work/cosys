@@ -6,6 +6,10 @@
  */
 import { bytesToHex, hmacSha256, KEY_BYTES, NONCE_BYTES, randomNonce, seal, tryOpen, } from '@cosys/crypto';
 import { PenError } from '@cosys/meta';
+/**
+ * A vault in memory, for tests. When the program ends the keys are gone, and nobody can read those records
+ * again unless their keys are held elsewhere.
+ */
 export function memoryVault() {
     const held = new Map();
     return {

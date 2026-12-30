@@ -33,6 +33,7 @@ export interface Follows {
     lost(held: Held): Lost;
     run(parts: Held): Promise<readonly SqlRow[]>;
 }
+/** A question that is asked again and again, and gives only what came since. `Sql.follow` makes one. */
 export declare class Following {
     private readonly o;
     private seen;

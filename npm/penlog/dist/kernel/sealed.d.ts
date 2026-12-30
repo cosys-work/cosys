@@ -31,12 +31,20 @@ export declare const SIGNATURE = "signature@1";
 export type Draft = Omit<Rec, 'id' | 'author'>;
 /** What a record is about and what it says: the part that is sealed. */
 export type Content = Pick<Rec, 'entity' | 'body'>;
+/**
+ * What a redaction or a move of keys reached. When `left` is not empty, some content made from those records
+ * can still be read.
+ */
 export interface Moved {
     /** The records whose key was moved now, with those made from them. */
     readonly moved: readonly string[];
     /** Records made from them that this signer could not move, so their content is still there. */
     readonly left: readonly string[];
 }
+/**
+ * What a `SealedLog` is opened with. `engine`, `vault`, `door` and `content` are required, and `kindsOf`
+ * gives the last of them.
+ */
 export interface SealedLogOptions {
     readonly engine: Engine;
     readonly vault: Vault;
@@ -154,6 +162,10 @@ export type Explained = {
 } | {
     readonly state: 'unknown';
 });
+/**
+ * A log whose records are each encrypted under a key of their own and signed, so that one can be redacted and
+ * the log still holds together. `PenLog.open` makes one when it is given a vault.
+ */
 export declare class SealedLog implements Readable {
     readonly sealed: true;
     private readonly log;

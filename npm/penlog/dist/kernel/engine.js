@@ -14,6 +14,7 @@ const above = (prefix) => prefix === ''
     ? '\x7f'
     : prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+/** An engine in memory, for tests and for a log that need not outlive the program. */
 export function memoryEngine() {
     const map = new Map();
     // The keys in order. Those written since the last range are at the end, and are sorted in by the next one.

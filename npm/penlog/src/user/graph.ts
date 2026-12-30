@@ -27,6 +27,7 @@ export interface GraphLink {
 /** Which way to go: to what a record names, or to what names it. */
 export type Direction = 'out' | 'in';
 
+/** Where to start in a graph, which way to go, and by which links. */
 export interface GraphQuery {
   readonly ids: readonly string[];
   readonly way: Direction;

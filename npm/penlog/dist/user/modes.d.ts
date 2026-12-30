@@ -10,6 +10,7 @@ import { type AsHeld, type Settled } from './answer.js';
 import { type Json } from './json.js';
 /** The records of a concept whose body holds the pattern. */
 export declare function containing(log: Readable, concept: string, pattern: Json): Promise<Settled<Rec[]>>;
+/** Whose versions to read, of which concept, and as of when. */
 export interface VersionQuery {
     readonly concept: string;
     readonly entity: string;

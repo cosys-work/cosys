@@ -64,6 +64,7 @@ export const enginePieces = (engine: Engine): Pieces => {
   };
 };
 
+/** The bytes of a file: all at once, or in runs of any length, so that a large one need not fit in memory. */
 export type Source = Uint8Array | Iterable<Uint8Array> | AsyncIterable<Uint8Array>;
 
 /** The bytes again, in runs of one piece's length, and a shorter one at the end. */
@@ -194,6 +195,10 @@ export function withoutFileKeys(body: unknown): unknown {
   );
 }
 
+/**
+ * Whether a value in a body names a file kept by `putFile`. It looks at the form alone, and not at whether
+ * the pieces are held.
+ */
 export function isFile(x: unknown): x is FileRef {
   if (!isObj(x)) return false;
   const { type, size, fileKey, pieces } = x;

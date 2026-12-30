@@ -23,6 +23,7 @@ export interface Seen<Out> {
     /** The point of the log that this brings the watcher to. */
     readonly point: string | null;
 }
+/** The records of one kind, written and read with its types. `records` makes it. */
 export interface Records<In, Out> {
     /** Saves one, and gives its id. Give several to `addAll`, which saves them together or not at all. */
     add(d: DraftOf<In>): Promise<string>;

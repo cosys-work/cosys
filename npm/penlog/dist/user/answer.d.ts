@@ -8,11 +8,13 @@ import type { HeldCut } from '@cosys/prismql';
 import { type Lost, type Part, type Readable } from '../kernel/log.js';
 import type { Tile } from '../kernel/tile.js';
 import { type Json } from './json.js';
+/** An answer that no later record takes back. More may be added to it. */
 export interface Settled<T> extends Lost {
     readonly standing: 'settled';
     /** Only grows, but for what came from a record in `redacted` or `moved`. */
     readonly value: T;
 }
+/** An answer from the records held here, which a later one may change. `cut` names what it was read from. */
 export interface AsHeld<T> extends Lost {
     readonly standing: 'as-held';
     readonly value: T;

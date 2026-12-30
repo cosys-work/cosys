@@ -62,7 +62,16 @@ export * from './kernel/seals.ts';
 export * from './kernel/kinds.ts';
 export { signerOf, type NativeCheck, type Signer } from './kernel/signed.ts';
 export * from './user/plan.ts';
-export * from './user/table.ts';
+export {
+  cutOf,
+  existing,
+  lostIn,
+  only,
+  shown,
+  type Cell,
+  type Column,
+  type Table,
+} from './user/table.ts';
 export { edited, type Edit } from './user/edit.ts';
 export { Following, type Came } from './user/follow.ts';
 export * from './user/sql.ts';

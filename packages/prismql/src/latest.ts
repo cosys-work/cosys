@@ -13,6 +13,7 @@ export interface Observer<T> {
   complete?(): void;
 }
 
+/** What `subscribe` gives. After `unsubscribe` nothing more is told, not even of a read that has begun. */
 export interface Subscription {
   unsubscribe(): void;
 }
