@@ -245,7 +245,9 @@ it('what the schema does not have is refused, by the types and when run', async 
 it('either deletes at a request, and at nothing less', async () => {
   const add = async (entity: string) => {
     const made = await ana.person.create({ data: { entity, name: 'Twice' } });
-    const ask = { data: { entity, basis: 'administrative', reason: 'twice' } } as const;
+    const ask = {
+      data: { entity, basis: 'administrative', reason: 'twice', asks: [value(made).id] },
+    } as const;
     return { id: value(made).id, request: value(await ana.deletionRequest.create(ask)).id };
   };
   const [one, two] = [await add('p:8'), await add('p:9')];

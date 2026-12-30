@@ -43,12 +43,24 @@ import {
   type Ballot,
   type CommitmentBody,
 } from './commitment';
-import { aggregates, evaluate, Held, isClosed, isRow, rowOf, type Row } from './evaluate';
+import {
+  aggregates,
+  asksFor,
+  evaluate,
+  Held,
+  isClosed,
+  isRow,
+  pairOf,
+  type Row,
+  rowOf,
+} from './evaluate';
 import { canonicalJson } from './json';
 import {
   type AggregateArgs,
+  ALL,
   type CreateArgs,
   type DeleteArgs,
+  EVERYTHING,
   parseRequest,
   type ReadRequest,
   type Request,
@@ -144,19 +156,22 @@ export interface HeldCut {
 /**
  * What a read gives. `settled`: no later record takes the answer back, only extends it; with `under`
  * it is exact and fixed by that commitment. `as-held`: this device's answer over the records in
- * `cut`, which a later record may change.
+ * `cut`, which a later record may change. `closed` names records that this device cannot open and that replace, end or ask for
+ * the end of one it read, such as a deletion that was redacted since. The answer takes them at their word.
  */
 export type ReadOutcome<T = unknown> =
   | {
       readonly kind: 'response';
       readonly standing: 'settled';
       readonly value: T;
+      readonly closed?: readonly string[];
       readonly under?: Under;
     }
   | {
       readonly kind: 'response';
       readonly standing: 'as-held';
       readonly value: T;
+      readonly closed?: readonly string[];
       readonly cut: HeldCut;
     }
   | {
@@ -248,7 +263,12 @@ export class Engine<const S extends Schema = Schema> {
       return this.underClose(key, r, r.args.under);
     if (need.standing === 'free') {
       const held = await this.gather(key, r);
-      return { kind: 'response', standing: 'settled', value: evaluate(held, r, true) };
+      return {
+        kind: 'response',
+        standing: 'settled',
+        value: evaluate(held, r, true),
+        ...behind(held),
+      };
     }
     switch (need.kind) {
       case 'choose':
@@ -261,7 +281,7 @@ export class Engine<const S extends Schema = Schema> {
   }
 
   private async asHeld(key: string, r: ReadRequest, need: Need): Promise<ReadOutcome> {
-    const respond = (value: unknown, records: readonly Rec[]): ReadOutcome => ({
+    const respond = (value: unknown, records: readonly Rec[], held?: Held): ReadOutcome => ({
       kind: 'response',
       standing: 'as-held',
       value,
@@ -274,6 +294,7 @@ export class Engine<const S extends Schema = Schema> {
             .join('\n'),
         ),
       },
+      ...(held && behind(held)),
     });
     if (need.standing === 'commitment' && need.kind === 'order') {
       const a = r as Extract<ReadRequest, { op: 'aggregate' }>;
@@ -285,10 +306,10 @@ export class Engine<const S extends Schema = Schema> {
     if (need.standing === 'commitment' && need.kind === 'choose') {
       const { claims, m, held } = await this.claims(key, r as never);
       const first = claims[0];
-      return respond(first ? rowOf(held, m, first, true, false) : null, held.seen);
+      return respond(first ? rowOf(held, m, first, true, false) : null, held.seen, held);
     }
     const held = await this.gather(key, r);
-    return respond(evaluate(held, r, false), held.seen);
+    return respond(evaluate(held, r, false), held.seen, held);
   }
 
   private async underClose(
@@ -313,10 +334,12 @@ export class Engine<const S extends Schema = Schema> {
     // The answer stays exact without what a closed record held, unless the read shows its concept.
     if (!(await this.isWhole(key, scope, records)) || records.some((x) => isClosed(x) && shown(x)))
       return refuse('not-allowed', `${name} covers records this key may not read`);
+    const held = await this.held(key, records, r.args.asOf);
     return {
       kind: 'response',
       standing: 'settled',
-      value: evaluate(new Held(this.schema, records, r.args.asOf), r, false),
+      value: evaluate(held, r, false),
+      ...behind(held),
       under: { kind: 'close', subject, commitment: found.id },
     };
   }
@@ -344,10 +367,12 @@ export class Engine<const S extends Schema = Schema> {
     if (!winner) return { kind: 'deferral', needs: 'records', missing: [body.winner] };
     if (isClosed(winner) || !(await this.o.access.may(key, 'read', winner.entity)))
       return refuse('not-allowed', 'the record chosen is one this key may not read');
+    const held = await this.held(key, near);
     return {
       kind: 'response',
       standing: 'settled',
-      value: rowOf(new Held(this.schema, near), m, winner, true, false),
+      value: rowOf(held, m, winner, true, false),
+      ...behind(held),
       under: { kind: 'choose', subject, commitment: found.id },
     };
   }
@@ -429,7 +454,7 @@ export class Engine<const S extends Schema = Schema> {
     const [field, value] = Object.entries(r.args.where)[0] as [string, Scalar];
     const m = modelOf(this.schema, r.concept) as Model;
     const all = await this.store.scan({ concepts: [conceptKey(m.concept)] });
-    const held = new Held(this.schema, await this.known(key, await this.withLater(all, all)));
+    const held = await this.held(key, await this.withLater(all, all));
     const claims = held
       .rows(m)
       .filter((x) => held.isLive(x) && (x.body as Record<string, Scalar>)[field] === value);
@@ -442,7 +467,10 @@ export class Engine<const S extends Schema = Schema> {
     name?: string,
   ): Promise<{ subject: string; proposal: CommitmentBody | null; concepts: readonly string[] }> {
     const records = await this.withClosed(scope, await this.inScopeHeld(scope));
-    const cut = records.map((x) => x.id).sort();
+    // Only what the key may read, and the closed records behind it: a name that moved with the rest would tell when a
+    // record it may not read arrived.
+    const { seen } = await this.held(key, records);
+    const cut = seen.map((x) => x.id).sort();
     // Unnamed, a close is named by what it closes, so two devices holding the same records agree.
     const named = name ?? this.o.hash(canonicalJson([scope, cut]));
     const whole = await this.isWhole(key, scope, records);
@@ -522,9 +550,35 @@ export class Engine<const S extends Schema = Schema> {
     return records.filter((r) => may.get(r.entity));
   }
 
-  /** The records a key may read, and the closed ones, whose refs still count. */
-  private async known(key: string, records: readonly Rec[]): Promise<Rec[]> {
-    return [...(await this.readable(key, records)), ...records.filter(isClosed)];
+  /**
+   * The records a key may read, and the closed ones, whose refs still count. Nobody here can tell what a closed one was about,
+   * so it replaces or ends a record only when its author might write about that record's entity at the time, and a closed
+   * request asks for a record on the same terms. Each pair is judged by itself: one that is void takes nothing from the rest.
+   */
+  private async held(key: string, records: readonly Rec[], asOf?: number): Promise<Held> {
+    const open = await this.readable(key, records);
+    const all = [...open, ...records.filter(isClosed)];
+    const byId = new Map(all.map((x) => [x.id, x]));
+    const known = new Map<string, boolean>();
+    const mayWrite = async (x: Rec, entity: string): Promise<boolean> => {
+      const at = canonicalJson([x.author, entity, x.stamp]);
+      const said = known.get(at) ?? (await this.o.access.may(x.author, 'write', entity, x.stamp));
+      known.set(at, said);
+      return said;
+    };
+    const isVoid = new Set<string>();
+    for (const x of all) {
+      const requests = targets(x, 'answers').flatMap((id) => byId.get(id) ?? []);
+      const behind = [x, ...requests].filter(isClosed);
+      if (behind.length === 0) continue;
+      for (const id of [...targets(x, 'supersedes'), ...targets(x, 'retracts')]) {
+        const entity = byId.get(id)?.entity;
+        // A closed target is shown to nobody.
+        if (!entity) continue;
+        for (const y of behind) if (!(await mayWrite(y, entity))) isVoid.add(pairOf(x, id));
+      }
+    }
+    return new Held(this.schema, all, asOf, isVoid);
   }
 
   /** Whether a key may read all of these, or could not learn more: a closed deletion or request says all it has to in its refs. */
@@ -557,11 +611,11 @@ export class Engine<const S extends Schema = Schema> {
       const near = await this.withLater(
         await this.store.scan({ ids: [r.args.where['id'] as string] }),
       );
-      return new Held(this.schema, await this.known(key, near));
+      return await this.held(key, near);
     }
     const scope = scopeOf(this.schema, r);
     const records = await this.withClosed(scope, await this.inScopeHeld(scope));
-    return new Held(this.schema, await this.known(key, records), asOf);
+    return await this.held(key, records, asOf);
   }
 
   /** Records with the ones that replace or end them, and the requests those answer. `after` is given when it is held already. */
@@ -645,12 +699,17 @@ export class Engine<const S extends Schema = Schema> {
   private create(key: string, concept: string, a: CreateArgs): Promise<WriteOutcome> {
     return this.alone(async () => {
       const m = modelOf(this.schema, concept) as Model;
-      const { entity, ...data } = a.data;
+      const { entity, asks, ...rest } = a.data;
+      // On another concept a field may have that name.
+      const data = m.asks || asks === undefined ? rest : { ...rest, asks };
       const other = this.writerRefusal(key);
       if (other) return other;
       if (!(await this.o.access.may(key, 'write', entity)))
         return refuse('not-allowed', `this key may not write ${entity}`);
       const { body, refs } = split(m, data);
+      if (m.asks)
+        for (const target of asks === EVERYTHING ? [ALL] : (asks as readonly string[]))
+          refs.push({ role: 'asks', target });
       const why = bodyRefusal(m, body);
       if (why) return refuse('bad-request', `args.data: ${why}`);
       return this.effect(
@@ -706,6 +765,8 @@ export class Engine<const S extends Schema = Schema> {
         const [r] = await this.store.scan({ ids: [request as string] });
         if (r?.concept !== asked || r.entity !== entity)
           return refuse('not-held', `no ${m.delete} about ${entity} is held: ${request}`);
+        if (!asksFor(r, found[0] as Rec))
+          return refuse('not-allowed', `the ${m.delete} does not ask for this record: ${id}`);
         refs.push({ role: 'answers', target: r.id });
       }
       return this.effect(
@@ -857,6 +918,10 @@ export class Engine<const S extends Schema = Schema> {
   }
 }
 
+/** What a response says of the closed records it relies on, when there are any. */
+const behind = (held: Held): { closed?: readonly string[] } =>
+  held.behind.length > 0 ? { closed: held.behind } : {};
+
 /** Splits `data` into a body and the refs its `connect`s name. */
 function split(m: Model, data: Readonly<Record<string, unknown>>) {
   const body: Record<string, unknown> = {};
@@ -883,7 +948,14 @@ function refsRefusal(m: Model, r: Rec): string | null {
       r.refs.length === (m.delete === true ? 1 : 2)
       ? null
       : `${r.concept} records are not ended this way`;
+  if (m.asks) {
+    const asked = targets(r, 'asks');
+    if (asked.length === 0) return 'the request asks for nothing';
+    if (new Set(asked).size < asked.length || (asked.includes(ALL) && asked.length > 1))
+      return 'the request lists records twice, or beside everything';
+  }
   for (const { role } of r.refs) {
+    if (role === 'asks' && m.asks) continue;
     if (role === 'supersedes' && m.update) continue;
     if (!ones.some((x) => x.role === role)) return `role ${role} is not one of ${r.concept}`;
     if (count(role) > 1) return `role ${role} names two records`;

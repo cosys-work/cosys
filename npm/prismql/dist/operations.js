@@ -5,7 +5,7 @@
  *
  * @module
  */
-import { MAX_DEPTH, OPS, SCALAR_COLUMNS, testsOf } from './request.js';
+import { ALL, EVERYTHING, MAX_DEPTH, OPS, SCALAR_COLUMNS, testsOf } from './request.js';
 import { modelOf } from './schema.js';
 const WRITES = ['create', 'update', 'delete'];
 const allows = (m, op) => op === 'update' ? m.update === true : op === 'delete' ? Boolean(m.delete) : true;
@@ -21,6 +21,18 @@ export const operationsOf = (schema) => Object.entries(schema).flatMap(([concept
 })));
 const TEXT = { type: 'string', minLength: 1 };
 const TEXTS = { type: 'array', items: { type: 'string' } };
+/** What a request asks for: everything, or records by their ids. */
+const ASKS = {
+    anyOf: [
+        { const: EVERYTHING },
+        {
+            type: 'array',
+            items: { type: 'string', minLength: 1, not: { const: ALL } },
+            minItems: 1,
+            uniqueItems: true,
+        },
+    ],
+};
 const WHOLE = {
     type: 'integer',
     minimum: -Number.MAX_SAFE_INTEGER,
@@ -154,7 +166,13 @@ function conceptDefinitions(schema, name, m) {
             .map(([r]) => [r, closed({ connect: ID }, ['connect'])])),
     };
     const needed = Object.keys(m.fields).filter((f) => !m.fields[f]?.optional);
-    out[`${name}.create`] = closed({ data: closed({ entity: TEXT, ...data }, ['entity', ...needed]) }, ['data']);
+    out[`${name}.create`] = closed({
+        data: closed({ entity: TEXT, ...data, ...(m.asks && { asks: ASKS }) }, [
+            'entity',
+            ...needed,
+            ...(m.asks ? ['asks'] : []),
+        ]),
+    }, ['data']);
     if (m.update)
         out[`${name}.update`] = closed({
             where: closed({ id: TEXT, alsoReplaces: { type: 'array', items: TEXT } }, ['id']),
@@ -172,6 +190,7 @@ function conceptDefinitions(schema, name, m) {
             author: { type: 'string' },
             stamp: { type: 'number' },
             ...mapOf(Object.keys(m.fields), (f) => fieldSchema(m.fields[f])),
+            ...(m.asks && { asks: { anyOf: [{ const: EVERYTHING }, TEXTS] } }),
             replacedBy: TEXTS,
             endedBy: TEXTS,
             ...Object.fromEntries(relations.map(([r, { kind, concept }]) => {
@@ -201,6 +220,11 @@ const FOLDS = {
         additionalProperties: FOLD,
     })),
 };
+const CLOSED = {
+    type: 'array',
+    items: { type: 'string' },
+    description: 'Records this device cannot open that replace, end or ask for the end of a record that was read. The answer takes them at their word.',
+};
 const KIND = { enum: ['close', 'choose', 'order'] };
 const SHARED = {
     settled: {
@@ -213,6 +237,7 @@ const SHARED = {
                 'subject',
                 'commitment',
             ]),
+            closed: CLOSED,
         }, ['kind', 'standing', 'value']),
         description: 'No later record takes this back. Without `under`, later records may extend it; with it, it is fixed.',
     },
@@ -222,6 +247,7 @@ const SHARED = {
             standing: { const: 'as-held' },
             value: true,
             cut: closed({ size: { type: 'integer' }, digest: { type: 'string' } }, ['size', 'digest']),
+            closed: CLOSED,
         }, ['kind', 'standing', 'value', 'cut']),
         description: 'The answer over the records in `cut`. A later record may change it.',
     },

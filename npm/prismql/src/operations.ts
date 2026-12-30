@@ -6,7 +6,7 @@
  * @module
  */
 
-import { MAX_DEPTH, OPS, SCALAR_COLUMNS, testsOf, type Op } from './request';
+import { ALL, EVERYTHING, MAX_DEPTH, OPS, SCALAR_COLUMNS, testsOf, type Op } from './request';
 import { modelOf, type Field, type Model, type Schema } from './schema';
 
 /** A JSON Schema. */
@@ -47,6 +47,18 @@ export const operationsOf = (schema: Schema): readonly Operation[] =>
 
 const TEXT: JsonSchema = { type: 'string', minLength: 1 };
 const TEXTS: JsonSchema = { type: 'array', items: { type: 'string' } };
+/** What a request asks for: everything, or records by their ids. */
+const ASKS: JsonSchema = {
+  anyOf: [
+    { const: EVERYTHING },
+    {
+      type: 'array',
+      items: { type: 'string', minLength: 1, not: { const: ALL } },
+      minItems: 1,
+      uniqueItems: true,
+    },
+  ],
+};
 const WHOLE = {
   type: 'integer',
   minimum: -Number.MAX_SAFE_INTEGER,
@@ -233,7 +245,13 @@ function conceptDefinitions(schema: Schema, name: string, m: Model): Record<stri
   };
   const needed = Object.keys(m.fields).filter((f) => !m.fields[f]?.optional);
   out[`${name}.create`] = closed(
-    { data: closed({ entity: TEXT, ...data }, ['entity', ...needed]) },
+    {
+      data: closed({ entity: TEXT, ...data, ...(m.asks && { asks: ASKS }) }, [
+        'entity',
+        ...needed,
+        ...(m.asks ? ['asks'] : []),
+      ]),
+    },
     ['data'],
   );
   if (m.update)
@@ -258,6 +276,7 @@ function conceptDefinitions(schema: Schema, name: string, m: Model): Record<stri
         author: { type: 'string' },
         stamp: { type: 'number' },
         ...mapOf(Object.keys(m.fields), (f) => fieldSchema(m.fields[f] as Field)),
+        ...(m.asks && { asks: { anyOf: [{ const: EVERYTHING }, TEXTS] } }),
         replacedBy: TEXTS,
         endedBy: TEXTS,
         ...Object.fromEntries(
@@ -292,6 +311,12 @@ const FOLDS: Readonly<Record<string, JsonSchema>> = {
     additionalProperties: FOLD,
   })),
 };
+const CLOSED: JsonSchema = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    'Records this device cannot open that replace, end or ask for the end of a record that was read. The answer takes them at their word.',
+};
 const KIND = { enum: ['close', 'choose', 'order'] };
 
 const SHARED: Readonly<Record<string, JsonSchema>> = {
@@ -306,6 +331,7 @@ const SHARED: Readonly<Record<string, JsonSchema>> = {
           'subject',
           'commitment',
         ]),
+        closed: CLOSED,
       },
       ['kind', 'standing', 'value'],
     ),
@@ -319,6 +345,7 @@ const SHARED: Readonly<Record<string, JsonSchema>> = {
         standing: { const: 'as-held' },
         value: true,
         cut: closed({ size: { type: 'integer' }, digest: { type: 'string' } }, ['size', 'digest']),
+        closed: CLOSED,
       },
       ['kind', 'standing', 'value', 'cut'],
     ),

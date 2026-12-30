@@ -18,7 +18,7 @@ import type {
   Test,
   Where,
 } from './request';
-import { columnOf } from './request';
+import { ALL, columnOf, EVERYTHING } from './request';
 import { hasLater, modelOf, type Model, type Relation, type Schema } from './schema';
 
 /** A record as a read gives it: its columns and fields by name. */
@@ -35,6 +35,20 @@ export const isRow = (r: Rec): boolean => targets(r, 'retracts').length === 0;
  */
 export const isClosed = (r: Rec): boolean => r.entity === '';
 
+/**
+ * Whether a request asks for a record to be ended: it lists the record, or it asks for everything about its entity and was
+ * not made before the record. One that says both or neither asks for nothing.
+ */
+export function asksFor(request: Rec, r: Rec): boolean {
+  const asked = targets(request, 'asks');
+  const fits = isClosed(request) || request.entity === r.entity;
+  if (asked.includes(ALL)) return fits && asked.length === 1 && r.stamp <= request.stamp;
+  return fits && asked.includes(r.id);
+}
+
+/** A later record and one that it replaces or ends. */
+export const pairOf = (x: Rec, target: string): string => `${x.id} ${target}`;
+
 /** A set of records, indexed for one read. */
 export class Held {
   /** Those that are open. */
@@ -49,6 +63,8 @@ export class Held {
     readonly schema: Schema,
     records: readonly Rec[],
     asOf = Number.POSITIVE_INFINITY,
+    /** Pairs of a later record and one it names, where an author behind the first had no say over the second. */
+    private readonly isVoid: ReadonlySet<string> = new Set(),
   ) {
     for (const m of Object.values(schema)) {
       const request = typeof m.delete === 'string' ? modelOf(schema, m.delete) : undefined;
@@ -65,6 +81,11 @@ export class Held {
         else this.byTarget.set(x.target, [r]);
       }
     }
+  }
+
+  /** The closed records among `seen`: whoever asks is told that the answer relies on what they say of themselves. */
+  get behind(): string[] {
+    return this.seen.filter(isClosed).map((x) => x.id);
   }
 
   /** What an answer was read from: the open records, and the closed ones that replace, end or ask for the end of one. */
@@ -89,22 +110,23 @@ export class Held {
   later(r: Rec, role: 'supersedes' | 'retracts'): string[] {
     return (this.byTarget.get(r.id) ?? [])
       .filter((x) => x.concept === r.concept && (x.entity === r.entity || isClosed(x)))
-      .filter((x) => targets(x, role).includes(r.id) && (role !== 'retracts' || this.isAsked(x)))
+      .filter(
+        (x) =>
+          targets(x, role).includes(r.id) &&
+          !this.isVoid.has(pairOf(x, r.id)) &&
+          (role !== 'retracts' || this.isAsked(x, r)),
+      )
       .map((x) => x.id);
   }
 
-  /** Whether what ends a record counts: at once, or when the request it answers is held, in whatever order the two came. */
-  private isAsked(x: Rec): boolean {
+  /** Whether `x`, which ends `r`, counts: at once, or when it answers a held request for `r`, in whatever order the two came. */
+  private isAsked(x: Rec, r: Rec): boolean {
     const concept = this.asked.get(x.concept);
     return (
       concept === undefined ||
       targets(x, 'answers').some((id) => {
         const request = this.byId.get(id);
-        return (
-          request?.concept === concept &&
-          (request.entity === x.entity || isClosed(request) || isClosed(x)) &&
-          isRow(request)
-        );
+        return request?.concept === concept && isRow(request) && asksFor(request, r);
       })
     );
   }
@@ -199,6 +221,7 @@ export function rowOf(
     author: r.author,
     stamp: r.stamp,
     ...(r.body as Body),
+    ...(m.asks && { asks: targets(r, 'asks').includes(ALL) ? EVERYTHING : targets(r, 'asks') }),
   };
   // The id stays, so two rows never look like one.
   const row: Record<string, unknown> = args.select

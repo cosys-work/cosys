@@ -25,6 +25,12 @@ export type Body<M extends Model> = {
 } & {
     -readonly [K in Optional<M>]?: Value<M['fields'][K]>;
 };
+/** What a request asks for, on a concept that is one. */
+export type Asks<M extends Model> = M extends {
+    asks: true;
+} ? {
+    asks: readonly string[] | 'everything';
+} : unknown;
 export type Columns = {
     id: string;
     entity: string;
@@ -118,7 +124,7 @@ export type RowOf<S extends Schema, M extends Model, A> = (A extends {
     select: infer P;
 } ? {
     id: string;
-} & Pick<Columns & Body<M>, keyof P & keyof (Columns & Body<M>)> : Columns & Body<M>) & Marks & (A extends {
+} & Pick<Columns & Body<M>, keyof P & keyof (Columns & Body<M>)> : Columns & Body<M> & Asks<M>) & Marks & (A extends {
     include: infer I;
 } ? Included<S, M, I> : unknown);
 /** A number that only rises, one that only falls, or, where the read was not monotone, neither. */
@@ -149,7 +155,7 @@ export type Data<M extends Model> = Body<M> & {
             id: string;
         };
     };
-};
+} & Asks<M>;
 export type UniqueWhere<M extends Model> = {
     id: string;
 } | (M['unique'] extends readonly (infer U)[] ? {

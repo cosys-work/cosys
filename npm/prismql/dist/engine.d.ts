@@ -62,17 +62,20 @@ export interface HeldCut {
 /**
  * What a read gives. `settled`: no later record takes the answer back, only extends it; with `under`
  * it is exact and fixed by that commitment. `as-held`: this device's answer over the records in
- * `cut`, which a later record may change.
+ * `cut`, which a later record may change. `closed` names records that this device cannot open and that replace, end or ask for
+ * the end of one it read, such as a deletion that was redacted since. The answer takes them at their word.
  */
 export type ReadOutcome<T = unknown> = {
     readonly kind: 'response';
     readonly standing: 'settled';
     readonly value: T;
+    readonly closed?: readonly string[];
     readonly under?: Under;
 } | {
     readonly kind: 'response';
     readonly standing: 'as-held';
     readonly value: T;
+    readonly closed?: readonly string[];
     readonly cut: HeldCut;
 } | {
     readonly kind: 'deferral';
@@ -141,8 +144,12 @@ export declare class Engine<const S extends Schema = Schema> {
     private inScopeHeld;
     /** The records a key may read. Access is judged now, never at a time the asker names. */
     private readable;
-    /** The records a key may read, and the closed ones, whose refs still count. */
-    private known;
+    /**
+     * The records a key may read, and the closed ones, whose refs still count. Nobody here can tell what a closed one was about,
+     * so it replaces or ends a record only when its author might write about that record's entity at the time, and a closed
+     * request asks for a record on the same terms. Each pair is judged by itself: one that is void takes nothing from the rest.
+     */
+    private held;
     /** Whether a key may read all of these, or could not learn more: a closed deletion or request says all it has to in its refs. */
     private isWhole;
     /** What was found by entity, with the closed records that replace or end it: they have no entity to be found by. */

@@ -37,13 +37,14 @@ describe('writes', () => {
     const id = made.record.id;
     const next = await db.person.update({ where: { id }, data: { name: 'Asha K' } });
     expect(value(next).name).toBe('Asha K');
-    const ask = { data: { entity: 'e:1', basis: 'legal', reason: 'an order' } } as const;
+    const asks = [value(next).id];
+    const ask = { data: { entity: 'e:1', basis: 'legal', reason: 'an order', asks } } as const;
     const request = value(await db.deletionRequest.create(ask)).id;
     await db.person.delete({ where: { id: value(next).id }, request });
     expect((await all(store)).map((r) => r.refs.map((x) => x.role))).toEqual([
       [],
       ['supersedes'],
-      [],
+      ['asks'],
       ['retracts', 'answers'],
     ]);
     const rows = value(await db.person.findMany({ versions: 'all' }));
@@ -60,7 +61,9 @@ describe('writes', () => {
       value(await db.person.create({ data: { entity, name: entity } })).id;
     const ask = async (entity: string) =>
       value(
-        await db.deletionRequest.create({ data: { entity, basis: 'legal', reason: 'an order' } }),
+        await db.deletionRequest.create({
+          data: { entity, basis: 'legal', reason: 'an order', asks: 'everything' },
+        }),
       ).id;
     const [one, two] = [await add('e:1'), await add('e:2')];
     const where = { id: one };
@@ -71,7 +74,7 @@ describe('writes', () => {
     expect((await db.person.delete({ where, request: await ask('e:1') })).kind).toBe('effect');
     const left = value(await db.person.findMany({ asHeld: true }));
     expect(left.map((r: any) => r.id)).toEqual([two]);
-    const said = { entity: 'e:1', basis: 'mood', reason: 'x' };
+    const said = { entity: 'e:1', basis: 'mood', reason: 'x', asks: 'everything' };
     const bad = { op: 'create', concept: 'deletionRequest', args: { data: said } };
     expect(await engine.run('ana', bad)).toMatchObject({ code: 'bad-request' });
   });
@@ -80,7 +83,9 @@ describe('writes', () => {
     const from = memoryStore();
     const db = clientOf(engineOf(from), 'ana');
     const { id } = value(await db.person.create({ data: { entity: 'e:1', name: 'a' } }));
-    const ask = { data: { entity: 'e:1', basis: 'legal', reason: 'an order' } } as const;
+    const ask = {
+      data: { entity: 'e:1', basis: 'legal', reason: 'an order', asks: [id] },
+    } as const;
     const request = value(await db.deletionRequest.create(ask)).id;
     await db.person.delete({ where: { id }, request });
     const records = await all(from);
@@ -181,6 +186,26 @@ describe('access runs first', () => {
     // Naming an old time does not bring back an access that has ended.
     grants = grants.append(grant(tuple('e:1', 'read', 'bina'), 5, 'g4', 'g3'));
     expect(value(await bina.reading.findMany({ asOf: 2 }))).toEqual([]);
+  });
+
+  it('a read that waits for a close says nothing of records its key may not read', async () => {
+    const access = {
+      may: (key: string, _: string, entity: string) => key === 'ana' || entity === 'e:1',
+    };
+    const e = engineOf(memoryStore(), access);
+    const [ana, bina] = [clientOf(e, 'ana'), clientOf(e, 'bina')];
+    const add = (entity: string) =>
+      ana.reading.create({ data: { entity, value: 2, place: 'home' } });
+    const average = { _avg: { value: true } } as const;
+    await add('e:1');
+    const before = await bina.reading.aggregate(average);
+    const seen = await ana.reading.aggregate(average);
+    await add('e:2');
+    expect(await bina.reading.aggregate(average)).toMatchObject({
+      awaits: (before as { awaits: string }).awaits,
+      proposal: null,
+    });
+    expect(await ana.reading.aggregate(average)).not.toEqual(seen);
   });
 
   it('a settled read is refused when its cut holds a record the key may not read', async () => {
@@ -428,7 +453,7 @@ describe('replicas', () => {
     });
     await ana.person.update({ where: { id }, data: { name: 'b' } });
     const ask = {
-      data: { entity: 'e:1', basis: 'administrative', reason: 'a duplicate' },
+      data: { entity: 'e:1', basis: 'administrative', reason: 'a duplicate', asks: [id] },
     } as const;
     const request = value(await ana.deletionRequest.create(ask)).id;
     await ana.person.delete({ where: { id }, request });

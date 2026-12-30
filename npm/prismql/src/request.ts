@@ -133,6 +133,11 @@ export type ReadRequest = Extract<
   { op: 'findMany' | 'findUnique' | 'aggregate' | 'groupBy' }
 >;
 
+/** What `asks` says of a request for every record about its entity, up to the time it was made. */
+export const EVERYTHING = 'everything';
+/** The same in the request's refs, where a record's id would stand. It is no id, and stays readable once the request is closed. */
+export const ALL = '*';
+
 /** How deep relations nest in one request. */
 export const MAX_DEPTH = 4;
 
@@ -347,8 +352,10 @@ export function parseRequest(schema: Schema, x: unknown): Request {
     }
     case 'create': {
       const a = object(p, r['args'], ['data']);
-      text(`${p}.data.entity`, object(`${p}.data`, a['data'])['entity']);
-      parseData(m, `${p}.data`, a['data'] as Obj, ['entity']);
+      const data = object(`${p}.data`, a['data']);
+      text(`${p}.data.entity`, data['entity']);
+      if (m.asks) parseAsks(`${p}.data.asks`, data['asks']);
+      parseData(m, `${p}.data`, data, m.asks ? ['entity', 'asks'] : ['entity']);
       break;
     }
     case 'update': {
@@ -377,6 +384,19 @@ export function parseRequest(schema: Schema, x: unknown): Request {
     }
   }
   return { op, concept, args: (r['args'] ?? {}) as never } as Request;
+}
+
+/** What a request asks for: `'everything'`, or the ids of records, each once. */
+function parseAsks(path: string, v: unknown): void {
+  if (v === EVERYTHING) return;
+  if (!Array.isArray(v) || v.length === 0)
+    fail(path, `lists the records asked for by their ids, or is '${EVERYTHING}'`);
+  const ids = v as unknown[];
+  ids.forEach((id, i) => {
+    text(`${path}[${i}]`, id);
+    if (id === ALL) fail(`${path}[${i}]`, `is no id: say '${EVERYTHING}'`);
+  });
+  if (new Set(ids).size !== ids.length) fail(path, 'names a record twice');
 }
 
 /** `data`: fields, and `{ connect: { id } }` for a relation this concept's record names. */

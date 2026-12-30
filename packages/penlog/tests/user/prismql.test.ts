@@ -98,7 +98,12 @@ describe('PrismQL over the log that PenLog.open gives', () => {
       if (warmer.kind !== 'effect') throw new Error('it was refused');
       expect(warmer.record.refs).toContainEqual({ role: 'supersedes', target: first.record.id });
       const asked = await db.deletionRequest.create({
-        data: { entity: 'house:1', basis: 'administrative', reason: 'the wrong house' },
+        data: {
+          entity: 'house:1',
+          basis: 'administrative',
+          reason: 'the wrong house',
+          asks: [second.record.id],
+        },
       });
       if (asked.kind !== 'effect') throw new Error('it was refused');
       const request = asked.record.id;
@@ -229,13 +234,18 @@ describe('PrismQL over the log that PenLog.open gives', () => {
     const newer = id(await db.reading.update({ where: { id: second }, data: { degrees: 4 } }));
     const request = id(
       await db.deletionRequest.create({
-        data: { entity: 'house:1', basis: 'legal', reason: 'an order' },
+        data: { entity: 'house:1', basis: 'legal', reason: 'an order', asks: [first] },
       }),
     );
     const ended = id(await db.reading.delete({ where: { id: first }, request }));
     const slot = { entity: 'desk:1', name: 'nine' };
     const sensor = id(await db.sensor.create({ data: slot }));
-    const ask = { entity: 'desk:1', basis: 'administrative', reason: 'twice' } as const;
+    const ask = {
+      entity: 'desk:1',
+      basis: 'administrative',
+      reason: 'twice',
+      asks: [sensor],
+    } as const;
     const other = id(await db.deletionRequest.create({ data: ask }));
     id(await db.sensor.delete({ where: { id: sensor }, request: other }));
 

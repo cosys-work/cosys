@@ -76,7 +76,7 @@ describe('Complete CALM, read off the request', () => {
       expect(needOf(schema, q).standing, JSON.stringify(args)).toBe('commitment');
       const r = mulberry32(5);
       let broken = false;
-      for (let i = 0; i < 3000 && !broken; i++) {
+      for (let i = 0; i < 30_000 && !broken; i++) {
         const [less, more] = grow(r);
         broken = !answerExtends(answer(less, q, true), answer(more, q, true));
       }
