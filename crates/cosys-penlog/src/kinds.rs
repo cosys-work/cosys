@@ -20,6 +20,7 @@ pub struct RecordKind {
     concept: String,
     read: Box<Read>,
     drops_unknown: bool,
+    deletable: bool,
 }
 
 /// `reading@1`: a name without spaces, and a version from 1 up.
@@ -34,7 +35,8 @@ impl RecordKind {
     /// A kind that is read as `T`. The error is that its name has no version, as `reading@1` has, so it could never change.
     ///
     /// A body with a field that `T` does not know is refused, so that nothing is lost without a word. Without that, serde
-    /// would leave it out.
+    /// would leave it out. A field that is null counts as left out when the type does not write it back, as with
+    /// `skip_serializing_if`.
     pub fn of<T: DeserializeOwned + Serialize + 'static>(concept: &str) -> Result<RecordKind, String> {
         RecordKind::checked(concept, |_: &T| Ok(()))
     }
@@ -52,12 +54,18 @@ impl RecordKind {
             rule(&value)?;
             serde_json::to_value(&value).map_err(|e| e.to_string())
         };
-        Ok(RecordKind { concept: concept.to_owned(), read: Box::new(read), drops_unknown: false })
+        Ok(RecordKind { concept: concept.to_owned(), read: Box::new(read), drops_unknown: false, deletable: false })
     }
 
     /// Leaves out the fields that the type does not know, where a body that has one is refused otherwise.
     pub fn drops_unknown(self) -> RecordKind {
         RecordKind { drops_unknown: true, ..self }
+    }
+
+    /// Lets in a record whose body is null, which is how `delete` of `@cosys/prismql` ends another. It is refused otherwise,
+    /// unless the type reads a null.
+    pub fn deletable(self) -> RecordKind {
+        RecordKind { deletable: true, ..self }
     }
 
     /// Its name and version.
@@ -75,7 +83,8 @@ impl RecordKind {
         if lost.is_empty() {
             return Ok(read);
         }
-        Err(format!("{} would be left out, since {} has no such field", lost.join(" and "), self.concept))
+        let them = if lost.len() > 1 { "them" } else { "it" };
+        Err(format!("{} would be left out, since {} does not keep {them}", lost.join(" and "), self.concept))
     }
 }
 
@@ -163,6 +172,11 @@ impl Kinds {
                 out.push(format!("{name} is gone, and records of it can still arrive: keep it"));
                 continue;
             };
+            match (was["delete"] == true, kind.deletable) {
+                (true, false) => out.push(format!("{name} no longer lets a record be ended, and there may be some that were: make it deletable")),
+                (false, true) => out.push(format!("{name} now lets a record be ended: save it")),
+                _ => {}
+            }
             let samples = was["samples"].as_array().map_or(&[][..], Vec::as_slice);
             if samples.is_empty() {
                 out.push(format!("{name} was saved without samples, so there is nothing to hold it to"));
@@ -196,6 +210,9 @@ impl Door for Kinds {
     }
     fn content(&self, concept: &str, content: Opened) -> Result<Opened, String> {
         if let Some(kind) = self.kinds.get(concept) {
+            if kind.deletable && content.body.is_null() {
+                return Ok(content);
+            }
             return Ok(Opened { body: kind.read(&content.body)?, ..content });
         }
         match concept {

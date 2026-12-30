@@ -104,7 +104,9 @@ The door is asked first, and then the kind, about each record that is written he
   defaults filled in. A [sealed log](#redact) does that itself.
 - When a tile is pulled, a record that its kind refuses has the tile refused. One of a concept that is not known here has it
   wait, in `waiting`, until a version of the app that knows it pulls again.
-- The schema has to answer at once, and read its own answer as the same again.
+- The schema has to answer at once, and read its own answer as the same again. One that throws refuses the record.
+- A record that ends another has no body, as `delete` of `@cosys/prismql` writes it. It is refused, unless its kind has
+  `delete: true`. In Rust that is `deletable()`.
 - Changes of membership, seals and stamps need no kind. Their body is empty.
 
 In Rust a kind is a type of yours that serde reads: `RecordKind::of::<Visit>("visit@1")`, and `Kinds` makes a door of them.

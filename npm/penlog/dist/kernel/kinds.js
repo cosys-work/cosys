@@ -21,18 +21,22 @@ export function kind(concept, o) {
     const { validate, vendor, jsonSchema } = o.body['~standard'];
     const read = (body) => {
         const found = validate(body);
-        if (found instanceof Promise)
-            throw new PenError(`the schema of ${concept} waits for something, and the door cannot`);
+        if (found instanceof Promise) {
+            // It may still fail, as Zod's does when a `transform` throws, and a rejection that nobody takes ends a Node program.
+            found.catch(() => undefined);
+            throw new PenError(`the schema of ${concept} gave no answer at once: it waits for something, or it threw`);
+        }
         if (found.issues)
             throw new PenError(found.issues.map(told).join('; '));
         const lost = o.dropsUnknown ? [] : dropped(body, found.value);
         if (lost.length > 0)
-            throw new PenError(`${lost.join(' and ')} would be left out, since ${concept} has no such field`);
+            throw new PenError(`${lost.join(' and ')} would be left out, since ${concept} does not keep ${lost.length > 1 ? 'them' : 'it'}`);
         return found.value;
     };
     const described = () => {
         const { $schema: _, ...schema } = o.describes ?? ownWords(concept, vendor, jsonSchema);
-        return { schema, samples: o.samples.map((given) => sampled(read, given)) };
+        const samples = o.samples.map((given) => sampled(read, given));
+        return { schema, samples, ...(o.delete && { delete: true }) };
     };
     return {
         concept,
@@ -45,6 +49,7 @@ export function kind(concept, o) {
             refs,
         }),
         ...(o.shape && { shape: o.shape }),
+        ...(o.delete && { delete: true }),
         get described() {
             return described();
         },
@@ -109,7 +114,7 @@ export function kindsOf(kinds) {
         content: (concept, { entity, body }) => {
             const known = byName.get(concept);
             if (known)
-                return { entity, body: known.read(body) };
+                return { entity, body: body === null && known.delete ? null : known.read(body) };
             if (!IN_REFS.has(concept))
                 return null;
             if (!isEmpty(body))
@@ -164,6 +169,10 @@ export function changedKinds(kinds, saved) {
             out.push(own);
             continue;
         }
+        if ((was.delete ?? false) !== (k.delete ?? false))
+            out.push(was.delete
+                ? `${name} no longer lets a record be ended, and there may be some that were: keep its delete`
+                : `${name} now lets a record be ended: save what describedKinds says of it`);
         // By the old samples, whatever samples it has now.
         for (const s of was.samples) {
             const reads = sampled(k.read, s.given);

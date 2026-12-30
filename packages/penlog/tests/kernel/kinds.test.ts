@@ -91,7 +91,7 @@ describe('a kind', () => {
     const later: Schema = {
       '~standard': { version: 1, vendor: 'x', validate: async (value) => ({ value }) },
     };
-    expect(() => kind('slow@1', { body: later, samples: [1] }).read(1)).toThrow('cannot');
+    expect(() => kind('slow@1', { body: later, samples: [1] }).read(1)).toThrow('at once');
   });
 });
 
@@ -111,7 +111,7 @@ describe('a field that the schema does not know', () => {
 
   it('is refused by its path, however deep, where it would be left out', () => {
     expect(refusal(body, { degrees: 1, note: 'a' })).toBe(
-      'note would be left out, since x@1 has no such field',
+      'note would be left out, since x@1 does not keep it',
     );
     const given = { rows: [{ n: 1 }, { n: 2, unit: 'C' }], at: { place: 'a', floor: 2 } };
     expect(refusal(nested, given)).toContain('rows.1.unit and at.floor would be left out');
@@ -245,5 +245,53 @@ describe('what a build saved of its kinds', () => {
       expect.stringContaining('note@1 is gone'),
       expect.stringContaining('x@9 is gone'),
     ]);
+  });
+});
+
+describe('a schema that throws', () => {
+  it('refuses the record, and leaves no rejection behind that would end the program', async () => {
+    const left: unknown[] = [];
+    const note = (e: unknown): void => void left.push(e);
+    process.on('unhandledRejection', note);
+    try {
+      const Bad = kind('bad@1', {
+        body: z.object({ a: z.any().transform((v: { x: { y: number } }) => v.x.y) }),
+        samples: [{ a: { x: { y: 1 } } }],
+      });
+      expect(() => Bad.read({ a: 1 })).toThrow('gave no answer at once');
+      await new Promise((done) => setTimeout(done, 20));
+      expect(left).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', note);
+    }
+  });
+});
+
+describe('a record that ends another', () => {
+  const made = (ends: boolean) =>
+    kind('visit@1', { body: z.object({ n: z.number() }), samples: [{ n: 1 }], delete: ends });
+  const end = { concept: 'visit@1', entity: 'e:1', stamp: 2, body: null, refs: [] };
+
+  it('is let in when its kind says so, and refused otherwise', async () => {
+    const open = (ends: boolean) =>
+      SealedLog.open({
+        engine: memoryEngine(),
+        vault: memoryVault(),
+        signer: signerOf(new Uint8Array(32).fill(7)),
+        door: () => null,
+        ...kindsOf([made(ends)]),
+      });
+    await expect((await open(false)).append([end])).rejects.toThrow('expected object');
+    const log = await open(true);
+    expect(await log.append([end])).toHaveLength(1);
+    expect(() => records(log, made(true))).toThrow('@cosys/prismql');
+  });
+
+  it('is part of what is saved of a kind', () => {
+    const [plain, ended] = [describedKinds([made(false)]), describedKinds([made(true)])];
+    expect(plain['visit@1']).not.toHaveProperty('delete');
+    expect(changedKinds([made(true)], ended)).toEqual([]);
+    expect(changedKinds([made(false)], ended)[0]).toContain('no longer lets a record be ended');
+    expect(changedKinds([made(true)], plain)[0]).toContain('now lets a record be ended');
   });
 });

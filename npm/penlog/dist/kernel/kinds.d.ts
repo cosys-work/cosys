@@ -56,6 +56,8 @@ export interface Kind<In = never, Out = unknown> {
     /** Reads a body, or throws a `PenError` that says what is wrong with it. */
     readonly read: (body: unknown) => Out;
     readonly shape?: Shape;
+    /** Whether a record of it can be ended by another that has no body. */
+    readonly delete?: boolean;
     /** What a build keeps of it. */
     readonly described: Described;
 }
@@ -64,6 +66,8 @@ export interface Described {
     /** A JSON Schema of what it takes. */
     readonly schema: unknown;
     readonly samples: readonly Sample[];
+    /** There when a record of it can be ended. */
+    readonly delete?: true;
 }
 export interface Sample {
     readonly given: unknown;
@@ -84,6 +88,11 @@ export declare function kind<In, Out>(concept: string, o: {
     readonly samples: readonly [unknown, ...unknown[]];
     /** Leaves out the fields that the schema does not know, where a body that has one is refused otherwise. */
     readonly dropsUnknown?: boolean;
+    /**
+     * Lets in a record whose body is `null`, which is how `delete` of `@cosys/prismql` ends another. It is refused
+     * otherwise, as the schema refuses it.
+     */
+    readonly delete?: boolean;
     /** A JSON Schema of the body, for a schema that cannot give its own. */
     readonly describes?: Readonly<Record<string, unknown>>;
 }): Kind<In, Out>;

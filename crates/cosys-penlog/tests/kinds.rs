@@ -102,3 +102,22 @@ fn what_was_saved_in_typescript_is_read_alike_here() {
     let more = changed(vec![reading(), RecordKind::of::<Row>("row@1").unwrap()]);
     assert_eq!(more, ["row@1 is new: save it"]);
 }
+
+#[test]
+fn a_record_that_ends_another_needs_a_kind_that_says_so() {
+    assert!(refusal(&log([reading()]), draft("reading@1", Value::Null)).contains("invalid type"));
+    log([reading().deletable()]).append(&[draft("reading@1", Value::Null)]).unwrap();
+
+    let one = json!([{ "given": { "degrees": 1.0, "place": "roof" }, "reads": { "degrees": 1.0, "place": "roof" } }]);
+    let (plain, ended) = (json!({ "reading@1": { "samples": one } }), json!({ "reading@1": { "samples": one, "delete": true } }));
+    let kinds = |k: RecordKind| Kinds::new([k], yes).unwrap();
+    assert!(kinds(reading().deletable()).changed(&ended).is_empty());
+    assert!(kinds(reading()).changed(&ended)[0].contains("no longer lets"));
+    assert!(kinds(reading().deletable()).changed(&plain)[0].contains("now lets"));
+}
+
+#[test]
+fn a_null_that_the_type_does_not_write_back_is_named_as_left_out() {
+    let why = refusal(&log([reading()]), draft("reading@1", json!({ "degrees": 1.0, "rows": null })));
+    assert!(why.contains("rows would be left out, since reading@1 does not keep it"), "{why}");
+}

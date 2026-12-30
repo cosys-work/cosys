@@ -455,7 +455,7 @@ await sql.ask('select avg(degrees) a from reading', { under: 'december' }); // e
 - Make an id the hash of the record's content. Otherwise the first record to arrive under an id wins.
 - Give `append` many records at once, and call `cut` now and then.
 - Check the author in `door`, and what a record holds with `...kindsOf(kinds)`, in any log. Both also judge what is pulled. A field
-  the schema does not know is refused. A plain log wants `Kind.read(body)`. See [the README](../../README.md#say-what-a-record-holds).
+  the schema does not know is refused, and so is a delete by `@cosys/prismql` without `delete: true` on the kind. A plain log wants `Kind.read(body)`. See [the README](../../README.md#say-what-a-record-holds).
 - A sealed log's `door` cannot see inside. Without kinds, read each concept in `content`: `null` for one you do not know. Never change what a concept accepts: begin `reading@2`. A body `{ '@invalid': why }` could not be read: say so.
 - Look at `refused` after a `pull`. A tile is taken whole or not at all.
 - When people join and leave, judge authors with `Groups` in the door, `changeOf` for a change and `inEpoch` on every
