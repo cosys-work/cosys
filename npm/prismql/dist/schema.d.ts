@@ -81,22 +81,22 @@ export declare const ATTEST = "attest@1";
  */
 export declare const deletionRequest: {
     readonly concept: {
-        readonly name: "deletion-request";
+        readonly name: 'deletion-request';
         readonly version: 1;
-        readonly metatype: "organisational";
-        readonly archetype: "categorical";
+        readonly metatype: 'organisational';
+        readonly archetype: 'categorical';
     };
     readonly fields: {
         readonly basis: {
-            readonly type: "string";
-            readonly oneOf: readonly ["administrative", "legal"];
+            readonly type: 'string';
+            readonly oneOf: readonly ['administrative', 'legal'];
         };
         readonly reason: {
-            readonly type: "string";
+            readonly type: 'string';
         };
         /** The number of the order or the case, where there is one. */
         readonly reference: {
-            readonly type: "string";
+            readonly type: 'string';
             readonly optional: true;
         };
     };
