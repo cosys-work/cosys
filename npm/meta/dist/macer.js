@@ -8,24 +8,7 @@
  *
  * @module
  */
-/** The seven metatypes: ADR-37's five, in its order, then ADR-43's two. */
-export const METATYPES = [
-    'temporal',
-    'monetary',
-    'medical',
-    'cadastral',
-    'organisational',
-    'electoral',
-    'cryptographic',
-];
-/** The five archetypes, in ADR-37's order. */
-export const ARCHETYPES = [
-    'ephemeral',
-    'numerical',
-    'monoidal',
-    'categorical',
-    'algebraic',
-];
+import { bodyRefusal, parseArchetype, parseKind, parseMetatype } from './levels.js';
 /** `name@version`, the key a record names its concept by. */
 export const conceptKey = (c) => `${c.name}@${c.version}`;
 /** The relation roles the kernel itself uses (ADR-37 §11, §15). */
@@ -52,12 +35,14 @@ export class Registry {
             const k = conceptKey(c);
             if (m.has(k))
                 throw new Error(`concept declared twice: ${k}`);
-            // As the Lean attribute does: the vocabularies are closed, and a new one needs its own ADR.
-            if (!METATYPES.includes(c.metatype)) {
-                throw new Error(`concept ${k}: metatype ${String(c.metatype)} is not one of ${METATYPES.join(', ')}`);
+            // As the Lean attribute does: the kernel's own are sealed, and a new one there needs its own ADR.
+            try {
+                parseMetatype(c.metatype);
+                parseArchetype(c.archetype);
+                c.kinds?.forEach(parseKind);
             }
-            if (!ARCHETYPES.includes(c.archetype)) {
-                throw new Error(`concept ${k}: archetype ${String(c.archetype)} is not one of ${ARCHETYPES.join(', ')}`);
+            catch (e) {
+                throw new Error(`concept ${k}: ${e.message}`);
             }
             m.set(k, c);
         }
@@ -80,7 +65,8 @@ export class Registry {
             if (bad)
                 return `role ${bad.role} not declared by ${r.concept}`;
         }
-        return null;
+        // One that ends another holds nothing.
+        return c.kinds && r.body !== null ? bodyRefusal(c.kinds, r.body) : null;
     }
     admits(r) {
         return this.refusal(r) === null;

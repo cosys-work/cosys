@@ -7,17 +7,21 @@
  */
 
 import {
-  ARCHETYPES,
-  METATYPES,
   conceptKey,
   ruleRefusal,
+  parseArchetype,
+  parseMetatype,
   type Concept,
   type SealRule,
 } from '@cosys/meta';
 
 /** One field of a concept's body. */
 export type Field =
-  | { readonly type: 'string'; readonly oneOf?: readonly string[]; readonly optional?: boolean }
+  | {
+      readonly type: 'string';
+      readonly oneOf?: readonly string[];
+      readonly optional?: boolean;
+    }
   | {
       readonly type: 'number';
       /** Least value allowed. At zero or above, a running sum only grows. */
@@ -137,8 +141,12 @@ export function defineSchema<const S extends Schema>(schema: S): S {
       throw new SchemaError(`${name}: ${why}`);
     };
     if (!/^[a-z][A-Za-z0-9]*$/.test(name)) bad('a concept is named in camelCase');
-    if (!METATYPES.includes(m.concept.metatype)) bad(`unknown metatype ${m.concept.metatype}`);
-    if (!ARCHETYPES.includes(m.concept.archetype)) bad(`unknown archetype ${m.concept.archetype}`);
+    try {
+      parseMetatype(m.concept.metatype);
+      parseArchetype(m.concept.archetype);
+    } catch (e) {
+      bad((e as Error).message);
+    }
     const key = conceptKey(m.concept);
     if (keys.has(key)) bad(`${key} is declared twice or is the engine's own`);
     keys.add(key);

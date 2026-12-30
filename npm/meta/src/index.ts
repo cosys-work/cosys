@@ -4,7 +4,9 @@
  * MACER (ADR-37) says what a record is; MAVEN (ADR-41) says what reads and writes records. This
  * package gives both sides as plain TypeScript with no dependencies:
  *
- * - `macer`: the five levels as types, and a closed registry that admits or refuses a record.
+ * - `levels`: metatypes, archetypes, concepts and relations as values to build and compose, the kernel's
+ *   sealed and a user's open.
+ * - `macer`: a record and its concept, and a closed registry that admits or refuses a record.
  * - `log`: the pen-only log and the SQL pen guard (ADR-37 §15).
  * - `archetype`: each archetype's merge with the equations it claims, and when a step needs a seal.
  * - `effect`: the kernel effect signature, every verb with its equations (ADR-41 §4), and the UDM
@@ -25,6 +27,7 @@
  * @module
  */
 
+export * from './levels';
 export * from './macer';
 export * from './log';
 export * from './archetype';

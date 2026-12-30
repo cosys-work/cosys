@@ -6,7 +6,7 @@
  * @module
  */
 
-import type { Archetype } from './macer.ts';
+import { match, parseArchetype, type Archetype, type ArchetypeName } from './levels.ts';
 
 /** A way to combine values, with the equations it claims. */
 export interface Merge<T> {
@@ -75,6 +75,28 @@ export const latestMerge = <T>(): Merge<Stamped<T> | null> => ({
   idempotent: true,
 });
 
+/**
+ * Several merges as one, each on its own part. It is a join when every part is, and applies in any order when
+ * every part does.
+ */
+export const productMerge = <P extends Readonly<Record<string, unknown>>>(parts: {
+  readonly [K in keyof P]: Merge<P[K]>;
+}): Merge<P> => {
+  const names = Object.keys(parts) as (keyof P)[];
+  const each = <T>(f: (name: keyof P) => T): T[] => names.map(f);
+  const made = (f: (name: keyof P) => unknown): P =>
+    Object.fromEntries(each((name) => [name, f(name)])) as P;
+  const same = (name: keyof P, a: P, b: P): boolean =>
+    (parts[name].equals ?? Object.is)(a[name], b[name]);
+  return {
+    empty: made((name) => parts[name].empty),
+    combine: (a, b) => made((name) => parts[name].combine(a[name], b[name])),
+    commutative: each((name) => parts[name].commutative).every(Boolean),
+    idempotent: each((name) => parts[name].idempotent).every(Boolean),
+    equals: (a, b) => names.every((name) => same(name, a, b)),
+  };
+};
+
 /** What the archetype says about merging and seals (ADR-37 §3), as data. */
 export interface ArchetypeRule {
   readonly merges: string;
@@ -85,7 +107,7 @@ export interface ArchetypeRule {
 }
 
 /** Each archetype's rule for merging and seals (ADR-37 §3). */
-export const ARCHETYPE_RULES: Readonly<Record<Archetype, ArchetypeRule>> = {
+export const ARCHETYPE_RULES: Readonly<Record<ArchetypeName, ArchetypeRule>> = {
   ephemeral: {
     merges: 'expires by itself; renewing is a new record',
     sealWhen: 'never for expiry',
@@ -114,24 +136,56 @@ export const ARCHETYPE_RULES: Readonly<Record<Archetype, ArchetypeRule>> = {
   },
 };
 
+/** The rule for merging and seals of any archetype, put together from those of its parts. */
+export function ruleOf(archetype: Archetype | ArchetypeName): ArchetypeRule {
+  const a = parseArchetype(archetype);
+  switch (a._tag) {
+    case 'versioned': {
+      const of = ruleOf(a.of);
+      return {
+        merges: 'every version is kept; two made from one both stay until a later one names both',
+        sealWhen: `one version has to be the current one; and for each version: ${of.sealWhen}`,
+        coordinationFree: of.coordinationFree,
+      };
+    }
+    case 'product': {
+      const parts = Object.entries(a.parts).map(([name, part]) => [name, ruleOf(part)] as const);
+      return {
+        merges: parts.map(([name, r]) => `${name}: ${r.merges}`).join('; '),
+        sealWhen: parts.map(([name, r]) => `${name}: ${r.sealWhen}`).join('; '),
+        coordinationFree: parts.every(([, r]) => r.coordinationFree),
+      };
+    }
+    default:
+      return ARCHETYPE_RULES[a._tag];
+  }
+}
+
+/** What a concept declares of its steps, beside its archetype. */
+export interface Steps {
+  readonly bound?: boolean;
+  readonly competingArrowsAgree?: boolean;
+  readonly operationIsJoin?: boolean;
+  /** Of a versioned concept: a step relies on one version being the current one. */
+  readonly oneCurrent?: boolean;
+  /** Of a product: the same for its parts, by name. */
+  readonly parts?: Readonly<Record<string, Steps>>;
+}
+
 /**
  * Whether a step on this archetype needs a seal, given what the concept declares. A monoidal step
  * with no bound, a categorical step whose competing arrows have an equation, and an algebraic step
- * whose operation is a join all run without one.
+ * whose operation is a join all run without one. A product needs one when a part does.
  */
-export function needsSeal(
-  archetype: Archetype,
-  declared: { bound?: boolean; competingArrowsAgree?: boolean; operationIsJoin?: boolean } = {},
-): boolean {
-  switch (archetype) {
-    case 'ephemeral':
-    case 'numerical':
-      return false;
-    case 'monoidal':
-      return declared.bound === true;
-    case 'categorical':
-      return declared.competingArrowsAgree !== true;
-    case 'algebraic':
-      return declared.operationIsJoin !== true;
-  }
+export function needsSeal(archetype: Archetype | ArchetypeName, declared: Steps = {}): boolean {
+  return match(parseArchetype(archetype), {
+    ephemeral: () => false,
+    numerical: () => false,
+    monoidal: () => declared.bound === true,
+    categorical: () => declared.competingArrowsAgree !== true,
+    algebraic: () => declared.operationIsJoin !== true,
+    product: ({ parts }) =>
+      Object.entries(parts).some(([name, part]) => needsSeal(part, declared.parts?.[name])),
+    versioned: ({ of }) => declared.oneCurrent === true || needsSeal(of, declared),
+  });
 }

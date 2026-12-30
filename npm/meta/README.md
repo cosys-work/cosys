@@ -6,12 +6,69 @@ No dependencies.
 
 For a coding agent: [`skills/cosys-meta/SKILL.md`](skills/cosys-meta/SKILL.md) has short examples and the rules to keep.
 
+- **Declaring**: `concept`, `metatype`, `archetype`, `one` and `many` make the levels as plain values;
+  `versioned`, `product`, `allOf`, `extend` and `path` compose them.
 - **MACER**: `Concept`, `Rec`, `Registry`; `PenLog` and `penGuard` (pen only);
   archetype merges and `needsSeal`; time-based MACER in `time` (strike-outs, windows, private drafts).
 - **MAVEN**: `Model`, `View`, `read`, `readAsOf`; the kernel signature `KERNEL` with its 21
   operations; seals (`sealCounts`); natural transformations in `nat`.
 - **Laws**: `forAll` with a seed and shrinking, and `mergeLaws`, `orderFree`, `penLaw`,
   `monotoneView`, `naturality`, `doors`. Small generators are in `src/testing.ts`.
+
+## Declare a concept
+
+```ts
+import {
+  categorical,
+  concept,
+  has,
+  metatype,
+  number,
+  numerical,
+  one,
+  text,
+  versioned,
+} from '@cosys/meta';
+
+const clinical = metatype({ name: 'clinical', version: 1, rules: [has('unit')] });
+
+const plan = concept({
+  name: 'care-plan',
+  version: 1,
+  metatype: 'medical',
+  archetype: versioned(categorical),
+  fields: { goal: text() },
+  relations: { patient: one('patient', 'patient') },
+});
+const reading = concept({
+  name: 'reading',
+  version: 1,
+  metatype: 'medical',
+  archetype: numerical,
+  kinds: [clinical],
+  fields: { value: number({ min: 0 }), unit: text() },
+});
+plan.concept.archetype._tag; // => 'versioned'
+```
+
+The library's own metatypes and archetypes are a sealed set. They alone decide how records merge, when a
+step needs a seal and whether a concept has versions. `match` branches on them, and does not compile while
+a case is missing. Yours go in `kinds`, as many as you like. Their rules narrow what a record may hold and
+never change a merge, so a device without them can still keep and pass on the records.
+
+| To compose | Use                                              | What you get                                                      |
+| ---------- | ------------------------------------------------ | ----------------------------------------------------------------- |
+| Merges     | `product({ total: monoidal, place: algebraic })` | Each part merges its own way. It needs a seal when one part does. |
+| Versions   | `versioned(categorical)`                         | A new version names the one before it, and none is erased.        |
+| Domains    | `allOf('medical', 'temporal')`                   | The invariants of both, in whichever order you give them.         |
+| Rules      | `metatype({ name, version, from, rules })`       | All the rules of those in `from`, and yours.                      |
+| Concepts   | `extend(plan, { name, version, fields })`        | All that `plan` has, and more.                                    |
+| Relations  | `path(all, 'plan', 'patient', 'clinic')`         | One relation, which `follow` walks and `andThen` continues.       |
+
+Every one of these is plain data. `declarationText` gives the same text for the same content, so you can
+hash it, and `parseArchetype`, `parseMetatype` and `parseKind` read one that was sent to you.
+
+## Keep a log
 
 `PenLog.of(records)` holds records in memory, and each write gives a new log. `PenLog.open` gives a log that is kept. When the program has loaded
 `@cosys/penlog`, that package keeps it on disk, and sealed if you give a vault. Otherwise it is in memory too, and an engine or a vault is refused.

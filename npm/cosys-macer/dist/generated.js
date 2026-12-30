@@ -3,8 +3,8 @@
 /* eslint-disable */
 import { isCalendarDate, isClockTime, isCurrency, isOffset, isRoleName, isSortedSet, isTextLength, isUlid, } from './check.js';
 import { asObject, asProduct, asSum, bool, bytes, field, fixed, int64, list, MacerError, optField, product, sum, text, uint16, uint32, uint64, uint8, } from './codec.js';
-/** The codec of `Metatype`: its CBOR, its validity and its JSON. */
-export const MetatypeCodec = {
+/** The codec of `PlainMetatype`: its CBOR, its validity and its JSON. */
+export const PlainMetatypeCodec = {
     toItem: (x) => {
         switch (x.$) {
             case 'temporal':
@@ -102,8 +102,117 @@ export const MetatypeCodec = {
         }
     },
 };
-/** The codec of `Archetype`: its CBOR, its validity and its JSON. */
-export const ArchetypeCodec = {
+/** The codec of `Metatype`: its CBOR, its validity and its JSON. */
+export const MetatypeCodec = {
+    toItem: (x) => {
+        switch (x.$) {
+            case 'temporal':
+                return sum(0, []);
+            case 'monetary':
+                return sum(1, []);
+            case 'medical':
+                return sum(2, []);
+            case 'cadastral':
+                return sum(3, []);
+            case 'organisational':
+                return sum(4, []);
+            case 'electoral':
+                return sum(5, []);
+            case 'cryptographic':
+                return sum(6, []);
+            case 'allOf':
+                return sum(7, [[0, list(PlainMetatypeCodec).toItem(x.parts)]]);
+        }
+    },
+    fromItem: (item) => {
+        const [index, m] = asSum(item);
+        switch (index) {
+            case 0:
+                return { $: 'temporal' };
+            case 1:
+                return { $: 'monetary' };
+            case 2:
+                return { $: 'medical' };
+            case 3:
+                return { $: 'cadastral' };
+            case 4:
+                return { $: 'organisational' };
+            case 5:
+                return { $: 'electoral' };
+            case 6:
+                return { $: 'cryptographic' };
+            case 7:
+                return { $: 'allOf', parts: field(m, 0, list(PlainMetatypeCodec)) };
+            default:
+                throw new MacerError(`no constructor ${index}`);
+        }
+    },
+    valid: (x) => {
+        switch (x.$) {
+            case 'temporal':
+                return true;
+            case 'monetary':
+                return true;
+            case 'medical':
+                return true;
+            case 'cadastral':
+                return true;
+            case 'organisational':
+                return true;
+            case 'electoral':
+                return true;
+            case 'cryptographic':
+                return true;
+            case 'allOf':
+                return ((e) => e.every((e) => PlainMetatypeCodec.valid(e)))(x.parts);
+        }
+    },
+    toJson: (x) => {
+        switch (x.$) {
+            case 'temporal':
+                return { $: 'temporal' };
+            case 'monetary':
+                return { $: 'monetary' };
+            case 'medical':
+                return { $: 'medical' };
+            case 'cadastral':
+                return { $: 'cadastral' };
+            case 'organisational':
+                return { $: 'organisational' };
+            case 'electoral':
+                return { $: 'electoral' };
+            case 'cryptographic':
+                return { $: 'cryptographic' };
+            case 'allOf':
+                return { $: 'allOf', parts: list(PlainMetatypeCodec).toJson(x.parts) };
+        }
+    },
+    fromJson: (j) => {
+        const o = asObject(j);
+        switch (o['$']) {
+            case 'temporal':
+                return { $: 'temporal' };
+            case 'monetary':
+                return { $: 'monetary' };
+            case 'medical':
+                return { $: 'medical' };
+            case 'cadastral':
+                return { $: 'cadastral' };
+            case 'organisational':
+                return { $: 'organisational' };
+            case 'electoral':
+                return { $: 'electoral' };
+            case 'cryptographic':
+                return { $: 'cryptographic' };
+            case 'allOf':
+                return { $: 'allOf', parts: list(PlainMetatypeCodec).fromJson(o['parts']) };
+            default:
+                throw new MacerError(`no constructor ${String(o['$'])}`);
+        }
+    },
+};
+/** The codec of `PlainArchetype`: its CBOR, its validity and its JSON. */
+export const PlainArchetypeCodec = {
     toItem: (x) => {
         switch (x.$) {
             case 'ephemeral':
@@ -176,6 +285,193 @@ export const ArchetypeCodec = {
                 return { $: 'categorical' };
             case 'algebraic':
                 return { $: 'algebraic' };
+            default:
+                throw new MacerError(`no constructor ${String(o['$'])}`);
+        }
+    },
+};
+/** The codec of `ShapePart`: its CBOR, its validity and its JSON. */
+export const ShapePartCodec = {
+    toItem: (x) => {
+        switch (x.$) {
+            case 'part':
+                return sum(0, [[0, list(text).toItem(x.path)], [1, PlainArchetypeCodec.toItem(x.archetype)]]);
+        }
+    },
+    fromItem: (item) => {
+        const [index, m] = asSum(item);
+        switch (index) {
+            case 0:
+                return { $: 'part', path: field(m, 0, list(text)), archetype: field(m, 1, PlainArchetypeCodec) };
+            default:
+                throw new MacerError(`no constructor ${index}`);
+        }
+    },
+    valid: (x) => {
+        switch (x.$) {
+            case 'part':
+                return ((e) => PlainArchetypeCodec.valid(e))(x.archetype);
+        }
+    },
+    toJson: (x) => {
+        switch (x.$) {
+            case 'part':
+                return { $: 'part', path: list(text).toJson(x.path), archetype: PlainArchetypeCodec.toJson(x.archetype) };
+        }
+    },
+    fromJson: (j) => {
+        const o = asObject(j);
+        switch (o['$']) {
+            case 'part':
+                return { $: 'part', path: list(text).fromJson(o['path']), archetype: PlainArchetypeCodec.fromJson(o['archetype']) };
+            default:
+                throw new MacerError(`no constructor ${String(o['$'])}`);
+        }
+    },
+};
+/** The codec of `Shape`: its CBOR, its validity and its JSON. */
+export const ShapeCodec = {
+    toItem: (x) => {
+        switch (x.$) {
+            case 'plain':
+                return sum(0, [[0, PlainArchetypeCodec.toItem(x.archetype)]]);
+            case 'product':
+                return sum(1, [[0, list(ShapePartCodec).toItem(x.parts)]]);
+        }
+    },
+    fromItem: (item) => {
+        const [index, m] = asSum(item);
+        switch (index) {
+            case 0:
+                return { $: 'plain', archetype: field(m, 0, PlainArchetypeCodec) };
+            case 1:
+                return { $: 'product', parts: field(m, 0, list(ShapePartCodec)) };
+            default:
+                throw new MacerError(`no constructor ${index}`);
+        }
+    },
+    valid: (x) => {
+        switch (x.$) {
+            case 'plain':
+                return ((e) => PlainArchetypeCodec.valid(e))(x.archetype);
+            case 'product':
+                return ((e) => e.every((e) => ShapePartCodec.valid(e)))(x.parts);
+        }
+    },
+    toJson: (x) => {
+        switch (x.$) {
+            case 'plain':
+                return { $: 'plain', archetype: PlainArchetypeCodec.toJson(x.archetype) };
+            case 'product':
+                return { $: 'product', parts: list(ShapePartCodec).toJson(x.parts) };
+        }
+    },
+    fromJson: (j) => {
+        const o = asObject(j);
+        switch (o['$']) {
+            case 'plain':
+                return { $: 'plain', archetype: PlainArchetypeCodec.fromJson(o['archetype']) };
+            case 'product':
+                return { $: 'product', parts: list(ShapePartCodec).fromJson(o['parts']) };
+            default:
+                throw new MacerError(`no constructor ${String(o['$'])}`);
+        }
+    },
+};
+/** The codec of `Archetype`: its CBOR, its validity and its JSON. */
+export const ArchetypeCodec = {
+    toItem: (x) => {
+        switch (x.$) {
+            case 'ephemeral':
+                return sum(0, []);
+            case 'numerical':
+                return sum(1, []);
+            case 'monoidal':
+                return sum(2, []);
+            case 'categorical':
+                return sum(3, []);
+            case 'algebraic':
+                return sum(4, []);
+            case 'product':
+                return sum(5, [[0, list(ShapePartCodec).toItem(x.parts)]]);
+            case 'versioned':
+                return sum(6, [[0, ShapeCodec.toItem(x.of)]]);
+        }
+    },
+    fromItem: (item) => {
+        const [index, m] = asSum(item);
+        switch (index) {
+            case 0:
+                return { $: 'ephemeral' };
+            case 1:
+                return { $: 'numerical' };
+            case 2:
+                return { $: 'monoidal' };
+            case 3:
+                return { $: 'categorical' };
+            case 4:
+                return { $: 'algebraic' };
+            case 5:
+                return { $: 'product', parts: field(m, 0, list(ShapePartCodec)) };
+            case 6:
+                return { $: 'versioned', of: field(m, 0, ShapeCodec) };
+            default:
+                throw new MacerError(`no constructor ${index}`);
+        }
+    },
+    valid: (x) => {
+        switch (x.$) {
+            case 'ephemeral':
+                return true;
+            case 'numerical':
+                return true;
+            case 'monoidal':
+                return true;
+            case 'categorical':
+                return true;
+            case 'algebraic':
+                return true;
+            case 'product':
+                return ((e) => e.every((e) => ShapePartCodec.valid(e)))(x.parts);
+            case 'versioned':
+                return ((e) => ShapeCodec.valid(e))(x.of);
+        }
+    },
+    toJson: (x) => {
+        switch (x.$) {
+            case 'ephemeral':
+                return { $: 'ephemeral' };
+            case 'numerical':
+                return { $: 'numerical' };
+            case 'monoidal':
+                return { $: 'monoidal' };
+            case 'categorical':
+                return { $: 'categorical' };
+            case 'algebraic':
+                return { $: 'algebraic' };
+            case 'product':
+                return { $: 'product', parts: list(ShapePartCodec).toJson(x.parts) };
+            case 'versioned':
+                return { $: 'versioned', of: ShapeCodec.toJson(x.of) };
+        }
+    },
+    fromJson: (j) => {
+        const o = asObject(j);
+        switch (o['$']) {
+            case 'ephemeral':
+                return { $: 'ephemeral' };
+            case 'numerical':
+                return { $: 'numerical' };
+            case 'monoidal':
+                return { $: 'monoidal' };
+            case 'categorical':
+                return { $: 'categorical' };
+            case 'algebraic':
+                return { $: 'algebraic' };
+            case 'product':
+                return { $: 'product', parts: list(ShapePartCodec).fromJson(o['parts']) };
+            case 'versioned':
+                return { $: 'versioned', of: ShapeCodec.fromJson(o['of']) };
             default:
                 throw new MacerError(`no constructor ${String(o['$'])}`);
         }
@@ -492,18 +788,154 @@ export const PresentationCodec = {
         return { objects: list(text).fromJson(o['objects']), arrows: list(ArrowCodec).fromJson(o['arrows']), equations: list(EquationCodec).fromJson(o['equations']) };
     },
 };
-/** The codec of `ConceptRecord`: its CBOR, its validity and its JSON. */
-export const ConceptRecordCodec = {
-    toItem: (x) => product([[0, text.toItem(x.name)], [1, uint64.toItem(x.version)], [2, x.metatype === undefined ? undefined : MetatypeCodec.toItem(x.metatype)], [3, ArchetypeCodec.toItem(x.archetype)], [4, bool.toItem(x.retained)], [5, list(FieldSpecCodec).toItem(x.fields)], [6, list(TypeSpecCodec).toItem(x.types)], [7, x.presentation === undefined ? undefined : PresentationCodec.toItem(x.presentation)]]),
-    fromItem: (item) => {
-        const m = asProduct(item);
-        return { name: field(m, 0, text), version: field(m, 1, uint64), ...optField(m, 2, 'metatype', MetatypeCodec), archetype: field(m, 3, ArchetypeCodec), retained: field(m, 4, bool), fields: field(m, 5, list(FieldSpecCodec)), types: field(m, 6, list(TypeSpecCodec)), ...optField(m, 7, 'presentation', PresentationCodec) };
+/** The codec of `KindSpace`: its CBOR, its validity and its JSON. */
+export const KindSpaceCodec = {
+    toItem: (x) => {
+        switch (x.$) {
+            case 'metatype':
+                return sum(0, []);
+            case 'archetype':
+                return sum(1, []);
+        }
     },
-    valid: (x) => ((x.metatype) === undefined || ((e) => MetatypeCodec.valid(e))(x.metatype)) && ((e) => ArchetypeCodec.valid(e))(x.archetype) && ((e) => e.every((e) => FieldSpecCodec.valid(e)))(x.fields) && ((e) => e.every((e) => TypeSpecCodec.valid(e)))(x.types) && ((x.presentation) === undefined || ((e) => PresentationCodec.valid(e))(x.presentation)),
-    toJson: (x) => ({ name: text.toJson(x.name), version: uint64.toJson(x.version), ...(x.metatype === undefined ? {} : { metatype: MetatypeCodec.toJson(x.metatype) }), archetype: ArchetypeCodec.toJson(x.archetype), retained: bool.toJson(x.retained), fields: list(FieldSpecCodec).toJson(x.fields), types: list(TypeSpecCodec).toJson(x.types), ...(x.presentation === undefined ? {} : { presentation: PresentationCodec.toJson(x.presentation) }) }),
+    fromItem: (item) => {
+        const [index, m] = asSum(item);
+        switch (index) {
+            case 0:
+                return { $: 'metatype' };
+            case 1:
+                return { $: 'archetype' };
+            default:
+                throw new MacerError(`no constructor ${index}`);
+        }
+    },
+    valid: (x) => {
+        switch (x.$) {
+            case 'metatype':
+                return true;
+            case 'archetype':
+                return true;
+        }
+    },
+    toJson: (x) => {
+        switch (x.$) {
+            case 'metatype':
+                return { $: 'metatype' };
+            case 'archetype':
+                return { $: 'archetype' };
+        }
+    },
     fromJson: (j) => {
         const o = asObject(j);
-        return { name: text.fromJson(o['name']), version: uint64.fromJson(o['version']), ...(o['metatype'] === undefined ? {} : { metatype: MetatypeCodec.fromJson(o['metatype']) }), archetype: ArchetypeCodec.fromJson(o['archetype']), retained: bool.fromJson(o['retained']), fields: list(FieldSpecCodec).fromJson(o['fields']), types: list(TypeSpecCodec).fromJson(o['types']), ...(o['presentation'] === undefined ? {} : { presentation: PresentationCodec.fromJson(o['presentation']) }) };
+        switch (o['$']) {
+            case 'metatype':
+                return { $: 'metatype' };
+            case 'archetype':
+                return { $: 'archetype' };
+            default:
+                throw new MacerError(`no constructor ${String(o['$'])}`);
+        }
+    },
+};
+/** The codec of `Decimal`: its CBOR, its validity and its JSON. */
+export const DecimalCodec = {
+    toItem: (x) => product([[0, int64.toItem(x.mantissa)], [1, uint8.toItem(x.scale)]]),
+    fromItem: (item) => {
+        const m = asProduct(item);
+        return { mantissa: field(m, 0, int64), scale: field(m, 1, uint8) };
+    },
+    valid: (x) => true,
+    toJson: (x) => ({ mantissa: int64.toJson(x.mantissa), scale: uint8.toJson(x.scale) }),
+    fromJson: (j) => {
+        const o = asObject(j);
+        return { mantissa: int64.fromJson(o['mantissa']), scale: uint8.fromJson(o['scale']) };
+    },
+};
+/** The codec of `KindRule`: its CBOR, its validity and its JSON. */
+export const KindRuleCodec = {
+    toItem: (x) => {
+        switch (x.$) {
+            case 'has':
+                return sum(0, [[0, text.toItem(x.field)]]);
+            case 'among':
+                return sum(1, [[0, text.toItem(x.field)], [1, list(text).toItem(x.values)]]);
+            case 'within':
+                return sum(2, [[0, text.toItem(x.field)], [1, x.min === undefined ? undefined : DecimalCodec.toItem(x.min)], [2, x.max === undefined ? undefined : DecimalCodec.toItem(x.max)]]);
+        }
+    },
+    fromItem: (item) => {
+        const [index, m] = asSum(item);
+        switch (index) {
+            case 0:
+                return { $: 'has', field: field(m, 0, text) };
+            case 1:
+                return { $: 'among', field: field(m, 0, text), values: field(m, 1, list(text)) };
+            case 2:
+                return { $: 'within', field: field(m, 0, text), ...optField(m, 1, 'min', DecimalCodec), ...optField(m, 2, 'max', DecimalCodec) };
+            default:
+                throw new MacerError(`no constructor ${index}`);
+        }
+    },
+    valid: (x) => {
+        switch (x.$) {
+            case 'has':
+                return true;
+            case 'among':
+                return ((e) => isSortedSet(e, text))(x.values);
+            case 'within':
+                return ((x.min) === undefined || ((e) => DecimalCodec.valid(e))(x.min)) && ((x.max) === undefined || ((e) => DecimalCodec.valid(e))(x.max));
+        }
+    },
+    toJson: (x) => {
+        switch (x.$) {
+            case 'has':
+                return { $: 'has', field: text.toJson(x.field) };
+            case 'among':
+                return { $: 'among', field: text.toJson(x.field), values: list(text).toJson(x.values) };
+            case 'within':
+                return { $: 'within', field: text.toJson(x.field), ...(x.min === undefined ? {} : { min: DecimalCodec.toJson(x.min) }), ...(x.max === undefined ? {} : { max: DecimalCodec.toJson(x.max) }) };
+        }
+    },
+    fromJson: (j) => {
+        const o = asObject(j);
+        switch (o['$']) {
+            case 'has':
+                return { $: 'has', field: text.fromJson(o['field']) };
+            case 'among':
+                return { $: 'among', field: text.fromJson(o['field']), values: list(text).fromJson(o['values']) };
+            case 'within':
+                return { $: 'within', field: text.fromJson(o['field']), ...(o['min'] === undefined ? {} : { min: DecimalCodec.fromJson(o['min']) }), ...(o['max'] === undefined ? {} : { max: DecimalCodec.fromJson(o['max']) }) };
+            default:
+                throw new MacerError(`no constructor ${String(o['$'])}`);
+        }
+    },
+};
+/** The codec of `Kind`: its CBOR, its validity and its JSON. */
+export const KindCodec = {
+    toItem: (x) => product([[0, KindSpaceCodec.toItem(x.space)], [1, text.toItem(x.name)], [2, uint64.toItem(x.version)], [3, list(KindRuleCodec).toItem(x.rules)]]),
+    fromItem: (item) => {
+        const m = asProduct(item);
+        return { space: field(m, 0, KindSpaceCodec), name: field(m, 1, text), version: field(m, 2, uint64), rules: field(m, 3, list(KindRuleCodec)) };
+    },
+    valid: (x) => ((e) => KindSpaceCodec.valid(e))(x.space) && ((e) => e.every((e) => KindRuleCodec.valid(e)))(x.rules),
+    toJson: (x) => ({ space: KindSpaceCodec.toJson(x.space), name: text.toJson(x.name), version: uint64.toJson(x.version), rules: list(KindRuleCodec).toJson(x.rules) }),
+    fromJson: (j) => {
+        const o = asObject(j);
+        return { space: KindSpaceCodec.fromJson(o['space']), name: text.fromJson(o['name']), version: uint64.fromJson(o['version']), rules: list(KindRuleCodec).fromJson(o['rules']) };
+    },
+};
+/** The codec of `ConceptRecord`: its CBOR, its validity and its JSON. */
+export const ConceptRecordCodec = {
+    toItem: (x) => product([[0, text.toItem(x.name)], [1, uint64.toItem(x.version)], [2, x.metatype === undefined ? undefined : MetatypeCodec.toItem(x.metatype)], [3, ArchetypeCodec.toItem(x.archetype)], [4, bool.toItem(x.retained)], [5, list(FieldSpecCodec).toItem(x.fields)], [6, list(TypeSpecCodec).toItem(x.types)], [7, x.presentation === undefined ? undefined : PresentationCodec.toItem(x.presentation)], [8, x.kinds === undefined ? undefined : list(KindCodec).toItem(x.kinds)]]),
+    fromItem: (item) => {
+        const m = asProduct(item);
+        return { name: field(m, 0, text), version: field(m, 1, uint64), ...optField(m, 2, 'metatype', MetatypeCodec), archetype: field(m, 3, ArchetypeCodec), retained: field(m, 4, bool), fields: field(m, 5, list(FieldSpecCodec)), types: field(m, 6, list(TypeSpecCodec)), ...optField(m, 7, 'presentation', PresentationCodec), ...optField(m, 8, 'kinds', list(KindCodec)) };
+    },
+    valid: (x) => ((x.metatype) === undefined || ((e) => MetatypeCodec.valid(e))(x.metatype)) && ((e) => ArchetypeCodec.valid(e))(x.archetype) && ((e) => e.every((e) => FieldSpecCodec.valid(e)))(x.fields) && ((e) => e.every((e) => TypeSpecCodec.valid(e)))(x.types) && ((x.presentation) === undefined || ((e) => PresentationCodec.valid(e))(x.presentation)) && ((x.kinds) === undefined || ((e) => e.every((e) => KindCodec.valid(e)))(x.kinds)),
+    toJson: (x) => ({ name: text.toJson(x.name), version: uint64.toJson(x.version), ...(x.metatype === undefined ? {} : { metatype: MetatypeCodec.toJson(x.metatype) }), archetype: ArchetypeCodec.toJson(x.archetype), retained: bool.toJson(x.retained), fields: list(FieldSpecCodec).toJson(x.fields), types: list(TypeSpecCodec).toJson(x.types), ...(x.presentation === undefined ? {} : { presentation: PresentationCodec.toJson(x.presentation) }), ...(x.kinds === undefined ? {} : { kinds: list(KindCodec).toJson(x.kinds) }) }),
+    fromJson: (j) => {
+        const o = asObject(j);
+        return { name: text.fromJson(o['name']), version: uint64.fromJson(o['version']), ...(o['metatype'] === undefined ? {} : { metatype: MetatypeCodec.fromJson(o['metatype']) }), archetype: ArchetypeCodec.fromJson(o['archetype']), retained: bool.fromJson(o['retained']), fields: list(FieldSpecCodec).fromJson(o['fields']), types: list(TypeSpecCodec).fromJson(o['types']), ...(o['presentation'] === undefined ? {} : { presentation: PresentationCodec.fromJson(o['presentation']) }), ...(o['kinds'] === undefined ? {} : { kinds: list(KindCodec).fromJson(o['kinds']) }) };
     },
 };
 /** The codec of `RecordId`: its CBOR, its validity and its JSON. */
@@ -947,20 +1379,6 @@ export const DirectionCodec = {
             default:
                 throw new MacerError(`no constructor ${String(o['$'])}`);
         }
-    },
-};
-/** The codec of `Decimal`: its CBOR, its validity and its JSON. */
-export const DecimalCodec = {
-    toItem: (x) => product([[0, int64.toItem(x.mantissa)], [1, uint8.toItem(x.scale)]]),
-    fromItem: (item) => {
-        const m = asProduct(item);
-        return { mantissa: field(m, 0, int64), scale: field(m, 1, uint8) };
-    },
-    valid: (x) => true,
-    toJson: (x) => ({ mantissa: int64.toJson(x.mantissa), scale: uint8.toJson(x.scale) }),
-    fromJson: (j) => {
-        const o = asObject(j);
-        return { mantissa: int64.fromJson(o['mantissa']), scale: uint8.fromJson(o['scale']) };
     },
 };
 /** The codec of `Money`: its CBOR, its validity and its JSON. */
@@ -7716,7 +8134,11 @@ export const CONCEPTS = {
 };
 /** Every type's codec, by its wire name (a concept's, or the type's in `snake_case`). */
 export const TYPES = {
+    'plain_metatype': PlainMetatypeCodec,
     'metatype': MetatypeCodec,
+    'plain_archetype': PlainArchetypeCodec,
+    'shape_part': ShapePartCodec,
+    'shape': ShapeCodec,
     'archetype': ArchetypeCodec,
     'base_type': BaseTypeCodec,
     'wrap': WrapCodec,
@@ -7727,6 +8149,10 @@ export const TYPES = {
     'arrow': ArrowCodec,
     'equation': EquationCodec,
     'presentation': PresentationCodec,
+    'kind_space': KindSpaceCodec,
+    'decimal': DecimalCodec,
+    'kind_rule': KindRuleCodec,
+    'kind': KindCodec,
     'concept': ConceptRecordCodec,
     'record_id': RecordIdCodec,
     'target': TargetCodec,
@@ -7745,7 +8171,6 @@ export const TYPES = {
     'grid': GridCodec,
     'tile': TileCodec,
     'direction': DirectionCodec,
-    'decimal': DecimalCodec,
     'money': MoneyCodec,
     'ledger_entry': LedgerEntryCodec,
     'presence_status': PresenceStatusCodec,

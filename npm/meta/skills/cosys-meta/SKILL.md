@@ -32,6 +32,37 @@ both.asOf(2).size; // => 2
 both.append(steps('a', 1, 9999)); // throws PenError
 ```
 
+## Declare what a record is
+
+```ts
+import {
+  categorical,
+  concept,
+  has,
+  hasVersions,
+  metatype,
+  one,
+  text,
+  versioned,
+} from '@cosys/meta';
+
+const authored = metatype({ name: 'authored', version: 1, rules: [has('title')] });
+const page = concept({
+  name: 'page',
+  version: 1,
+  metatype: 'organisational',
+  archetype: versioned(categorical),
+  kinds: [authored],
+  fields: { title: text() },
+  relations: { book: one('book', 'book') },
+});
+
+hasVersions(page.concept.archetype); // => true
+```
+
+The library's metatypes and archetypes are sealed: branch on them with `match`. Your own go in `kinds` and
+never change a merge. The [README](../../README.md#declare-a-concept) has the composers.
+
 ## A log that is kept
 
 `PenLog.of` holds records in memory, and each write gives a new log. `PenLog.open` gives one log that is written to:

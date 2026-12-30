@@ -9,37 +9,8 @@
  * @module
  */
 
-/** The domain a value belongs to, with that domain's invariants (ADR-37 §4, ADR-43). */
-export type Metatype =
-  | 'temporal'
-  | 'monetary'
-  | 'medical'
-  | 'cadastral'
-  | 'organisational'
-  | 'electoral'
-  | 'cryptographic';
-
-/** The shape of a value, which fixes how it merges and when a step needs a seal (ADR-37 §3). */
-export type Archetype = 'ephemeral' | 'numerical' | 'monoidal' | 'categorical' | 'algebraic';
-
-/** The seven metatypes: ADR-37's five, in its order, then ADR-43's two. */
-export const METATYPES: readonly Metatype[] = [
-  'temporal',
-  'monetary',
-  'medical',
-  'cadastral',
-  'organisational',
-  'electoral',
-  'cryptographic',
-];
-/** The five archetypes, in ADR-37's order. */
-export const ARCHETYPES: readonly Archetype[] = [
-  'ephemeral',
-  'numerical',
-  'monoidal',
-  'categorical',
-  'algebraic',
-];
+import type { Archetype, ArchetypeName, Kind, Metatype, MetatypeName } from './levels';
+import { bodyRefusal, parseArchetype, parseKind, parseMetatype } from './levels';
 
 /**
  * An edit window (ADR-37 §15, calls T3 and T4): strike-outs are allowed until it closes, capped by
@@ -56,8 +27,11 @@ export interface WindowRule {
 export interface Concept {
   readonly name: string;
   readonly version: number;
-  readonly metatype: Metatype;
-  readonly archetype: Archetype;
+  /** A plain name stands for the case of that name. */
+  readonly metatype: Metatype | MetatypeName;
+  readonly archetype: Archetype | ArchetypeName;
+  /** The metatypes and archetypes that users declared, whose rules its records keep to as well. */
+  readonly kinds?: readonly Kind[];
   /** For an ephemeral concept: whether it is kept for audit (ADR-37 §3). Defaults to true. */
   readonly retained?: boolean;
   /** A concept whose versions may be struck out until a witnessed close (ADR-37 §15). */
@@ -121,16 +95,13 @@ export class Registry {
     for (const c of concepts) {
       const k = conceptKey(c);
       if (m.has(k)) throw new Error(`concept declared twice: ${k}`);
-      // As the Lean attribute does: the vocabularies are closed, and a new one needs its own ADR.
-      if (!METATYPES.includes(c.metatype)) {
-        throw new Error(
-          `concept ${k}: metatype ${String(c.metatype)} is not one of ${METATYPES.join(', ')}`,
-        );
-      }
-      if (!ARCHETYPES.includes(c.archetype)) {
-        throw new Error(
-          `concept ${k}: archetype ${String(c.archetype)} is not one of ${ARCHETYPES.join(', ')}`,
-        );
+      // As the Lean attribute does: the kernel's own are sealed, and a new one there needs its own ADR.
+      try {
+        parseMetatype(c.metatype);
+        parseArchetype(c.archetype);
+        c.kinds?.forEach(parseKind);
+      } catch (e) {
+        throw new Error(`concept ${k}: ${(e as Error).message}`);
       }
       m.set(k, c);
     }
@@ -154,7 +125,8 @@ export class Registry {
       const bad = r.refs.find((x) => !allowed.has(x.role));
       if (bad) return `role ${bad.role} not declared by ${r.concept}`;
     }
-    return null;
+    // One that ends another holds nothing.
+    return c.kinds && r.body !== null ? bodyRefusal(c.kinds, r.body) : null;
   }
 
   admits(r: Rec): boolean {

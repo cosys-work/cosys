@@ -3,6 +3,19 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 0.8.0
+
+- **Levels as values** (`levels`). `concept`, `metatype`, `archetype`, `one` and `many` declare them;
+  `versioned`, `product`, `allOf`, `extend`, `path` and `andThen` compose them; `match` takes one apart
+  and does not compile while a case is missing.
+- **Your own metatypes and archetypes**, in a concept's `kinds`, with rules on what a record holds. They
+  cannot change how records merge. `Registry` applies the rules.
+- **`versioned`**, a kernel archetype for concepts whose records have versions, and **`product`**, one
+  with parts that each merge their own way (`productMerge`).
+- **Changed:** `Metatype` and `Archetype` are tagged unions now. Plain names still work where a concept is
+  declared and in `needsSeal`; their types are `MetatypeName` and `ArchetypeName`. `ruleOf` gives the rule
+  of any archetype, where `ARCHETYPE_RULES` has the plain ones.
+
 ## 0.3.0 (2026-12-26): breaking, while 0.x
 
 - **The condenser** (`cond`), MA's first operator: a view as a fold whose values combine by a
