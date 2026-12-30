@@ -1,6 +1,5 @@
-//! Cosys DataFusion over caller-supplied tables (ADR-0010 §2, plan task 7.1; Substrait added
-//! 2026-12-15): the thin napi door over `cosys-datafusion-core`, which holds the engine, the
-//! table decoding, and the Substrait produce/consume paths (and their tests) without Node
+//! DataFusion over caller-supplied tables: the thin napi door over `cosys-datafusion-core`, which
+//! holds the engine, the table decoding, and the Substrait produce/consume paths (and their tests) without Node
 //! symbols. Tables arrive as JSON: `{ "<name>": { "columns": [["<col>", "text" | "int" |
 //! "bool"], ...], "rows": [[...], ...] } }`. Rows come back as a JSON array of objects.
 
