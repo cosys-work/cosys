@@ -10,6 +10,12 @@
  * @module
  */
 /**
+ * Where `@cosys/penlog` puts its way to open a log when it is loaded. This package does not depend on it,
+ * and a program that holds two copies of this one still finds it.
+ */
+const KEEPER = Symbol.for('@cosys/penlog');
+const keeper = () => globalThis[KEEPER];
+/**
  * A log written in pen: records are added and never changed or removed. Every write returns a new
  * log that holds every record the old one held.
  */
@@ -31,6 +37,19 @@ export class PenLog {
     }
     static of(records) {
         return PenLog.empty().appendAll(records);
+    }
+    /**
+     * Opens a log that is kept. When the program has loaded `@cosys/penlog`, that package keeps it: on disk in the
+     * engine given, and sealed when a vault is given. Without it the log is in memory, and an engine
+     * or a vault is refused, since nothing here could use them.
+     */
+    static async open(options) {
+        const keep = keeper();
+        if (keep)
+            return keep(options);
+        if (options.engine || options.vault)
+            throw new PenError('import @cosys/penlog to keep a log in an engine or a vault');
+        return inMemory(options.door);
     }
     /**
      * A log a door takes a batch into: `append` adds in place, so each record of a set is checked
@@ -122,6 +141,28 @@ export class PenLog {
     asOf(t) {
         return PenLog.of(this.records().filter((r) => r.stamp <= t));
     }
+}
+function inMemory(door) {
+    let log = PenLog.empty();
+    return {
+        sealed: false,
+        append: async (records) => {
+            // Its own copies: what a caller does to a record later does not reach the log.
+            const own = records.map((r) => JSON.parse(JSON.stringify(r)));
+            for (const r of own) {
+                const no = door(r);
+                if (no !== null)
+                    throw new PenError(`${r.id} is refused: ${String(no)}`);
+            }
+            log = log.appendAll(own);
+        },
+        scan: async (s) => structuredClone(log
+            .records()
+            .filter((r) => (s.concepts?.includes(r.concept) ?? true) &&
+            (s.entities?.includes(r.entity) ?? true) &&
+            (s.ids?.includes(r.id) ?? true) &&
+            (!s.targets || r.refs.some((x) => s.targets?.includes(x.target))))),
+    };
 }
 /** Thrown when a write would put a different record under an id the log already holds. */
 export class PenError extends Error {
