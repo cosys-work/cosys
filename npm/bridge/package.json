@@ -1,6 +1,6 @@
 {
   "name": "@cosys/bridge",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Connects another system to the peer network: an inbox, a codec that turns items into signed rows naming their origin, and an outbox. Runs on a server.",
   "ring": [
     "edge"
@@ -14,10 +14,10 @@
     }
   },
   "dependencies": {
-    "@cosys/crypto": "0.7.0",
-    "@cosys/peer": "0.7.0",
-    "@cosys/posts": "0.7.0",
-    "@cosys/record": "0.7.0"
+    "@cosys/crypto": "0.8.0",
+    "@cosys/peer": "0.8.0",
+    "@cosys/posts": "0.8.0",
+    "@cosys/record": "0.8.0"
   },
   "license": "Apache-2.0",
   "files": [

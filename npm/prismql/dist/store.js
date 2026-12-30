@@ -9,6 +9,7 @@
  */
 import { PenLog } from '@cosys/meta';
 import { canonicalJson } from './json.js';
+/** The store itself, of whichever of the two was given. */
 export const storeOf = (x) => ('store' in x ? x.store : x);
 /** The scan as a test on one record: what every backend's answer is compared with. */
 export const inScan = (s, r) => (s.concepts === undefined || s.concepts.includes(r.concept)) &&

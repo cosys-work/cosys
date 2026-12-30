@@ -23,8 +23,10 @@ import {
   type Where,
 } from './request';
 
+/** What a commitment settles: which records count (`close`), which value holds (`choose`), or in what order they count (`order`). */
 export type CommitmentKind = 'close' | 'choose' | 'order';
 
+/** Whether a read's answer can stand by itself (`free`), or waits for a commitment, and why. */
 export type Need =
   | { readonly standing: 'free' }
   | { readonly standing: 'commitment'; readonly kind: CommitmentKind; readonly why: string };
@@ -152,6 +154,7 @@ export interface Scope {
   readonly entities: readonly string[] | null;
 }
 
+/** The concepts a read touches, and its entities when its filter names them. */
 export function scopeOf(schema: Schema, r: ReadRequest): Scope {
   const concepts = new Set([r.concept]);
   relations(schema, r, (_kind, concept) => concepts.add(concept));

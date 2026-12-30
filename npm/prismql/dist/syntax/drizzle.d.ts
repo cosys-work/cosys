@@ -27,6 +27,7 @@ type FieldTests<V> = {
 } : V extends number ? {
     [K in 'lt' | 'lte' | 'gt' | 'gte']?: number;
 } : unknown);
+/** A filter in Drizzle's JSON, typed by the schema. */
 export type DrizzleWhere<S extends Schema, M extends Model> = {
     AND?: readonly DrizzleWhere<S, M>[];
     OR?: readonly DrizzleWhere<S, M>[];
@@ -106,6 +107,7 @@ export type DrizzleCalls<S extends Schema, M extends Model> = {
         where: OneId;
     };
 } : unknown);
+/** A query in Drizzle's JSON, typed by the schema. */
 export type DrizzleOf<S extends Schema> = {
     readonly [N in keyof S]?: DrizzleCalls<S, S[N]>;
 };

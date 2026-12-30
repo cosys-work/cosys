@@ -8,12 +8,22 @@
 
 import type { Part, Readable } from '../kernel/log.ts';
 import type { Tile } from '../kernel/tile.ts';
-import { among, asHeld, settled, type Among, type AsHeld, type Settled } from './answer.ts';
+import {
+  amongNow,
+  asHeld,
+  standing,
+  type Among,
+  type AnyVersion,
+  type AsHeld,
+  type Current,
+  type Now,
+  type Settled,
+} from './answer.ts';
 import { likely } from './sketch.ts';
 
 export type Metric = 'l2' | 'cosine' | 'dot';
 
-export interface VectorQuery extends Omit<Among, 'to'> {
+export interface VectorQuery extends Omit<Among, 'to'>, Current {
   readonly concept: string;
   readonly path: string;
   readonly to: ArrayLike<number>;
@@ -21,6 +31,10 @@ export interface VectorQuery extends Omit<Among, 'to'> {
   readonly metric?: Metric;
   /** Stamps up to and with this. */
   readonly until?: number;
+}
+
+export interface WithinQuery extends VectorQuery {
+  readonly distance: number;
 }
 
 export interface Hit {
@@ -121,7 +135,7 @@ const nearer = (a: Hit, b: Hit): number =>
 
 /** The rows a search reads. In a search `to` is the vector, so its last stamp is `until`. */
 export const searched = (log: Readable, { to: _, until, ...q }: VectorQuery): Promise<Part[]> =>
-  among(log, q.concept, { ...q, ...(until !== undefined && { to: until }) });
+  amongNow(log, q.concept, { ...q, ...(until !== undefined && { to: until }) });
 
 export const checked = (vector: ArrayLike<number>): void => {
   if (vector.length === 0 || !Array.from(vector).every(Number.isFinite))
@@ -174,14 +188,20 @@ export function nearestOf(
 const hits = (found: readonly Candidate[]): Hit[] =>
   found.map(({ id, distance }) => ({ id, distance }));
 
-/** Every vector at most this far away. A later record adds to them and takes none back. */
+/**
+ * Every vector at most this far away. A later record adds to them and takes none back, unless only the
+ * current ones are asked for.
+ */
+export function within(log: Readable, q: WithinQuery & Now): Promise<AsHeld<Hit[]>>;
+export function within(log: Readable, q: WithinQuery & AnyVersion): Promise<Settled<Hit[]>>;
+export function within(log: Readable, q: WithinQuery): Promise<Settled<Hit[]> | AsHeld<Hit[]>>;
 export async function within(
   log: Readable,
-  q: VectorQuery & { readonly distance: number },
-): Promise<Settled<Hit[]>> {
+  q: WithinQuery,
+): Promise<Settled<Hit[]> | AsHeld<Hit[]>> {
   checked(q.to);
   const parts = await searched(log, q);
-  return settled(hits(allWithin(parts, q, q.distance)), parts);
+  return standing(q, hits(allWithin(parts, q, q.distance)), parts);
 }
 
 /** The `k` nearest here. A nearer one may still arrive, so the answer names what it was read from. */

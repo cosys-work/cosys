@@ -25,7 +25,7 @@ export * from './user/table.js';
 export { edited, type Edit } from './user/edit.js';
 export { Following, type Came } from './user/follow.js';
 export * from './user/sql.js';
-export type { Among, AsHeld, Settled } from './user/answer.js';
+export type { Among, AsHeld, Current, Settled } from './user/answer.js';
 export { holds, type Json } from './user/json.js';
 export * from './user/arrays.js';
 export * from './user/modes.js';

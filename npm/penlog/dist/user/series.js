@@ -7,8 +7,7 @@
  *
  * @module
  */
-import { closedRows } from '../kernel/log.js';
-import { among, asHeld, rowsIn, settled } from './answer.js';
+import { among, amongNow, asHeld, rowsIn, settled, together, } from './answer.js';
 const order = (a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 function pointsIn(parts, path) {
     const out = [];
@@ -24,23 +23,7 @@ function pointsIn(parts, path) {
     }
     return out.sort(order);
 }
-/** The parts to read, without the rows that another record of the concept supersedes. */
-async function partsOf(log, q) {
-    const parts = await among(log, q.concept, q);
-    if (!q.current)
-        return parts;
-    const old = new Set();
-    // All of them: a correction may be stamped later, belong to nobody here, or have been redacted.
-    for (const { tile, rows, closed } of await log.parts([q.concept]))
-        for (const at of [...rows, ...closedRows(closed)])
-            for (const x of tile.refs(at))
-                if (x.role === 'supersedes')
-                    old.add(x.target);
-    return parts.map((p) => ({
-        ...p,
-        rows: p.rows.filter((at) => !old.has(p.tile.ids[at])),
-    }));
-}
+const partsOf = (log, q) => amongNow(log, q.concept, q);
 /** Every value, oldest first. */
 export async function points(log, q) {
     const parts = await among(log, q.concept, q);
@@ -216,13 +199,5 @@ export async function matched(log, q) {
         };
     });
     // One concept read twice is one set of records.
-    const all = new Map();
-    const tiles = new Map([...left, ...right].map((p) => [p.tile.id, p]));
-    for (const { tile, rows } of [...left, ...right]) {
-        const set = all.get(tile.id) ?? new Set();
-        for (const at of rows)
-            set.add(at);
-        all.set(tile.id, set);
-    }
-    return asHeld(value, [...tiles].map(([id, p]) => ({ ...p, rows: [...all.get(id)] })));
+    return asHeld(value, together([...left, ...right]));
 }

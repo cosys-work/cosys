@@ -12,7 +12,7 @@ import { Log } from './log.js';
 import { isSealed, SealedLog } from './sealed.js';
 import { decodeTile } from './tile.js';
 /** What only a sealed log can use. */
-const SEALED_ONLY = ['content', 'signer', 'copies', 'member', 'nativeCheck'];
+const SEALED_ONLY = ['signer', 'copies', 'member', 'nativeCheck'];
 /** Which kind of records the engine holds, by the first of them that tells; `null` when none does. */
 async function kindIn(engine) {
     const json = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
@@ -43,6 +43,8 @@ async function open(given) {
         throw new PenError(`${stray.join(' and ')} need a vault`);
     if (held === 'sealed' && given.vault !== null)
         throw new PenError('this engine holds a sealed log: give its vault, or `vault: null` to hold it without reading it');
+    if (given.vault === null && given.content)
+        throw new PenError('a log held without its keys cannot read what is in a record: leave `content` out');
     return new Log({ ...given, engine });
 }
 // `PenLog.open` in `@cosys/meta` looks here, so that neither package depends on being loaded first.

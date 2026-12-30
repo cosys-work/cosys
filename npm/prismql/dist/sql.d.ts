@@ -7,6 +7,7 @@
  * @module
  */
 import type { Store } from './store.js';
+/** The SQL that a store writes. */
 export type Dialect = 'sqlite' | 'postgres';
 /**
  * Runs one statement. `text` has a `?` for each of `params` in order (SQLite), or `$1`, `$2`, ...
@@ -14,6 +15,7 @@ export type Dialect = 'sqlite' | 'postgres';
  * come back as objects under those names. Without it nothing is read back.
  */
 export type SqlRunner = (text: string, params: readonly (string | number)[], columns?: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]>;
+/** What a SQL store is given: the dialect, and how to run a statement. */
 export interface SqlStoreOptions {
     readonly dialect: Dialect;
     readonly run: SqlRunner;

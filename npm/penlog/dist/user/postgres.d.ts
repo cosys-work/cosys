@@ -10,7 +10,7 @@
  */
 import type { PgRunner } from '../kernel/engine.js';
 import type { Log } from '../kernel/log.js';
-import type { AsHeld } from './answer.js';
+import { type AsHeld, type Current } from './answer.js';
 import { type Hit, type Metric } from './vectors.js';
 /** The vectors of one length at one path of a concept. */
 export interface VectorTable {
@@ -49,12 +49,13 @@ export declare class PgVectors {
     follow(): Promise<void>;
     /**
      * The `k` nearest, by the graph. It can miss one, as `nearest` can with `measure`, and finds no
-     * vector with a number too large for 32 bits. The distances are measured here, in full.
+     * vector with a number too large for 32 bits. The distances are measured here, in full. With `current`
+     * it looks further until `k` are found that nothing supersedes.
      */
     nearest(q: {
         readonly to: ArrayLike<number>;
         readonly k: number;
-    }): Promise<AsHeld<Hit[]>>;
+    } & Pick<Current, 'current'>): Promise<AsHeld<Hit[]>>;
     /** The name of the records in the table when it has `size` rows, or `null` when it has more by now. */
     private cutAt;
 }

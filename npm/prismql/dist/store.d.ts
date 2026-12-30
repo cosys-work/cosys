@@ -16,6 +16,7 @@ export interface Scan {
     /** Records with a ref to one of these. */
     readonly targets?: readonly string[];
 }
+/** Where records are kept. Records are only ever added. */
 export interface Store {
     /**
      * Adds records. A record already held is a no-op, so a retry is safe. A different record under a
@@ -30,6 +31,7 @@ export interface Store {
      */
     readonly signs?: SigningStore;
 }
+/** The part of a store that signs and names what it is given. */
 export interface SigningStore {
     /** The one key that writes here, or `null` where nothing can be written. */
     readonly author: string | null;
@@ -40,6 +42,7 @@ export interface SigningStore {
 export type HasStore = Store | {
     readonly store: Store;
 };
+/** The store itself, of whichever of the two was given. */
 export declare const storeOf: (x: HasStore) => Store;
 /** The scan as a test on one record: what every backend's answer is compared with. */
 export declare const inScan: (s: Scan, r: Rec) => boolean;

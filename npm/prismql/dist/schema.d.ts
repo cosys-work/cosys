@@ -54,11 +54,13 @@ export interface Model {
     /** Who signs a commitment on this concept. Without one, only monotone and as-held reads run. */
     readonly seal?: SealRule;
 }
+/** The concepts of a program, each under the name its operations go by. `defineSchema` makes one. */
 export type Schema = Readonly<Record<string, Model>>;
 /** The columns every row has. A field or relation may not take one of these names. */
 export declare const ROW_COLUMNS: readonly ["id", "entity", "author", "stamp", "replacedBy", "endedBy", "AND", "OR", "NOT"];
 /** Concepts the engine writes itself, so no schema may declare them. */
 export declare const COMMITMENT = "commitment@1";
+/** The concept of a signature under a commitment. The engine writes it, so no schema may declare it. */
 export declare const ATTEST = "attest@1";
 /** Thrown when a schema cannot be served as declared. */
 export declare class SchemaError extends Error {

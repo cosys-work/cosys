@@ -14,7 +14,9 @@
  */
 import { type Model, type Schema } from './schema.js';
 import { type ReadRequest } from './request.js';
+/** What a commitment settles: which records count (`close`), which value holds (`choose`), or in what order they count (`order`). */
 export type CommitmentKind = 'close' | 'choose' | 'order';
+/** Whether a read's answer can stand by itself (`free`), or waits for a commitment, and why. */
 export type Need = {
     readonly standing: 'free';
 } | {
@@ -31,6 +33,7 @@ export interface Scope {
     readonly concepts: readonly string[];
     readonly entities: readonly string[] | null;
 }
+/** The concepts a read touches, and its entities when its filter names them. */
 export declare function scopeOf(schema: Schema, r: ReadRequest): Scope;
 /** Whether a close over `outer` settles a read of `inner`. */
 export declare const covers: (outer: Scope, inner: Scope) => boolean;

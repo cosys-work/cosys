@@ -49,8 +49,8 @@ pub trait Door: Send + Sync {
     /// Whether this author may write this record, judged by what is readable without its key. Asked of every
     /// record, written here or sent.
     fn may_write(&self, record: &Record) -> Verdict;
-    /// Reads what a record of this concept holds, and gives back only what it has read: a type's `Deserialize` and then its
-    /// `Serialize`, say. The error is why it is not accepted, as of a concept that is not known. Asked before a
+    /// Reads what a record of this concept holds, and gives back only what it has read. [`crate::Kinds`] does this for types that
+    /// serde reads. The error is why it is not accepted, as of a concept that is not known. Asked before a
     /// record is sealed here, and of one that was sent when its key opens it. What it does not read is never
     /// written, and never given to a reader.
     ///

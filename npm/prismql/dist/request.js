@@ -8,6 +8,7 @@
 import { fail, list, object, text } from './guard.js';
 import { modelOf, valueRefusal } from './schema.js';
 export { RequestError } from './guard.js';
+/** Every operation's name. */
 export const OPS = [
     'findMany',
     'findUnique',

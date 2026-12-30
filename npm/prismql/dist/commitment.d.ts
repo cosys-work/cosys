@@ -13,6 +13,7 @@ import { type Rec, type SealRule } from '@cosys/meta';
 import type { Scope } from './calm.js';
 import { type Schema } from './schema.js';
 import type { Scalar } from './request.js';
+/** What a commitment says, by its kind. */
 export type CommitmentBody = 
 /** Only the records in `cut` count for reads under `name`. */
 {
@@ -41,13 +42,17 @@ export type CommitmentBody =
 export declare function subjectOf(b: CommitmentBody): string;
 /** Whether following `b` also follows `a`: the same commitment, or a longer order that begins as it. */
 export declare function follows(b: CommitmentBody, a: CommitmentBody): boolean;
+/** Whether two commitments on one subject cannot both hold. */
 export declare const conflicts: (a: CommitmentBody, b: CommitmentBody) => boolean;
+/** The concepts that a commitment settles. */
 export declare const conceptsOf: (b: CommitmentBody) => readonly string[];
 /** The rules a commitment must meet: the seal of every concept it settles. `null` if one has none. */
 export declare function rulesOf(schema: Schema, b: CommitmentBody): readonly SealRule[] | null;
+/** The keys that may sign under a seal rule. */
 export declare const signersOf: (r: SealRule) => readonly string[];
 /** Why a body is no commitment under this schema, or `null`. */
 export declare function commitmentRefusal(schema: Schema, x: unknown): string | null;
+/** The concepts and entities that a close covers. */
 export declare const scopeOfClose: (b: Extract<CommitmentBody, {
     kind: "close";
 }>) => Scope;
@@ -60,6 +65,7 @@ export interface Ballot {
         readonly body: CommitmentBody;
     }[];
 }
+/** The commitments among these records, and the attestations to each. */
 export declare function ballotOf(records: readonly Rec[]): Ballot;
 /**
  * The commitments that count, longest order first. An attestation counts for its own commitment and

@@ -21,6 +21,7 @@ import type {
 import { columnOf } from './request';
 import { hasLater, modelOf, type Model, type Relation, type Schema } from './schema';
 
+/** A record as a read gives it: its columns and fields by name. */
 export type Row = Readonly<Record<string, unknown>> & { readonly id: string };
 
 type Body = Readonly<Record<string, Scalar>>;
@@ -114,6 +115,7 @@ function passes(v: Scalar | undefined, t: Scalar | Test): boolean {
   );
 }
 
+/** Whether a record passes a filter, given what is held. `live` leaves out related records that were replaced or ended. */
 export function matches(h: Held, m: Model, r: Rec, w: Where, live: boolean): boolean {
   return Object.entries(w).every(([k, v]) => {
     if (k === 'AND') return (v as readonly Where[]).every((x) => matches(h, m, r, x, live));

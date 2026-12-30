@@ -71,6 +71,44 @@ vault, so a forgotten one is an error. A relay that only passes sealed records o
 
 For the views, models and laws of `@cosys/meta`, `PenLog.of(await log.scan({}))` is what the log holds now.
 
+## Say what a record holds
+
+A kind says what a record of one concept holds. Its schema can be of Zod, Valibot, ArkType, Effect or anything else that
+follows [Standard Schema](https://standardschema.dev), and PenLog depends on none of them:
+
+```ts
+import { kind, kindsOf } from '@cosys/penlog';
+import { z } from 'zod';
+
+const Visit = kind('visit@1', {
+  body: z.object({ minutes: z.number(), place: z.string().default('roof') }),
+  samples: [{ minutes: 5 }, { minutes: 'long' }], // what it takes and what it refuses
+});
+const visits = await PenLog.open({
+  engine: memoryEngine(),
+  door: () => null, // who may write
+  ...kindsOf([Visit]), // what a record may hold
+});
+const visit = (id: string, body: unknown) => ({ ...reading(id, 1, 0), concept: 'visit@1', body });
+
+await visits.append([visit('v1', Visit.read({ minutes: 5 }))]); // with the default filled in
+await visits.append([visit('v2', { minutes: 'long', place: 'roof' })]); // throws PenError
+await visits.append([visit('v3', { minutes: 5, place: 'roof', by: 'ana' })]); // throws PenError
+```
+
+The door is asked first, and then the kind, about each record that is written here or pulled.
+
+- A body with a field that the schema does not know is refused, and the reason names the field. Many schemas would leave it
+  out without a word. `dropsUnknown: true` on the kind leaves it out.
+- A plain log keeps a record as it was given, since its id was made of that. Give it what `read` gives back, with the
+  defaults filled in. A [sealed log](#redact) does that itself.
+- When a tile is pulled, a record that its kind refuses has the tile refused. One of a concept that is not known here has it
+  wait, in `waiting`, until a version of the app that knows it pulls again.
+- The schema has to answer at once, and read its own answer as the same again.
+- Changes of membership, seals and stamps need no kind. Their body is empty.
+
+In Rust a kind is a type of yours that serde reads: `RecordKind::of::<Visit>("visit@1")`, and `Kinds` makes a door of them.
+
 ## Open a folder and use it
 
 In Node 22.13 or later, one line opens a log that is encrypted, signed and can forget. It makes the folder when it is not there:
@@ -181,8 +219,12 @@ await log.append([{ ...reading('d', 5, 112), refs: [{ role: 'supersedes', target
 ```
 
 Time series have more: `points`, `windows` (percentiles, and what to do with gaps), `latest`, `changes`,
-`moving` and `matched`, which puts beside each value the last one of another series. `current: true` leaves
-out what a later record supersedes, and `offset` makes a day begin at local midnight.
+`moving` and `matched`, which puts beside each value the last one of another series. `offset` makes a day begin at
+local midnight.
+
+**Corrections.** Series, vectors, arrays and searches by meaning read every version unless you ask for `current: true`,
+which leaves out what another record supersedes. With `asOf` as well, they answer as they would have at that stamp. An
+answer from the current version is `as-held`, since a correction can still come.
 
 `versions` gives every version of an entity.
 
@@ -262,6 +304,20 @@ share at a time, so an array need not fit in memory, though the answer must. Giv
 of products to get shortest paths, `MAX_MIN` for widest ones, or a `Ring` of your own.
 
 A cell that no record gives, or that two records give differently, is `NaN`, and so is what is worked out from it.
+To change a block, add one that supersedes it and read `{ ...heat, current: true }`:
+
+```ts
+await log.append([
+  {
+    ...reading('h2', 9, 0),
+    concept: 'heat@1',
+    refs: [{ role: 'supersedes', target: 'h' }],
+    body: { y: 0, x: 0, v: [1, 2, 3, 5] },
+  },
+]);
+[...(await slice(log, { ...heat, current: true }, area)).value.data]; // => [1, 2, 3, 5]
+[...(await slice(log, { ...heat, current: true, asOf: 8 }, area)).value.data]; // => [1, 2, 3, 4]
+```
 
 ## Search by meaning
 
@@ -354,7 +410,7 @@ await log.push(remote);
 
 const phone = await PenLog.open({ engine: memoryEngine(), door: () => null });
 const { taken, place } = await phone.pull(remote);
-taken; // => 11
+taken; // => 12
 (await phone.pull(remote, place)).taken; // => 0
 ```
 
@@ -480,8 +536,7 @@ author did not sign is refused, whether it is written here or pulled.
 
 ```ts
 import { generateSigningKey } from '@cosys/crypto';
-import { kind, kindsOf, memoryVault, records, signerOf } from '@cosys/penlog';
-import { z } from 'zod'; // or Valibot or ArkType: any standard schema
+import { memoryVault, records, signerOf } from '@cosys/penlog';
 
 const ana = signerOf(generateSigningKey()); // or a signer that asks the phone's Keystore
 
@@ -523,7 +578,7 @@ after.redacted.length; // => 1
 after.moved.length; // => 1
 ```
 
-`records` gives each body the type of its schema. Without a schema library, pass `content` instead: a function that gives
+`records` gives each body the type of its schema. Without a schema library, pass `content` instead of `kindsOf`: a function that gives
 back what it read, throws for what it does not accept, and gives `null` for a concept it does not know.
 
 Records are never rewritten, so what `reading@1` takes must stay as it is. Save what `describedKinds` says of your kinds in
@@ -536,6 +591,15 @@ expect(changedKinds([Reading], saved)).toEqual([]);
 
 It compares how each schema describes itself, and what it makes of the saved samples. A rule of your own, such as Zod's
 `refine`, shows in the samples alone, so give one that the rule refuses.
+
+A schema that cannot describe itself fails this test, since a change to it could go unseen. Zod and ArkType can. For the others:
+
+- Valibot: wrap it in `toStandardJsonSchema` of `@valibot/to-json-schema`.
+- Effect: `Schema.toStandardJSONSchemaV1(Schema.toStandardSchemaV1(schema))`.
+- Anything else, or a type that JSON Schema has no word for: give the kind a JSON Schema of your own as `describes`.
+
+`Kinds::changed` holds a Rust app to the same file. A Rust type does not describe itself, so there the samples alone are
+compared: give one for each field and rule.
 
 A move ends the reading of everyone who had the key: the old owner, and whoever they gave it to. Each device
 does that as soon as it pulls the move. `handover` gives the keys that wait for the new owner, who takes them

@@ -11,6 +11,7 @@ export interface Prisma7Client {
     $queryRawUnsafe(text: string, ...params: unknown[]): Promise<unknown>;
     $executeRawUnsafe(text: string, ...params: unknown[]): Promise<number>;
 }
+/** Runs a store's statements through Prisma 7's client. */
 export declare const prismaRunner: (client: Prisma7Client) => SqlRunner;
 type Plan = never;
 /** Prisma 8's client, or a transaction of it, on Postgres: its raw lane. */
@@ -28,6 +29,7 @@ export interface Prisma8Client {
     query(plan: Plan): PromiseLike<unknown>;
     execute(plan: Plan): PromiseLike<unknown>;
 }
+/** Runs a store's statements through Prisma 8's client. */
 export declare const prisma8Runner: (client: Prisma8Client) => SqlRunner;
 /** Drizzle's `sql` tag, passed in so that the app's own copy of Drizzle builds the statement. */
 export interface DrizzleSql {
@@ -42,5 +44,6 @@ export type DrizzleDb = {
 } | {
     execute(q: never): unknown;
 };
+/** Runs a store's statements through a Drizzle database. `sql` comes from your own `drizzle-orm`. */
 export declare const drizzleRunner: (db: DrizzleDb, sql: DrizzleSql) => SqlRunner;
 export {};

@@ -17,6 +17,7 @@ export interface Prisma7Client {
   $executeRawUnsafe(text: string, ...params: unknown[]): Promise<number>;
 }
 
+/** Runs a store's statements through Prisma 7's client. */
 export const prismaRunner =
   (client: Prisma7Client): SqlRunner =>
   async (text, params, columns) => {
@@ -44,6 +45,7 @@ export interface Prisma8Client {
   execute(plan: Plan): PromiseLike<unknown>;
 }
 
+/** Runs a store's statements through Prisma 8's client. */
 export const prisma8Runner =
   (client: Prisma8Client): SqlRunner =>
   async (text, params, columns) => {
@@ -72,6 +74,7 @@ export interface DrizzleSql {
 export type DrizzleDb =
   { all(q: never): unknown; run(q: never): unknown } | { execute(q: never): unknown };
 
+/** Runs a store's statements through a Drizzle database. `sql` comes from your own `drizzle-orm`. */
 export const drizzleRunner =
   (db: DrizzleDb, sql: DrizzleSql): SqlRunner =>
   async (text, params, columns) => {

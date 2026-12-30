@@ -128,6 +128,7 @@ function hidden(schema, r) {
     });
     return out;
 }
+/** The concepts a read touches, and its entities when its filter names them. */
 export function scopeOf(schema, r) {
     const concepts = new Set([r.concept]);
     relations(schema, r, (_kind, concept) => concepts.add(concept));
