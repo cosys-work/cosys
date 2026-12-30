@@ -1,14 +1,14 @@
 [package]
 name = "cosys-flight-core"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
-description = "Cosys Flight SQL sidecar core (ADR-0010 amendment of 2026-12-15, issue #852 step 4): DataFusion over local Parquet snapshots behind signed, expiring tickets. Plain library so its round-trip test links without Node symbols; cosys-flight is the thin napi wrapper the vt CLI loads."
+description = "A read-only Arrow Flight SQL server over a folder of Parquet files, on this machine only, with signed tickets that expire."
 license = "Apache-2.0"
 repository = "https://github.com/cosys-work/cosys"
 homepage = "https://cosys.work"
 
 [dependencies]
-# Arrow, Parquet and DataFusion at the versions native/views already carries, pinned exactly.
+# Arrow, Parquet and DataFusion at versions that go together, pinned exactly.
 arrow = "=59.3.2"
 arrow-flight = { version = "=59.3.0", features = ["flight-sql-experimental"] }
 datafusion-substrait = "=55.2.0"

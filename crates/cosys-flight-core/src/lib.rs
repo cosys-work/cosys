@@ -1,8 +1,5 @@
-//! vt's Flight SQL sidecar (ADR-0010 amendment of 2026-12-15, issue #852 step 4): a loopback
-//! Arrow Flight SQL server over DataFusion, registered tables being the Parquet snapshot files
-//! in one directory (each file a table named by its stem). It runs inside the vt CLI
-//! (`vt flight serve`), not a Tauri app, and never inside a daemon: opt-in, off by default,
-//! bound to 127.0.0.1 only.
+//! An Arrow Flight SQL server over DataFusion, bound to 127.0.0.1 only. Its tables are the Parquet
+//! files in one directory, each named by its file's stem.
 //!
 //! Tickets are HMAC-signed and expiring: the payload (SQL, expiry, session) is signed with the
 //! operator's token key before it leaves, and DoGet verifies the signature and expiry before
@@ -37,7 +34,7 @@ use arrow_flight::{FlightDescriptor, FlightEndpoint, FlightInfo, HandshakeReques
 use datafusion::execution::context::SQLOptions;
 use datafusion::prelude::SessionContext;
 
-/// The executor is read-only (rule 5 of the sidecar's requirements, in vt's spec): no DDL (a table defined here
+/// The executor is read-only: no DDL (a table defined here
 /// could read any file the process can), no DML or COPY (they write files), no SET. Refused when
 /// the statement is planned, before anything runs.
 fn read_only() -> SQLOptions {
@@ -142,7 +139,7 @@ impl FlightSql {
             .get("authorization")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        // Constant-time enough for a loopback sidecar: compare through HMAC of both sides.
+        // Constant-time enough for a loopback server: compare through HMAC of both sides.
         let mut mac = HmacSha256::new_from_slice(&self.token).expect("hmac key");
         mac.update(given.as_bytes());
         let a = mac.finalize().into_bytes();
@@ -233,7 +230,7 @@ enum TicketData {
 }
 
 /// A Substrait plan as a frame over the snapshot tables, held to the same read-only rule as SQL
-/// (rule 5): the consumer resolves a read by table name among the registered tables and
+/// is: the consumer resolves a read by table name among the registered tables and
 /// opens no file, and a plan that would define, write or set anything is refused before it runs.
 async fn substrait_frame(ctx: &SessionContext, plan_bytes: &[u8]) -> Result<datafusion::dataframe::DataFrame, Status> {
     let plan = datafusion_substrait::serializer::deserialize_bytes(plan_bytes)
@@ -567,7 +564,7 @@ mod tests {
     /// one, so each fails for the reason named and not for a malformed plan.
     #[tokio::test]
     async fn substrait_plans_read_only_the_snapshot_tables() {
-        let dir = std::env::temp_dir().join(format!("vt-flight-substrait-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cosys-flight-substrait-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         write_fixture(&dir);
         let token_hex = "00".repeat(32);
@@ -628,7 +625,7 @@ mod tests {
 
     #[tokio::test]
     async fn flight_sql_round_trip_and_ticket_refusals() {
-        let dir = std::env::temp_dir().join(format!("vt-flight-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cosys-flight-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         write_fixture(&dir);
         let token_hex = "00".repeat(32);
@@ -684,13 +681,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Rule 5 of the sidecar's requirements: writes are refused at the executor. A statement that
+    /// Writes are refused at the executor. A statement that
     /// would define a table (and so read any file the process can), write into the snapshot
     /// folder, or change the session is refused when it is planned, and afterwards the folder
     /// and the table are as they were.
     #[tokio::test]
     async fn the_executor_refuses_writes() {
-        let dir = std::env::temp_dir().join(format!("vt-flight-ro-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cosys-flight-ro-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         write_fixture(&dir);
         let token_hex = "00".repeat(32);

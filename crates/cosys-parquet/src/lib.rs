@@ -1,5 +1,5 @@
-//! vt's Parquet reader (ADR-0010 amendment of 2026-12-15, issue #852 step 1): the decode half
-//! behind `ParquetBridge` (`src/bridge/parquet-bridge.ts`, `src/bridge/parquet-addon.ts`). It
+//! The Parquet reader of `@cosys/parquet`: the decode half behind `ParquetBridge`
+//! (`src/bridge/parquet-bridge.ts`, `src/bridge/parquet-addon.ts`). It
 //! reads local files only: schema on request, and projected scans whose pushed filters both
 //! prune row groups by statistics and evaluate during the read (`RowFilter`), so unprojected
 //! columns are not decoded for filtering and filter columns need not be projected.

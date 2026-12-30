@@ -1,8 +1,8 @@
 [package]
 name = "cosys-parquet"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
-description = "Cosys Parquet reader (ADR-0010 amendment of 2026-12-15, issue #852 step 1): schema and projected, filtered scans over local files, as a Node addon behind the @cosys/parquet ParquetBridge."
+description = "Reads local Parquet files for Node.js, only the columns and rows you name: the addon behind @cosys/parquet."
 license = "Apache-2.0"
 repository = "https://github.com/cosys-work/cosys"
 homepage = "https://cosys.work"
@@ -16,8 +16,8 @@ name = "make_fixture"
 path = "src/bin/make_fixture.rs"
 
 [dependencies]
-# Arrow and Parquet at the versions DataFusion 55.2.0 (native/views) already carries, so the two
-# addons never disagree on what a column is. Pinned exactly, as everywhere in vt.
+# Arrow and Parquet at the versions DataFusion 55.2.0 carries, so the two
+# addons never disagree on what a column is. Pinned exactly.
 arrow = "=59.3.2"
 parquet = "=59.3.0"
 serde_json = "=1.0.157"
