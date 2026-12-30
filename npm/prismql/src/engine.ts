@@ -218,6 +218,15 @@ export class Engine<const S extends Schema = Schema> {
   private readonly names: ReadonlyMap<string, string>;
   private last = Number.NEGATIVE_INFINITY;
   private queue: Promise<unknown> = Promise.resolve();
+  /** What was loaded last, by its concepts. */
+  private readonly kept = new Map<string, { readonly mark: string; readonly loaded: Loaded }>();
+  /** The same for reads of a few entities, while the rest of their concepts is not loaded. */
+  private readonly keptFew = new Map<string, { readonly mark: string; readonly loaded: Loaded }>();
+  private readonly digests = new WeakMap<readonly Rec[], string>();
+  /** Counts the times that content was taken away. */
+  private losses = 0;
+  /** Told of this engine's own writes, where the store tells of none. */
+  private readonly watchers = new Set<() => void>();
 
   constructor(options: EngineOptions<S>) {
     this.o = options;
@@ -229,9 +238,21 @@ export class Engine<const S extends Schema = Schema> {
           throw new SchemaError(
             `${name}: PenLog ends a record only at a request, so delete names its concept, such as deletionRequest`,
           );
+    this.store.onLost?.(() => {
+      this.losses++;
+      this.kept.clear();
+      this.keptFew.clear();
+    });
     this.names = new Map(
       Object.entries(options.schema).map(([n, m]) => [conceptKey((m as Model).concept), n]),
     );
+  }
+
+  /** Calls `changed` after each change to the records, and gives a function that stops it. */
+  onChange(changed: () => void): () => void {
+    if (this.store.onChange) return this.store.onChange(changed);
+    this.watchers.add(changed);
+    return () => void this.watchers.delete(changed);
   }
 
   /** Runs a request, given as JSON, for `key`. Never throws for what a caller sent. */
@@ -280,21 +301,30 @@ export class Engine<const S extends Schema = Schema> {
     }
   }
 
+  /** Names a set of records. The set that was read before is named once. */
+  private digestOf(records: readonly Rec[]): string {
+    const had = this.digests.get(records);
+    if (had !== undefined) return had;
+    const ids = records.map((x) => x.id).sort();
+    const digest = this.o.hash(ids.join('\n'));
+    this.digests.set(records, digest);
+    return digest;
+  }
+
   private async asHeld(key: string, r: ReadRequest, need: Need): Promise<ReadOutcome> {
-    const respond = (value: unknown, records: readonly Rec[], held?: Held): ReadOutcome => ({
+    const digestOf = (records: readonly Rec[]): string => this.digestOf(records);
+    const respond = (value: unknown, from: readonly Rec[] | Held): ReadOutcome => ({
       kind: 'response',
       standing: 'as-held',
       value,
       cut: {
-        size: records.length,
-        digest: this.o.hash(
-          records
-            .map((x) => x.id)
-            .sort()
-            .join('\n'),
-        ),
+        size: from instanceof Held ? from.count : from.length,
+        // Naming the set takes all of it, so that is done for whoever looks.
+        get digest() {
+          return digestOf(from instanceof Held ? from.seen : from);
+        },
       },
-      ...(held && behind(held)),
+      ...(from instanceof Held && behind(from)),
     });
     if (need.standing === 'commitment' && need.kind === 'order') {
       const a = r as Extract<ReadRequest, { op: 'aggregate' }>;
@@ -306,10 +336,10 @@ export class Engine<const S extends Schema = Schema> {
     if (need.standing === 'commitment' && need.kind === 'choose') {
       const { claims, m, held } = await this.claims(key, r as never);
       const first = claims[0];
-      return respond(first ? rowOf(held, m, first, true, false) : null, held.seen, held);
+      return respond(first ? rowOf(held, m, first, true, false) : null, held);
     }
     const held = await this.gather(key, r);
-    return respond(evaluate(held, r, false), held.seen, held);
+    return respond(evaluate(held, r, false), held);
   }
 
   private async underClose(
@@ -555,30 +585,77 @@ export class Engine<const S extends Schema = Schema> {
    * so it replaces or ends a record only when its author might write about that record's entity at the time, and a closed
    * request asks for a record on the same terms. Each pair is judged by itself: one that is void takes nothing from the rest.
    */
-  private async held(key: string, records: readonly Rec[], asOf?: number): Promise<Held> {
-    const open = await this.readable(key, records);
-    const all = [...open, ...records.filter(isClosed)];
-    const byId = new Map(all.map((x) => [x.id, x]));
+  private held(key: string, records: readonly Rec[], asOf?: number): Promise<Held> {
+    return this.judge(key, new Loaded(records), asOf);
+  }
+
+  /** What was loaded, as this key may read it now. Access is asked each time, and what was made before is used again when it says the same. */
+  private async judge(key: string, loaded: Loaded, asOf?: number): Promise<Held> {
+    const { access } = this.o;
+    const refused = new Set<number>();
+    for (const [at, entity] of loaded.entities.entries())
+      if (!(await access.may(key, 'read', entity))) refused.add(at);
     const known = new Map<string, boolean>();
-    const mayWrite = async (x: Rec, entity: string): Promise<boolean> => {
-      const at = canonicalJson([x.author, entity, x.stamp]);
-      const said = known.get(at) ?? (await this.o.access.may(x.author, 'write', entity, x.stamp));
-      known.set(at, said);
-      return said;
-    };
-    const isVoid = new Set<string>();
-    for (const x of all) {
-      const requests = targets(x, 'answers').flatMap((id) => byId.get(id) ?? []);
-      const behind = [x, ...requests].filter(isClosed);
-      if (behind.length === 0) continue;
-      for (const id of [...targets(x, 'supersedes'), ...targets(x, 'retracts')]) {
-        const entity = byId.get(id)?.entity;
-        // A closed target is shown to nobody.
-        if (!entity) continue;
-        for (const y of behind) if (!(await mayWrite(y, entity))) isVoid.add(pairOf(x, id));
-      }
+    const without = new Set<number>();
+    for (const [at, { author, stamp, entity }] of loaded.behind.entries()) {
+      const asked = canonicalJson([author, entity, stamp]);
+      const said = known.get(asked) ?? (await access.may(author, 'write', entity, stamp));
+      known.set(asked, said);
+      if (!said) without.add(at);
     }
-    return new Held(this.schema, all, asOf, isVoid);
+    return loaded.under({ asOf, refused, without }, this.schema);
+  }
+
+  /** The records of a scope, kept from one read to the next for as long as the store says that nothing changed. */
+  private async load(scope: Scope): Promise<Loaded> {
+    const read = async (): Promise<Loaded> =>
+      new Loaded(await this.withClosed(scope, await this.inScopeHeld(scope)));
+    if (!this.store.mark) return read();
+    const whole = canonicalJson(scope.concepts);
+    // Asked before the records are read, so a write in between makes the next read load them again.
+    const mark = await this.store.mark();
+    // What is read for a few entities is few records, and is found by them unless the rest is here already.
+    const few = scope.entities !== null && !this.kept.has(whole);
+    const [kept, most] = few ? [this.keptFew, KEPT_FEW] : [this.kept, KEPT];
+    const name = few ? canonicalJson([scope.concepts, scope.entities]) : whole;
+    const { losses } = this;
+    const had = kept.get(name);
+    let loaded = had?.mark === mark ? had.loaded : null;
+    if (had && !loaded) {
+      const added = await this.store.addedSince?.(had.mark);
+      const keys = new Set(
+        scope.concepts.map((c) => conceptKey((modelOf(this.schema, c) as Model).concept)),
+      );
+      const came = losses === this.losses && added?.filter((x) => keys.has(x.concept));
+      if (came) loaded = few ? await this.joined(scope, had.loaded, came) : had.loaded.with(came);
+    }
+    if (!loaded && scope.entities && !few) {
+      // It cannot be added to, and reading all of it takes longer than what is asked for.
+      this.kept.delete(whole);
+      return this.load(scope);
+    }
+    loaded ??= await read();
+    kept.delete(name);
+    // A record that waits for its key may open without a new mark, where another program brings the key.
+    if (losses === this.losses && !loaded.waits) {
+      kept.set(name, { mark, loaded });
+      for (const oldest of [...kept.keys()].slice(0, -most)) kept.delete(oldest);
+    }
+    return scope.entities && !few ? loaded.of(scope.entities) : loaded;
+  }
+
+  /**
+   * What was read for a few entities, with what came for them since. `null` where a closed record may have a say in it: nobody can
+   * tell what that is about but by what it names, so the store is asked for everything again.
+   */
+  private async joined(scope: Scope, loaded: Loaded, came: readonly Rec[]): Promise<Loaded | null> {
+    if (loaded.hasClosed || came.some(isClosed)) return null;
+    const own = came.filter((x) => this.inScope(scope, x));
+    if (own.length === 0) return loaded;
+    // One that was held before may name what came only now, or be a request that it answers.
+    const naming = await this.store.scan({ targets: own.map((x) => x.id) });
+    const near = await this.withLater(own, [...own, ...naming]);
+    return near.some(isClosed) ? null : loaded.with(own);
   }
 
   /** Whether a key may read all of these, or could not learn more: a closed deletion or request says all it has to in its refs. */
@@ -614,8 +691,7 @@ export class Engine<const S extends Schema = Schema> {
       return await this.held(key, near);
     }
     const scope = scopeOf(this.schema, r);
-    const records = await this.withClosed(scope, await this.inScopeHeld(scope));
-    return await this.held(key, records, asOf);
+    return this.judge(key, await this.load(scope), asOf);
   }
 
   /** Records with the ones that replace or end them, and the requests those answer. `after` is given when it is held already. */
@@ -658,6 +734,11 @@ export class Engine<const S extends Schema = Schema> {
       : null;
   }
 
+  private async append(records: readonly Rec[]): Promise<void> {
+    await this.store.append(records);
+    for (const changed of this.watchers) changed();
+  }
+
   private async write(content: Omit<Rec, 'id' | 'stamp'>): Promise<Rec> {
     const stamped = { ...content, stamp: this.stamp() };
     const { signs } = this.store;
@@ -666,7 +747,7 @@ export class Engine<const S extends Schema = Schema> {
       return signs.add(said);
     }
     const r: Rec = { id: this.idOf(stamped), ...stamped };
-    await this.store.append([r]);
+    await this.append([r]);
     return r;
   }
 
@@ -888,7 +969,7 @@ export class Engine<const S extends Schema = Schema> {
         if (reason === null) good.push(r);
         else refused.push({ id: String((r as Partial<Rec> | null)?.id), reason });
       }
-      await this.store.append(good);
+      await this.append(good);
       return { admitted: good.map((r) => r.id), refused };
     });
   }
@@ -915,6 +996,278 @@ export class Engine<const S extends Schema = Schema> {
     return (await this.o.access.may(r.author, 'write', r.entity, r.stamp))
       ? null
       : `its author may not write ${r.entity}, by the grants held here`;
+  }
+}
+
+/** How many sets of concepts are kept loaded, and how many verdicts of access on each. */
+const KEPT = 4;
+/** How many reads of a few entities are kept. */
+const KEPT_FEW = 32;
+
+/** Whether a closed record has no key here yet, where a redacted one never will. */
+const isWaiting = (x: Rec): boolean =>
+  isClosed(x) &&
+  (typeof x.body !== 'object' || x.body === null || !Object.hasOwn(x.body, '@redacted'));
+
+/** A later record and one it names, with the author of one closed record behind the first and the entity it touches. */
+interface Behind {
+  readonly later: string;
+  readonly target: string;
+  readonly author: string;
+  readonly stamp: number;
+  readonly entity: string;
+}
+
+/** What access says of what is loaded: which entities are refused, and which pairs' authors, each by its place. */
+interface Verdict {
+  readonly asOf: number | undefined;
+  readonly refused: ReadonlySet<number>;
+  readonly without: ReadonlySet<number>;
+}
+
+/** What was made under a verdict, and of how many records, entities and pairs. */
+interface Made extends Verdict {
+  readonly held: Held;
+  readonly of: number;
+  readonly entities: number;
+  readonly behind: number;
+}
+
+/** What several `Loaded` share. It is only ever added to, at its end, and each sees what was there when it was made. */
+interface Shelf {
+  readonly records: Rec[];
+  readonly ids: Map<string, number>;
+  readonly entities: string[];
+  readonly known: Set<string>;
+  readonly behind: Behind[];
+  /** Places in `records`, by entity and by the id that a ref names. Made once a closed record or a read of one entity asks. */
+  about?: { readonly entity: Map<string, number[]>; readonly target: Map<string, number[]> };
+  /** How many of them are closed. */
+  closed: number;
+  /** The newest last. */
+  readonly made: Made[];
+  /** What was taken from here for a few entities, and from how many of the records. */
+  readonly parts: Map<string, { readonly loaded: Loaded; readonly of: number }>;
+}
+
+const emptyShelf = (): Shelf => ({
+  ...{ records: [], ids: new Map(), entities: [], known: new Set(), behind: [], closed: 0 },
+  ...{ made: [], parts: new Map() },
+});
+
+const recordOf = (shelf: Shelf, id: string): Rec | undefined => {
+  const at = shelf.ids.get(id);
+  return at === undefined ? undefined : shelf.records[at];
+};
+
+function shelve(to: Shelf, r: Rec): void {
+  const at = to.records.length;
+  to.records.push(r);
+  to.ids.set(r.id, at);
+  if (!isClosed(r) && !to.known.has(r.entity)) {
+    to.known.add(r.entity);
+    to.entities.push(r.entity);
+  }
+  if (to.about) note(to.about, r, at);
+  if (isClosed(r)) to.closed++;
+  if (to.closed > 0) to.behind.push(...behindWith(to, r));
+}
+
+const laterOf = (x: Rec): string[] => [...targets(x, 'supersedes'), ...targets(x, 'retracts')];
+
+/** What there is to ask because of this record, the last one on the shelf: as the later one, as one it names, or as a request. */
+function behindWith(shelf: Shelf, r: Rec): Behind[] {
+  const { target } = aboutOf(shelf);
+  const pair = (x: Rec, id: string, by: Rec): Behind[] => {
+    const entity = recordOf(shelf, id)?.entity;
+    // A closed target is shown to nobody.
+    return entity ? [{ later: x.id, target: id, author: by.author, stamp: by.stamp, entity }] : [];
+  };
+  const closedBehind = (x: Rec): Rec[] =>
+    [x, ...targets(x, 'answers').flatMap((id) => recordOf(shelf, id) ?? [])].filter(isClosed);
+  const naming = (target.get(r.id) ?? []).map((at) => shelf.records[at] as Rec);
+  return [
+    ...laterOf(r).flatMap((id) => closedBehind(r).flatMap((by) => pair(r, id, by))),
+    ...naming.flatMap((x) =>
+      laterOf(x).includes(r.id) ? closedBehind(x).flatMap((by) => pair(x, r.id, by)) : [],
+    ),
+    ...(isClosed(r)
+      ? naming.flatMap((x) =>
+          targets(x, 'answers').includes(r.id) ? laterOf(x).flatMap((id) => pair(x, id, r)) : [],
+        )
+      : []),
+  ];
+}
+
+function aboutOf(shelf: Shelf): NonNullable<Shelf['about']> {
+  if (!shelf.about) {
+    shelf.about = { entity: new Map(), target: new Map() };
+    for (const [at, r] of shelf.records.entries()) note(shelf.about, r, at);
+  }
+  return shelf.about;
+}
+
+function note(about: NonNullable<Shelf['about']>, r: Rec, at: number): void {
+  const add = (to: Map<string, number[]>, k: string): void => {
+    const list = to.get(k);
+    if (list) list.push(at);
+    else to.set(k, [at]);
+  };
+  add(about.entity, r.entity);
+  for (const k of new Set(r.refs.map((x) => x.target))) add(about.target, k);
+}
+
+/** The places before `length`, of `now` and of what was said then. */
+const sameUpTo = (length: number, now: ReadonlySet<number>, then: ReadonlySet<number>): boolean => {
+  let count = 0;
+  for (const at of now)
+    if (at < length) {
+      if (!then.has(at)) return false;
+      count++;
+    }
+  return count === then.size;
+};
+
+/** Records as they were read, with what has to be asked about them before anyone is shown one. */
+class Loaded {
+  private readonly size: number;
+  private readonly about: number;
+  private readonly asked: number;
+  /** Whether any is closed, and whether one of those waits for its key. */
+  readonly hasClosed: boolean;
+  readonly waits: boolean;
+
+  constructor(
+    records: readonly Rec[],
+    private readonly shelf: Shelf = emptyShelf(),
+    waited = false,
+  ) {
+    for (const r of records) shelve(shelf, r);
+    this.size = shelf.records.length;
+    this.about = shelf.entities.length;
+    this.asked = shelf.behind.length;
+    this.hasClosed = shelf.closed > 0;
+    this.waits = waited || records.some(isWaiting);
+  }
+
+  private get(id: string): Rec | undefined {
+    const at = this.shelf.ids.get(id);
+    return at === undefined || at >= this.size ? undefined : this.shelf.records[at];
+  }
+
+  private get records(): readonly Rec[] {
+    return this.shelf.records.slice(0, this.size);
+  }
+
+  /** The entities they are about. */
+  get entities(): readonly string[] {
+    const { entities } = this.shelf;
+    return entities.length === this.about ? entities : entities.slice(0, this.about);
+  }
+
+  /** For each pair of a later record and one it names: each closed record behind it. */
+  get behind(): readonly Behind[] {
+    const { behind } = this.shelf;
+    return behind.length === this.asked ? behind : behind.slice(0, this.asked);
+  }
+
+  /** These and others that came since, for the cost of the others, unless others were already added to these. */
+  with(added: readonly Rec[]): Loaded {
+    // One that came twice since is one record.
+    const fresh = [
+      ...new Map(added.flatMap((x) => (this.get(x.id) ? [] : [[x.id, x] as const]))).values(),
+    ];
+    if (fresh.length === 0) return this;
+    return this.shelf.records.length === this.size
+      ? new Loaded(fresh, this.shelf, this.waits)
+      : new Loaded([...this.records, ...fresh]);
+  }
+
+  /** What a scan for these entities finds among them, with the closed records behind it. It is kept, and added to in turn. */
+  of(entities: readonly string[]): Loaded {
+    const { shelf, size } = this;
+    const { entity } = aboutOf(shelf);
+    const own = new Set(entities);
+    const name = canonicalJson([...own].sort());
+    const had = shelf.parts.get(name);
+    if (had && had.of > size) return this.part(own, entity);
+    const loaded = !had
+      ? this.part(own, entity)
+      : had.of === size
+        ? had.loaded
+        : had.loaded.with(shelf.records.slice(had.of, size).flatMap((r) => this.broughtBy(r, own)));
+    shelf.parts.delete(name);
+    shelf.parts.set(name, { loaded, of: size });
+    for (const oldest of [...shelf.parts.keys()].slice(0, -KEPT_FEW)) shelf.parts.delete(oldest);
+    return loaded;
+  }
+
+  private part(own: ReadonlySet<string>, places: ReadonlyMap<string, readonly number[]>): Loaded {
+    const mine = [...own].flatMap((x) =>
+      (places.get(x) ?? []).flatMap((at) =>
+        at < this.size ? [this.shelf.records[at] as Rec] : [],
+      ),
+    );
+    return new Loaded(
+      this.hasClosed
+        ? [...new Map(mine.flatMap((r) => this.broughtBy(r, own)).map((x) => [x.id, x])).values()]
+        : mine,
+    );
+  }
+
+  /** What belongs with these entities once `r` is here: itself, and the closed records that name one of theirs or are answered. */
+  private broughtBy(r: Rec, own: ReadonlySet<string>): Rec[] {
+    const mine = !isClosed(r) && own.has(r.entity);
+    if (!this.hasClosed) return mine ? [r] : [];
+    const isOwn = (id: string): boolean => {
+      const x = this.get(id);
+      return x !== undefined && !isClosed(x) && own.has(x.entity);
+    };
+    const namesOwn = (x: Rec): boolean => x.refs.some(({ target }) => isOwn(target));
+    const behind = (x: Rec): Rec[] =>
+      [x, ...targets(x, 'answers').flatMap((id) => this.get(id) ?? [])].filter(isClosed);
+    const naming = (aboutOf(this.shelf).target.get(r.id) ?? []).flatMap((at) =>
+      at < this.size ? [this.shelf.records[at] as Rec] : [],
+    );
+    return [
+      ...(mine ? [r, ...naming.flatMap(behind)] : []),
+      ...(namesOwn(r) ? behind(r) : []),
+      ...(isClosed(r) && naming.some((x) => targets(x, 'answers').includes(r.id) && namesOwn(x))
+        ? [r]
+        : []),
+    ];
+  }
+
+  /**
+   * What a key sees under a verdict of access. What was made before is used again where access says the same of all that it was
+   * made of, with what came since.
+   */
+  under(now: Verdict, schema: Schema): Held {
+    const { made, records, entities, behind } = this.shelf;
+    const refused = new Set([...now.refused].map((at) => entities[at] as string));
+    const shown = (r: Rec): boolean => isClosed(r) || !refused.has(r.entity);
+    const isVoid = new Map(
+      [...now.without].map((at) => {
+        const { later, target } = behind[at] as Behind;
+        return [pairOf(later, target), { later, target }] as const;
+      }),
+    );
+    const fits = (x: Made): boolean =>
+      x.asOf === now.asOf &&
+      x.of <= this.size &&
+      sameUpTo(x.entities, now.refused, x.refused) &&
+      sameUpTo(x.behind, now.without, x.without);
+    let had: Made | undefined;
+    for (const x of made) if (fits(x) && (!had || x.of >= had.of)) had = x;
+    const held =
+      had?.of === this.size
+        ? had.held
+        : (had?.held.with(records.slice(had.of, this.size).filter(shown), isVoid) ??
+          new Held(schema, this.records.filter(shown), now.asOf, isVoid));
+    if (had) made.splice(made.indexOf(had), 1);
+    made.push({ ...now, held, of: this.size, entities: this.about, behind: this.asked });
+    made.splice(0, made.length - KEPT);
+    return held;
   }
 }
 

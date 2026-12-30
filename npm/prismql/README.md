@@ -114,6 +114,36 @@ await ana.reading.aggregate(december);
 `commit` signs with a key this device holds. In an app each signer runs it on their own device, and the
 records travel between them.
 
+## The latest versions, once or as they change
+
+A concept with `update` also has `latest`: its current versions, from what this device holds. It is a promise and a stream in one.
+
+```ts
+const latest = ana.patient.latest({ where: { entity: 'p:9' } });
+
+await latest; // => { standing: 'as-held', value: [] }
+
+const names: string[] = [];
+const { unsubscribe } = latest.subscribe((answer) => {
+  if (answer.kind === 'response') names.push(...answer.value.map((x) => x.name));
+});
+
+const first = await ana.patient.create({ data: { entity: 'p:9', name: 'Asha' } });
+if (first.kind !== 'effect') throw new Error('refused');
+await ana.patient.update({ where: { id: first.value.id }, data: { name: 'Asha Rai' } });
+
+for await (const answer of latest) if (answer.kind === 'response') break; // the same, in a loop
+unsubscribe();
+names.at(-1); // => 'Asha Rai'
+```
+
+A new version makes the store tell the engine that something changed. The query then runs again and you hear of it only if the answer is
+different. When changes come faster than answers, the ones in between are passed over. Libraries that take an observable take it as it is.
+
+A PenLog tells of everything that comes through it: saves here, what it pulls from other devices, redactions, and keys that arrive. What
+another program writes to the same file is noticed at the next of these. A store over your own SQL tables tells of nothing, so there you
+hear of what this engine writes.
+
 ## Two people book one slot
 
 Both bookings are kept. Which one holds the slot is a choice, and it is signed.
@@ -366,6 +396,9 @@ Create the tables with the statements of `ledgerSql(dialect)`, in a migration of
 | Prisma 7, SQLite or Postgres | `prismaRunner(prisma)`                                       |
 | Prisma 8, Postgres           | `prisma8Runner(db)`                                          |
 | another driver               | your own `async (text, params, columns) => rows`             |
+
+The engine keeps what it read until the store says that something changed. A store of your own says so in `mark`, and is read whole each
+time without it.
 
 To keep the records encrypted, signed and synced, give the engine a log of `@cosys/penlog` as its `store`, just as `PenLog.open`
 returns it. In a sealed log each record that is created is sealed first, and `contentOf(schema)` is the log's door.

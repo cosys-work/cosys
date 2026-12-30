@@ -231,6 +231,34 @@ export const textOf = (r: Rec): string => {
 /** The kernel's own copy of a record, with its keys in order. */
 export const normal = (r: Rec): Rec => JSON.parse(textOf(r)) as Rec;
 
+/**
+ * A body's own copy with its keys in order, as `normal` makes it but without the text in between. `undefined` for one that
+ * holds more than plain JSON does, such as a date or a hole in a list: only `normal` says what becomes of that.
+ */
+export function plainCopy(x: unknown, left: number = MOST_DEEP): unknown {
+  if (typeof x === 'string' || typeof x === 'boolean' || x === null) return x;
+  // JSON has no negative zero.
+  if (typeof x === 'number') return Number.isFinite(x) ? x + 0 : undefined;
+  if (typeof x !== 'object' || left === 0 || 'toJSON' in x) return undefined;
+  if (Array.isArray(x)) {
+    const out: unknown[] = [];
+    for (const y of x as unknown[]) {
+      const copy = plainCopy(y, left - 1);
+      if (copy === undefined) return undefined;
+      out.push(copy);
+    }
+    return out;
+  }
+  if (Object.getPrototypeOf(x) !== Object.prototype) return undefined;
+  const out: Obj = {};
+  for (const k of Object.keys(x).sort()) {
+    const copy = k === '__proto__' ? undefined : plainCopy((x as Obj)[k], left - 1);
+    if (copy === undefined) return undefined;
+    out[k] = copy;
+  }
+  return out;
+}
+
 /** Packs records of one concept, in canonical order: the same set and shape give the same bytes. */
 export const encodeTile = (records: readonly Rec[], shape: Shape = {}): EncodedTile =>
   packTile(records.map(normal), shape);

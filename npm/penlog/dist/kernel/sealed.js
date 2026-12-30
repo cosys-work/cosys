@@ -20,10 +20,10 @@ import { PenError } from '@cosys/meta';
 import { canonicalJson, inScan } from '@cosys/prismql';
 import { Cache } from './cache.js';
 import { Copies } from './copies.js';
-import { closedRows, inRanges, Log, MADE_FROM, OPEN, } from './log.js';
+import { closedRows, inRanges, mayScan, Log, MADE_FROM, OPEN, } from './log.js';
 import { contentBytes, readContent } from './content.js';
 import { HEX, isSigned, isText, messageOf, signedId, } from './signed.js';
-import { bytesOfBase64, decodeTile, hasWholeText, normal, packTile, TileError, } from './tile.js';
+import { bytesOfBase64, decodeTile, hasWholeText, normal, packTile, plainCopy, TileError, } from './tile.js';
 import { Together } from './together.js';
 /** The record that moves a key. It points at the record in `moves`, and in `under` at the step it follows. */
 export const KEY_MOVE = 'key-move@1';
@@ -401,6 +401,18 @@ export class SealedLog {
                     this.signed.add(`${author} ${r.id}`);
             }),
             scan: (s) => this.scan(s),
+            mark: async () => `${await this.log.mark()}.${this.epoch}`,
+            addedSince: async (mark) => {
+                const [number = '', epoch] = mark.split('.');
+                // What was opened before may be closed now, or the other way round.
+                if (Number(epoch) !== this.epoch)
+                    return null;
+                const ids = await this.log.idsSince(number);
+                const added = ids && (await this.scan({ ids }));
+                return Number(epoch) === this.epoch ? added : null;
+            },
+            onLost: (forget) => this.onLost(forget),
+            onChange: (changed) => this.onChange(changed),
         };
     }
     /**
@@ -684,9 +696,10 @@ export class SealedLog {
             ? from.partsOf(ids)
             : from.parts(s.concepts, s.ranges, [], s.entities));
         const out = [];
+        const may = mayScan(s);
         for (const { tile, rows, closed } of parts)
             for (const at of [...rows, ...closedRows(closed)]) {
-                if (!inRanges(tile, at, s.ranges ?? {}))
+                if (!may(tile, at) || !inRanges(tile, at, s.ranges ?? {}))
                     continue;
                 const r = tile.record(at);
                 if (inScan(s, r))
@@ -1150,7 +1163,10 @@ export class SealedLog {
 const signedBy = (r) => `${r.author} ${r.refs[0]?.target}`;
 /** Content as a tile holds it, or a throw when it holds what JSON or Rust cannot. */
 function plainOf(c) {
-    const plain = normal({ id: '', concept: '', author: '', stamp: 0, refs: [], ...c });
+    const copy = plainCopy(c.body);
+    const plain = copy !== undefined && typeof c.entity === 'string' && hasWholeText(c.entity)
+        ? { entity: c.entity, body: copy }
+        : normal({ id: '', concept: '', author: '', stamp: 0, refs: [], ...c });
     if (!hasWholeText(plain.body))
         throw new PenError(HALVED);
     const { entity, body } = plain;

@@ -13,11 +13,35 @@ const held = (key) => new PenError(`${key} is already written`);
 const above = (prefix) => prefix === ''
     ? '\x7f'
     : prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export function memoryEngine() {
     const map = new Map();
+    // The keys in order. Those written since the last range are at the end, and are sorted in by the next one.
+    let keys = [];
+    /** The place of the first key at or above `from`. */
+    const placeOf = (from) => {
+        let [low, high] = [0, keys.length];
+        while (low < high) {
+            const mid = (low + high) >> 1;
+            if (keys[mid] < from)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+        return low;
+    };
     return {
-        read: async (keys) => keys.map((k) => map.get(k) ?? null),
-        range: async (prefix) => [...map].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)),
+        read: async (wanted) => wanted.map((k) => map.get(k) ?? null),
+        range: async (prefix) => {
+            if (keys.length < map.size) {
+                const fresh = [...map.keys()].slice(keys.length);
+                keys = [...keys, ...fresh].sort(byText);
+            }
+            const out = [];
+            for (let i = placeOf(prefix); keys[i]?.startsWith(prefix); i++)
+                out.push([keys[i], map.get(keys[i])]);
+            return out;
+        },
         write: async (entries) => {
             const taken = entries.find(([k]) => map.has(k));
             if (taken)

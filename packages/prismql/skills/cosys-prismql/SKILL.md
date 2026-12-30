@@ -95,6 +95,8 @@ For another database change `run`, and create the tables with `ledgerSql(dialect
 - `_avg`, `take`, `none`, `every`, `NOT` over a relation, and live reads of a concept that allows
   `update` or `delete` wait for a `close`, or take `asHeld: true`.
 - `findUnique` by a unique field waits for a `choose`. The sum of a `bound` field waits for an `order`.
+- A concept with `update` also has `latest`: its current versions, from what this device holds. `await` it for one answer. For a
+  screen, `subscribe` or loop over it with `for await`, and it answers again when they change. Never poll `findMany`.
 
 ```ts
 const asha = await ana.patient.create({ data: { entity: 'p:1', name: 'Asha' } });

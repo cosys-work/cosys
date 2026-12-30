@@ -31,6 +31,24 @@ export interface Store {
   /** The records that match, in any order. A record is seen by every scan after its append. */
   scan(scan: Scan): Promise<Rec[]>;
   /**
+   * Says whether anything changed: while it gives the same text, every scan gives the same records, whoever writes to the store.
+   * It is asked before each read, so it costs far less than a scan. An engine then keeps what it loaded from one read to the
+   * next, and loads all of it each time without this.
+   */
+  readonly mark?: () => Promise<string>;
+  /**
+   * The records added since a mark, or `null` when that cannot be told or something else changed too. It may name some that were
+   * held before.
+   */
+  readonly addedSince?: (mark: string) => Promise<readonly Rec[] | null>;
+  /** Calls `forget` when content was taken away, as by a redaction. What was made from it is dropped then, before any read. */
+  readonly onLost?: (forget: () => void) => void;
+  /**
+   * Calls `changed` after each change that came through this store, and gives a function that stops it. Without it, an engine
+   * knows of its own writes alone.
+   */
+  readonly onChange?: (changed: () => void) => () => void;
+  /**
    * Set by a store that signs and names its records itself, as a sealed PenLog does. PrismQL then hands it what a record
    * says, and `append` takes commitments alone.
    */
@@ -63,10 +81,23 @@ export const inScan = (s: Scan, r: Rec): boolean =>
 /** A store in memory: a pen log and nothing else. */
 export function memoryStore(): Store {
   let log = PenLog.empty();
+  let changes = 0;
+  let added: Rec[] = [];
+  const watchers = new Set<() => void>();
   return {
+    onChange: (changed) => {
+      watchers.add(changed);
+      return () => void watchers.delete(changed);
+    },
+    mark: async () => String(changes),
+    addedSince: async (mark) => added.slice(Number(mark)),
     append: async (records) => {
       // Kept as its own copy with sorted keys: one content is one record, however it was spelled.
-      log = log.appendAll(records.map((r) => JSON.parse(canonicalJson(r)) as Rec));
+      const own = records.map((r) => JSON.parse(canonicalJson(r)) as Rec);
+      log = log.appendAll(own);
+      added = [...added, ...own];
+      changes = added.length;
+      for (const changed of watchers) changed();
     },
     scan: async (s) => log.records().filter((r) => inScan(s, r)),
   };

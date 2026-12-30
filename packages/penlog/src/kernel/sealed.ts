@@ -38,6 +38,7 @@ import {
   closedRows,
   type Named,
   inRanges,
+  mayScan,
   Log,
   type LogScan,
   type Lost,
@@ -70,6 +71,7 @@ import {
   hasWholeText,
   normal,
   packTile,
+  plainCopy,
   TileError,
   type Shapes,
   type Tile,
@@ -622,6 +624,17 @@ export class SealedLog implements Readable {
           for (const r of records) this.signed.add(`${author} ${r.id}`);
         }),
       scan: (s) => this.scan(s),
+      mark: async () => `${await this.log.mark()}.${this.epoch}`,
+      addedSince: async (mark) => {
+        const [number = '', epoch] = mark.split('.');
+        // What was opened before may be closed now, or the other way round.
+        if (Number(epoch) !== this.epoch) return null;
+        const ids = await this.log.idsSince(number);
+        const added = ids && (await this.scan({ ids }));
+        return Number(epoch) === this.epoch ? added : null;
+      },
+      onLost: (forget) => this.onLost(forget),
+      onChange: (changed) => this.onChange(changed),
     };
   }
 
@@ -963,9 +976,10 @@ export class SealedLog implements Readable {
       ? from.partsOf(ids)
       : from.parts(s.concepts, s.ranges, [], s.entities));
     const out: Rec[] = [];
+    const may = mayScan(s);
     for (const { tile, rows, closed } of parts)
       for (const at of [...rows, ...closedRows(closed)]) {
-        if (!inRanges(tile, at, s.ranges ?? {})) continue;
+        if (!may(tile, at) || !inRanges(tile, at, s.ranges ?? {})) continue;
         const r = tile.record(at);
         if (inScan(s, r)) out.push(r);
       }
@@ -1420,7 +1434,11 @@ const signedBy = (r: Rec): string => `${r.author} ${r.refs[0]?.target}`;
 
 /** Content as a tile holds it, or a throw when it holds what JSON or Rust cannot. */
 function plainOf(c: Content): Content {
-  const plain = normal({ id: '', concept: '', author: '', stamp: 0, refs: [], ...c });
+  const copy = plainCopy(c.body);
+  const plain =
+    copy !== undefined && typeof c.entity === 'string' && hasWholeText(c.entity)
+      ? { entity: c.entity, body: copy }
+      : normal({ id: '', concept: '', author: '', stamp: 0, refs: [], ...c });
   if (!hasWholeText(plain.body)) throw new PenError(HALVED);
   const { entity, body } = plain;
   // A sent record could otherwise pass for one that is closed.

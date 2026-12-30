@@ -176,6 +176,8 @@ export interface Named {
     readonly concept: string;
     readonly rows: readonly number[];
 }
+/** What a tile says of a row without putting its record together: whether the scan can want it. */
+export declare const mayScan: (s: Scan) => ((tile: Tile, at: number) => boolean);
 export declare const inRanges: (tile: Tile, at: number, ranges: Ranges) => boolean;
 export declare class Log implements Store, Readable {
     /** Its records are open, where a `SealedLog`'s are encrypted and signed. */
@@ -184,6 +186,7 @@ export declare class Log implements Store, Readable {
     readonly store: Store;
     /** PrismQL's `delete` needs a request in every log. */
     readonly endsAtRequest = true;
+    private readonly watchers;
     private readonly engine;
     private readonly door;
     private readonly content;
@@ -213,6 +216,13 @@ export declare class Log implements Store, Readable {
     private writeNumbered;
     /** The number of the last write, or 0. Numbers have no gaps, so it is found by halving. */
     private lastNumber;
+    /** Changes with what is held, whichever program wrote it: every write that brings a record or a key has a number. */
+    readonly mark: () => Promise<string>;
+    /** The ids of the records that came after a mark, or `null` when a key came too, or a tile of them is not here. */
+    idsSince(mark: string): Promise<string[] | null>;
+    /** Calls `changed` after each write that came through this log, and gives a function that stops it. */
+    readonly onChange: (changed: () => void) => (() => void);
+    readonly addedSince: (mark: string) => Promise<readonly Rec[] | null>;
     /** The writes after one number, up to another. */
     private writesOf;
     /** The number a point stands for, or `null` when it is not in this log's past. */

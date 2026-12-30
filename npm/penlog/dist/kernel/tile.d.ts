@@ -57,6 +57,11 @@ export declare function unfit(r: Rec): string | null;
 export declare const textOf: (r: Rec) => string;
 /** The kernel's own copy of a record, with its keys in order. */
 export declare const normal: (r: Rec) => Rec;
+/**
+ * A body's own copy with its keys in order, as `normal` makes it but without the text in between. `undefined` for one that
+ * holds more than plain JSON does, such as a date or a hole in a list: only `normal` says what becomes of that.
+ */
+export declare function plainCopy(x: unknown, left?: number): unknown;
 /** Packs records of one concept, in canonical order: the same set and shape give the same bytes. */
 export declare const encodeTile: (records: readonly Rec[], shape?: Shape) => EncodedTile;
 /** `encodeTile` for copies that `normal` made for this call alone: it takes them apart. */

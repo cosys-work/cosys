@@ -119,10 +119,23 @@ export declare class Engine<const S extends Schema = Schema> {
     private readonly names;
     private last;
     private queue;
+    /** What was loaded last, by its concepts. */
+    private readonly kept;
+    /** The same for reads of a few entities, while the rest of their concepts is not loaded. */
+    private readonly keptFew;
+    private readonly digests;
+    /** Counts the times that content was taken away. */
+    private losses;
+    /** Told of this engine's own writes, where the store tells of none. */
+    private readonly watchers;
     constructor(options: EngineOptions<S>);
+    /** Calls `changed` after each change to the records, and gives a function that stops it. */
+    onChange(changed: () => void): () => void;
     /** Runs a request, given as JSON, for `key`. Never throws for what a caller sent. */
     run(key: string, json: unknown): Promise<Outcome>;
     private read;
+    /** Names a set of records. The set that was read before is named once. */
+    private digestOf;
     private asHeld;
     private underClose;
     private chosen;
@@ -150,6 +163,15 @@ export declare class Engine<const S extends Schema = Schema> {
      * request asks for a record on the same terms. Each pair is judged by itself: one that is void takes nothing from the rest.
      */
     private held;
+    /** What was loaded, as this key may read it now. Access is asked each time, and what was made before is used again when it says the same. */
+    private judge;
+    /** The records of a scope, kept from one read to the next for as long as the store says that nothing changed. */
+    private load;
+    /**
+     * What was read for a few entities, with what came for them since. `null` where a closed record may have a say in it: nobody can
+     * tell what that is about but by what it names, so the store is asked for everything again.
+     */
+    private joined;
     /** Whether a key may read all of these, or could not learn more: a closed deletion or request says all it has to in its refs. */
     private isWhole;
     /** What was found by entity, with the closed records that replace or end it: they have no entity to be found by. */
@@ -164,6 +186,7 @@ export declare class Engine<const S extends Schema = Schema> {
     idOf(r: Omit<Rec, 'id'>): string;
     /** Why this key cannot write in this store, or `null`. A record is signed by the key that writes it, and by no other. */
     private writerRefusal;
+    private append;
     private write;
     private effect;
     private create;

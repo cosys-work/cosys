@@ -6,6 +6,7 @@
  * @module
  */
 import type { Engine, ReadOutcome, WriteOutcome } from './engine.js';
+import { Latest } from './latest.js';
 import type { ReadOptions, Scalar } from './request.js';
 import type { Field, Model, Relation, Schema } from './schema.js';
 export type Value<F extends Field> = F extends {
@@ -163,7 +164,9 @@ export type UniqueWhere<M extends Model> = {
         [P in K]: Value<M['fields'][P]>;
     };
 }[U & keyof M['fields']] : never);
-/** One concept's operations. `update` and `delete` exist only where the schema allows them. */
+/** What `latest` takes for one concept: which of the current versions, and as of when. */
+export type LatestOf<S extends Schema, M extends Model> = Omit<FindManyOf<S, M>, 'versions' | 'under' | 'asHeld'>;
+/** One concept's operations. `update`, `latest` and `delete` exist only where the schema allows them. */
 export type Delegate<S extends Schema, M extends Model> = {
     findMany<const A extends FindManyOf<S, M>>(args?: A): Promise<ReadOutcome<RowOf<S, M, A>[]>>;
     findUnique(args: {
@@ -191,6 +194,8 @@ export type Delegate<S extends Schema, M extends Model> = {
         };
         data: Partial<Data<M>>;
     }): Promise<WriteOutcome<RowOf<S, M, unknown>>>;
+    /** The current versions, from what this device holds. Await it for one answer, or subscribe for each new one. */
+    latest<const A extends LatestOf<S, M>>(args?: A): Latest<ReadOutcome<RowOf<S, M, A>[]>>;
 } : unknown) & (M extends {
     delete: true;
 } ? {

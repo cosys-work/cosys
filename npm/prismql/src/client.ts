@@ -7,6 +7,7 @@
  */
 
 import type { Engine, ReadOutcome, WriteOutcome } from './engine';
+import { Latest } from './latest';
 import type { ReadOptions, Scalar } from './request';
 import type { Field, Model, Relation, Schema } from './schema';
 
@@ -134,7 +135,13 @@ export type UniqueWhere<M extends Model> =
       ? { [K in U & keyof M['fields']]: { [P in K]: Value<M['fields'][P]> } }[U & keyof M['fields']]
       : never);
 
-/** One concept's operations. `update` and `delete` exist only where the schema allows them. */
+/** What `latest` takes for one concept: which of the current versions, and as of when. */
+export type LatestOf<S extends Schema, M extends Model> = Omit<
+  FindManyOf<S, M>,
+  'versions' | 'under' | 'asHeld'
+>;
+
+/** One concept's operations. `update`, `latest` and `delete` exist only where the schema allows them. */
 export type Delegate<S extends Schema, M extends Model> = {
   findMany<const A extends FindManyOf<S, M>>(args?: A): Promise<ReadOutcome<RowOf<S, M, A>[]>>;
   findUnique(args: {
@@ -152,6 +159,8 @@ export type Delegate<S extends Schema, M extends Model> = {
         where: { id: string; alsoReplaces?: readonly string[] };
         data: Partial<Data<M>>;
       }): Promise<WriteOutcome<RowOf<S, M, unknown>>>;
+      /** The current versions, from what this device holds. Await it for one answer, or subscribe for each new one. */
+      latest<const A extends LatestOf<S, M>>(args?: A): Latest<ReadOutcome<RowOf<S, M, A>[]>>;
     }
   : unknown) &
   (M extends { delete: true }
@@ -181,14 +190,22 @@ export function clientOf<const S extends Schema>(engine: Engine<S>, key: string)
         ...((m as Model).update ? ['update'] : []),
         ...((m as Model).delete ? ['delete'] : []),
       ];
+      const run = (op: string, args: unknown): Promise<unknown> =>
+        engine.run(key, { op, concept, args: args ?? {} });
       return [
         concept,
-        Object.fromEntries(
-          ops.map((op) => [
-            op,
-            (args?: unknown) => engine.run(key, { op, concept, args: args ?? {} }),
-          ]),
-        ),
+        {
+          ...Object.fromEntries(ops.map((op) => [op, (args?: unknown) => run(op, args)])),
+          ...((m as Model).update && {
+            latest: (args?: object) =>
+              new Latest(
+                () => run('findMany', { ...args, asHeld: true }),
+                (changed) => engine.onChange(changed),
+                // Which records it was read from may change while what it says does not.
+                (answer) => JSON.stringify({ ...(answer as object), cut: undefined }),
+              ),
+          }),
+        },
       ];
     }),
   ) as Client<S>;
