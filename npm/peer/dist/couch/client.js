@@ -1,22 +1,4 @@
-/**
- * The mailbox's client: CouchDB reached with `fetch`, and nothing else.
- *
- * ADR-15 §1 is explicit that **PouchDB does not enter the patient app** — Hermes cannot compile
- * its design-document functions, and ADR-01 §7 does not admit a dependency of that size for a
- * feature that is four HTTP calls. Those four calls are here.
- *
- * What this module deliberately is not: a replicator. CouchDB's replication protocol exists to
- * make two databases agree, and the mailbox is not a database the device wants a copy of — it
- * is a queue the device drains and empties. The cursor that would make replication necessary
- * does not exist (ADR-14 §Outcome, finding 3): the receiver's position is `max(id)` in its own
- * `entries`, so `_local/` here holds one `update_seq` as a *hint*, and losing it costs one
- * wasted scan rather than a lost frame.
- *
- * Every response is treated as untrusted input. A mailbox is a server the operator runs, which makes it
- * exactly as trustworthy as ADR-15 says it is — trusted for availability, never for content —
- * and a client that believed a document because the server sent it would be the place that
- * assumption broke.
- */
+import { withoutTrailingSlashes } from '../server-url.js';
 /** A mailbox request that the server refused, or answered with something this client cannot use. */
 export class CouchError extends Error {
     /** The HTTP status the mailbox answered with. */
@@ -42,7 +24,7 @@ export class CouchClient {
     #timeoutMs;
     /** Trailing slashes are stripped from the database URL; the timeout defaults to 30 seconds. */
     constructor(options) {
-        this.#database = options.database.replace(/\/+$/, '');
+        this.#database = withoutTrailingSlashes(options.database);
         this.#token = options.token;
         this.#fetch = options.fetch ?? globalThis.fetch;
         this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;

@@ -20,7 +20,17 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { readTrustedProxies } from "./address.js";
 import { createMailboxService } from "./service.js";
-/** Reads the settings, or throws an error that names every one that is missing or wrong. */
+/** A server's address without the slashes at its end. A loop, as `/\/+$/` is slow on a long run of them. */
+function withoutTrailingSlashes(url) {
+    let end = url.length;
+    while (end > 0 && url[end - 1] === '/')
+        end -= 1;
+    return url.slice(0, end);
+}
+/**
+ * Reads the settings, or throws an error that names every one that is missing or wrong. The error
+ * never holds a setting's value.
+ */
 export function readConfig(env) {
     const problems = [];
     const need = (name) => {
@@ -35,20 +45,25 @@ export function readConfig(env) {
             problems.push(`${name} is not a number from 0 to ${most}`);
         return value;
     };
-    const read = (work, fallback) => {
+    // An error's own message can repeat the value it was given, and someone may have set the key itself
+    // where its path belongs. So `problem` says what is wrong, and the message is never used.
+    const read = (work, fallback, problem) => {
         try {
             return work();
         }
         catch (error) {
-            problems.push(error instanceof Error ? error.message : String(error));
+            const { code } = error;
+            problems.push(problem(typeof code === 'string' ? ` (${code})` : ''));
             return fallback;
         }
     };
-    const couchUrl = need('MAILBOX_COUCH_URL').replace(/\/+$/, '');
+    const couchUrl = withoutTrailingSlashes(need('MAILBOX_COUCH_URL'));
     const couchAuth = need('MAILBOX_COUCH_AUTH');
     const keyFile = need('MAILBOX_SIGNING_KEY');
-    const signingKeyPem = keyFile === '' ? '' : read(() => readFileSync(keyFile, 'utf8'), '');
-    const trustedProxies = read(() => readTrustedProxies(env.MAILBOX_TRUSTED_PROXIES), new Set());
+    const signingKeyPem = keyFile === ''
+        ? ''
+        : read(() => readFileSync(keyFile, 'utf8'), '', (code) => `MAILBOX_SIGNING_KEY is not the path of a file this service can read${code}`);
+    const trustedProxies = read(() => readTrustedProxies(env.MAILBOX_TRUSTED_PROXIES), new Set(), () => 'MAILBOX_TRUSTED_PROXIES has an entry that is not an address or a range');
     const port = number('MAILBOX_PORT', 8787, 65_535);
     const sweepMs = number('MAILBOX_SWEEP_HOURS', 6, 24 * 24) * 60 * 60 * 1000;
     if (problems.length > 0)

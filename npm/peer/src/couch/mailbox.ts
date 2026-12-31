@@ -2,6 +2,7 @@ import { CouchClient, type CouchClientOptions } from './client';
 import { bytesToHex, fromBase64, toBase64 } from '../deps';
 import type { Mailbox, MailboxItem, MailboxReceipt } from '../mailbox';
 import { environment } from '../environment';
+import { withoutTrailingSlashes } from '../server-url';
 
 /**
  * The mailbox, over CouchDB (ADR-15 §1, §2).
@@ -112,7 +113,7 @@ function isNotFound(error: unknown): boolean {
  * over `MAX_DEPOSIT_BYTES`, or when the server refuses it.
  */
 export function createCouchMailbox(options: CouchMailboxOptions): Mailbox {
-  const database = `${options.server.replace(/\/+$/, '')}/${mailboxDatabaseName(options.recipientKey, options.scope)}`;
+  const database = `${withoutTrailingSlashes(options.server)}/${mailboxDatabaseName(options.recipientKey, options.scope)}`;
   const client = new CouchClient({ ...options, database });
   const from = options.fromKey === undefined ? undefined : bytesToHex(options.fromKey);
 
