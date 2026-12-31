@@ -66,9 +66,13 @@
 //! ```
 
 #![forbid(unsafe_code)]
+// `of_any_kind!` converts every kind of number to `f64`, and one of them is.
+#![allow(clippy::useless_conversion)]
 
+pub mod arrays;
 mod bits;
 mod choice;
+mod columns;
 mod content;
 mod couch;
 mod disk;
@@ -91,6 +95,7 @@ mod rocks;
 mod s3;
 mod sealed;
 mod seals;
+pub mod series;
 mod signed;
 mod sql;
 mod store;
@@ -98,13 +103,16 @@ mod tile;
 #[cfg(feature = "typeql")]
 mod typeql;
 mod vault;
+pub mod vectors;
+mod views;
 
 pub use choice::{copy_store, Choice};
+pub use columns::{Among, Cells, Columns, Reading};
 pub use couch::{Couch, Http};
 pub use disk::Encrypted;
 pub use engine::{Engine, EngineError, Entry, MemoryEngine};
 pub use graph::{Graph, Way};
-pub use index::{About, Index, MemoryIndex, SqlIndex};
+pub use index::{About, Arrival, Index, MemoryIndex, SqlIndex};
 pub use interest::{covers, Interest, Lack};
 pub use json::canonical_json;
 pub use kinds::{Kinds, RecordKind};
@@ -112,7 +120,7 @@ pub use large_sets::{
     difference_of_large_sets, order_of_large_sets, LargeSet, LargeSetDifference, LargeSetHead, LargeSetRange, LargeSetSource, Order,
 };
 pub use log::{
-    Accepted, Change, Content, Door, Heads, Log, LogError, Moved, Parts, Past, Place, Progress, Projection, Pulled, Row, Scan, Served, Verdict, Verified,
+    Accepted, Change, Content, Door, Heads, Latest, Log, LogError, Moved, Parts, Past, Place, Progress, Projection, Pulled, Row, Scan, Served, Verdict, Verified,
     MADE_FROM,
 };
 pub use mailbox::{Keeper, Mailbox, MemoryKeeper, Reached, Synced};
@@ -140,3 +148,4 @@ pub use tile::{Tile, TileError};
 #[cfg(feature = "typeql")]
 pub use typeql::{Answer, Facts, Term, TypeqlError, Types, Value};
 pub use vault::{Keys, MemoryVault, Vault, VaultError};
+pub use views::View;

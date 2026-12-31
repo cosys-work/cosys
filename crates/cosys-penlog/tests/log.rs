@@ -934,7 +934,7 @@ fn one_entity_is_read_without_opening_the_others_and_a_redacted_one_leaves_the_i
 
     // One that was cut short before it forgot does so when the log is opened.
     let mut late = SqlIndex::on(Connection::open(at.path().join("index.db")).unwrap()).unwrap();
-    late.learn(None, &[About { id: made[21].clone(), concept: "reading@1".into(), entities: vec!["sensor:7".into()] }]).unwrap();
+    late.learn(None, &[About { id: made[21].clone(), concept: "reading@1".into(), entities: vec!["sensor:7".into()], supersedes: vec![], came: 1 }], &[]).unwrap();
     drop(late);
     assert!(holds(&on_disk(at.path()), b"sensor:7"));
     let l = open_at(engine.clone());
@@ -1091,6 +1091,8 @@ fn a_log_in_a_folder_is_encrypted_and_found_again_with_its_own_key_only() {
     let seen = beside.append(&[Draft { entity: "sensor:secret".into(), ..draft(1) }]).unwrap();
     assert_eq!(beside.scan(&about).unwrap().len(), 1);
     let key = *beside.keys(&seen).unwrap()[&seen[0]].as_bytes();
+    // The index has it in memory until it is told to keep it.
+    assert!(!beside.warm().unwrap());
     assert!(holds(&on_disk(plain.path()), b"sensor:secret") && holds(&on_disk(plain.path()), &key));
     beside.redact(&seen, 2).unwrap();
     assert!(!holds(&on_disk(plain.path()), b"sensor:secret") && !holds(&on_disk(plain.path()), &key));
@@ -1106,10 +1108,19 @@ impl Index for NoIndex {
     fn point(&self) -> Result<Option<String>, String> {
         Ok(None)
     }
-    fn learn(&mut self, _: Option<&str>, _: &[About]) -> Result<(), String> {
+    fn learn(&mut self, _: Option<&str>, _: &[About], _: &[Arrival]) -> Result<(), String> {
         Err("no disk".into())
     }
-    fn find(&self, _: Option<&str>, _: &str) -> Result<Vec<String>, String> {
+    fn find(&self, _: Option<&str>, _: &str, _: Option<u64>) -> Result<Vec<String>, String> {
+        Err("no disk".into())
+    }
+    fn heads(&self, _: &str, _: &str, _: Option<u64>) -> Result<Vec<String>, String> {
+        Err("no disk".into())
+    }
+    fn replaced(&self, _: &str, _: &str, _: &[String], _: Option<u64>) -> Result<Vec<String>, String> {
+        Err("no disk".into())
+    }
+    fn came(&self, _: &[String]) -> Result<Vec<Option<u64>>, String> {
         Err("no disk".into())
     }
     fn clear(&mut self) -> Result<(), String> {

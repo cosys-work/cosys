@@ -1,6 +1,6 @@
 [package]
 name = "cosys-penlog"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "An append-only database of signed, encrypted records that can be redacted and merged in any order, on SQLite, RocksDB or Postgres."
@@ -51,4 +51,12 @@ proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 
 [[example]]
 name = "against_plain"
+required-features = ["sqlcipher"]
+
+[[example]]
+name = "by_column"
+required-features = ["sqlcipher"]
+
+[[example]]
+name = "one_history"
 required-features = ["sqlcipher"]
