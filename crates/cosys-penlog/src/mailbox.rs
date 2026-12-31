@@ -23,7 +23,7 @@ use zeroize::Zeroizing;
 use crate::disk::hmac;
 use crate::engine::lock;
 use crate::interest::Interest;
-use crate::log::{Log, LogError, Place, Progress, Pulled};
+use crate::log::{Fitting, Log, LogError, Place, Progress, Pulled};
 use crate::remote::{Remote, Source, Tail};
 use crate::sealed::Key;
 use crate::signed::{hex, unhex};
@@ -225,6 +225,9 @@ pub struct Synced {
 /// What the sheets of a mailbox gave.
 #[derive(Default)]
 struct SheetsRead {
+    /// Those that are not in the vault yet.
+    fitting: Fitting,
+    /// How many are.
     keys: usize,
     /// Whether one holds a key that has gone.
     untidy: bool,
@@ -269,6 +272,7 @@ impl Log {
                 }
                 sheets.pop();
             }
+            read.keys += self.put_away(&mut read.fitting)?;
             progress(now);
             Ok(())
         })?;
@@ -277,7 +281,7 @@ impl Log {
                 out.reached.sheets.push(name);
             }
         }
-        out.keys = read.keys;
+        out.keys = read.keys + self.put_away(&mut read.fitting)?;
         out.pulled.refused.append(&mut read.strange);
         let came = std::mem::take(&mut *lock(&mailbox.came));
         if out.pulled.place.of.is_none() {
@@ -312,9 +316,9 @@ impl Log {
                 }
             },
         };
-        let accepted = self.accept(&keys)?;
-        read.keys += accepted.taken;
-        let said = self.gone(&accepted.refused)?;
+        let (mut fitting, refused) = self.fitting(&keys)?;
+        read.fitting.append(&mut fitting);
+        let said = self.gone(&refused)?;
         read.untidy |= !said.gone.is_empty();
         let whole = said.unknown.is_empty();
         if !whole {

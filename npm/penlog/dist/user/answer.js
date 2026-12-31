@@ -9,7 +9,7 @@ import { closedRows } from '../kernel/log.js';
 import { proposed } from './lookup.js';
 import { matches } from './json.js';
 import { cutOf, lostIn, only } from './table.js';
-const SUPERSEDES = 'supersedes';
+export const SUPERSEDES = 'supersedes';
 export const settled = (value, parts) => ({
     standing: 'settled',
     value,
@@ -63,27 +63,67 @@ function correctionsIn(tile) {
     return all;
 }
 /**
+ * What was superseded when a log was last asked, by concept, with the corrections that said so: the name of
+ * the tile of each, and its row. A tile itself would stay in memory with what its records say.
+ */
+const kept = new WeakMap();
+/**
  * The records of a concept that another of it supersedes. All of it is looked through: a correction may be
- * stamped later than what it corrects, be about another entity, or have been redacted since.
+ * stamped later than what it corrects, be about another entity, or have been redacted since. While the
+ * corrections are the same ones, so is the set.
  */
 export async function superseded(log, concept, asOf) {
-    const old = new Set();
+    const by = [];
+    const targets = [];
     const parts = await log.parts([concept], asOf === undefined ? {} : { '@stamp': [null, asOf] });
     for (const { tile, rows, closed } of parts) {
         const found = correctionsIn(tile);
         if (found.length === 0)
             continue;
-        const here = new Set([...rows, ...closedRows(closed)]);
+        const shut = closedRows(closed);
+        // Most often every row counts, and then none has to be looked for.
+        const here = rows.length + shut.length === tile.count ? null : new Set([...rows, ...shut]);
         for (const [at, target] of found)
-            if (here.has(at) && (asOf === undefined || tile.stamps[at] <= asOf))
-                old.add(target);
+            if ((!here || here.has(at)) && (asOf === undefined || tile.stamps[at] <= asOf)) {
+                by.push([tile.id, at]);
+                targets.push(target);
+            }
     }
+    if (asOf !== undefined)
+        return new Set(targets);
+    let all = kept.get(log);
+    if (!all)
+        kept.set(log, (all = new Map()));
+    const had = all.get(concept);
+    if (had?.by.length === by.length &&
+        had.by.every(([t, at], i) => t === by[i]?.[0] && at === by[i][1]))
+        return had.old;
+    const old = new Set(targets);
+    all.set(concept, { by, old });
     return old;
 }
-/** The parts without the rows of these records. */
+/** For a set of superseded records, which rows of a tile are among them. */
+const marks = new WeakMap();
+function marksOf(tile, old) {
+    let of = marks.get(old);
+    if (!of)
+        marks.set(old, (of = new WeakMap()));
+    let marked = of.get(tile);
+    if (!marked)
+        of.set(tile, (marked = Uint8Array.from(tile.ids, (id) => (old.has(id) ? 1 : 0))));
+    return marked;
+}
+/** The parts without the rows of these records. The set may not change after. */
 export const without = (parts, old) => old.size === 0
     ? [...parts]
-    : parts.map((p) => ({ ...p, rows: p.rows.filter((at) => !old.has(p.tile.ids[at])) }));
+    : parts.map((p) => {
+        const { tile, rows } = p;
+        // For a few rows of a tile it is not worth a look at all of it.
+        if (rows.length * 4 < tile.count)
+            return { ...p, rows: rows.filter((at) => !old.has(tile.ids[at])) };
+        const marked = marksOf(tile, old);
+        return { ...p, rows: rows.filter((at) => marked[at] === 0) };
+    });
 /** As `among`, of the version asked for. */
 export async function amongNow(log, concept, f) {
     const { current, asOf, ...rest } = f;

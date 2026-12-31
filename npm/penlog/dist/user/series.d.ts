@@ -1,5 +1,6 @@
 /**
- * Time series: a number in the records of a concept, followed along their stamps.
+ * Time series: a number in the records of a concept, followed along their stamps. A record may hold one
+ * number, or a stretch of them at an even step, and every reader here takes both alike.
  *
  * Bounds such as a count, a least and a greatest are settled, since a record that comes late can only
  * widen them. A mean, a percentile, the latest value and a change from one point to the next can all be
@@ -8,6 +9,7 @@
  * @module
  */
 import type { Readable } from '../kernel/log.js';
+import type { Tile } from '../kernel/tile.js';
 import { type Among, type AsHeld, type Current, type Settled } from './answer.js';
 /**
  * Which numbers to follow over time: those at `path` in the records of a concept. A record without a number
@@ -15,8 +17,19 @@ import { type Among, type AsHeld, type Current, type Settled } from './answer.js
  */
 export interface Points extends Among {
     readonly concept: string;
-    /** The number to follow. */
+    /** The number to follow, or where a record holds a stretch, the list of them. */
     readonly path: string;
+    /**
+     * The time from one number of a stretch to the next, in the units of the stamps, or the path that says
+     * so in the body. The last number is of the record's stamp, since a stretch is recorded when it ends.
+     * Without a step a list is passed over.
+     */
+    readonly step?: number | string;
+    /**
+     * The longest time that a stretch spans, if there is a rule. With it, asking for an early time leaves
+     * out what was recorded much later. What a longer stretch has at that time is then missed.
+     */
+    readonly longest?: number;
 }
 /** Numbers over time, gathered into buckets of one length. */
 export interface Series extends Points {
@@ -31,6 +44,8 @@ export interface Series extends Points {
 /** One number, with the record it is from, whose it is and its stamp. */
 export interface Point {
     readonly id: string;
+    /** Its place in the stretch, from 0, when the record holds one. */
+    readonly place?: number;
     readonly entity: string;
     readonly at: number;
     readonly value: number;
@@ -61,6 +76,8 @@ export interface Gap {
     /** What the way of filling gives, or `null` when there is nothing to fill from. */
     readonly filled: number | null;
 }
+/** Tells `found` every number of a record that is of the time asked for. `place` is null when it is no list. */
+export declare function eachNumber(tile: Tile, row: number, { path, step, from, to }: Omit<Points, 'concept'>, found: (at: number, value: number, place: number | null) => void): void;
 /** Every value, oldest first. */
 export declare function points(log: Readable, q: Points): Promise<Settled<Point[]>>;
 /**

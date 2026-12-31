@@ -50,7 +50,7 @@ export interface Graph {
   reach(q: GraphQuery): Promise<string[]>;
 }
 
-/** A `Log` or a `SealedLog`, which gives its tiles closed. */
+/** A `Log` or a `SealedLog`, which gives its tiles closed, or what `asOf` gives of either. */
 export interface Followed {
   unread(seen: ReadonlySet<string>, concepts?: readonly string[]): AsyncIterable<Part>;
 }
@@ -113,7 +113,10 @@ const settled = <T>(value: T): Settled<T> => ({
   moved: [],
 });
 
-/** Asks a graph engine about a log, after giving it what the log has and it lacks. */
+/**
+ * Asks a graph engine about a log, after giving it what the log has and it lacks. To ask about an earlier point,
+ * give it `await log.asOf(point)` and an empty graph.
+ */
 export class LogGraph {
   private readonly log: Followed;
   private readonly graph: Graph;

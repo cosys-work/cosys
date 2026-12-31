@@ -424,6 +424,44 @@ fn a_bucket_is_a_mailbox_and_no_sheet_is_read_twice() {
     assert_eq!((phone.open_rows().len(), found_in(&keeper, &[id])), (3, 0));
 }
 
+/// Counts the writes to a vault.
+struct Counting(Arc<MemoryVault>, Arc<AtomicIsize>);
+impl Vault for Counting {
+    fn put(&self, keys: &Keys) -> Result<(), VaultError> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.put(keys)
+    }
+    fn get(&self, ids: &[String]) -> Result<Keys, VaultError> {
+        self.0.get(ids)
+    }
+    fn destroy(&self, ids: &[String]) -> Result<(), VaultError> {
+        self.0.destroy(ids)
+    }
+}
+
+#[test]
+fn the_keys_of_a_share_wait_for_the_vault_once() {
+    let mailbox = MemoryKeeper::default();
+    let mut old = Device::new();
+    for n in 0..20 {
+        old.save(n);
+        old.sync(&mailbox).unwrap();
+    }
+    let (held, puts) = (Arc::new(MemoryVault::default()), Arc::new(AtomicIsize::new(0)));
+    let log = Log::open(Parts {
+        engine: Box::new(MemoryEngine::default()),
+        vault: Box::new(Counting(held.clone(), puts.clone())),
+        door: Box::new(Open),
+        signer: Some(Box::new(MemorySigner::from_secret([1; 32]))),
+        interest: None,
+    });
+    let mut new = Device { log: log.unwrap(), vault: held, reached: None };
+    let done = new.sync(&mailbox).unwrap();
+    // Twenty sheets, in one share.
+    assert_eq!((done.keys, puts.load(Ordering::Relaxed)), (20, 1));
+    assert_eq!(new.open_rows(), old.open_rows());
+}
+
 #[test]
 fn a_new_device_reads_the_newest_first_while_the_rest_is_on_its_way() {
     let mailbox = MemoryKeeper::default();

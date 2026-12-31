@@ -12,11 +12,13 @@
  * | `i/<tile>` | which records the tile may hold (`filter.ts`) |
  * | `c/<hash of the key>` | the copy, encrypted |
  * | `f/<hash of the key>` | which values and entities it may hold, encrypted |
+ * | `n/<hash of the key>/<kind>/<n>` | what a reader noted of it, encrypted (`notes.ts`) |
  *
  * @module
  */
 import type { Engine } from './engine.js';
 import { type Clue } from './filter.js';
+import { Notebook, type Lock } from './notes.js';
 import type { Vault } from './vault.js';
 /** An opened tile, and the rows in it whose record was redacted. */
 export interface Copy {
@@ -28,12 +30,18 @@ export interface Sought {
     readonly clues?: readonly Clue[];
     readonly entities?: readonly string[];
 }
+/** Parts of bytes in one, each led by its length. */
+export declare function joined(parts: readonly Uint8Array[]): Uint8Array;
+export declare function split(bytes: Uint8Array): Uint8Array[];
+/** How the notes of a copy are kept: closed with its key, so that they go when it does. */
+export declare const lockOf: (key: Uint8Array) => Lock;
 export declare class Copies {
     private readonly engine;
     private readonly vault;
     /** The names of the copies of each tile, `<shape>/<state>`, as far as this program knows. */
     private known;
     private readonly contents;
+    readonly notebook: Notebook;
     constructor(engine: Engine, vault: Vault, memory: number);
     private names;
     /** The keys of these tiles' copies, for those that have one in this shape. */

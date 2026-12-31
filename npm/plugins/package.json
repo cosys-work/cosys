@@ -1,6 +1,6 @@
 {
   "name": "@cosys/plugins",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Runs WebAssembly plugins that match a pinned SHA-256 and import only the host functions their manifest grants.",
   "ring": [
     "CIC"
@@ -14,7 +14,7 @@
     }
   },
   "dependencies": {
-    "@cosys/crypto": "1.1.2",
+    "@cosys/crypto": "1.2.0",
     "zod": "^4.6.6"
   },
   "license": "Apache-2.0",

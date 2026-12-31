@@ -31,10 +31,16 @@ export interface Hit {
     readonly id: string;
     readonly distance: number;
 }
+/**
+ * How far the vector at a place is, among vectors that lie side by side. One of only zeros has no cosine, and gives `NaN`. The
+ * arithmetic is the same wherever a vector lies, so devices agree.
+ */
+export declare function distanceTo(q: Pick<VectorQuery, 'to' | 'metric'>): (data: ArrayLike<number>, place: number) => number;
 interface Candidate extends Hit {
     readonly tile: Tile;
     readonly at: number;
 }
+export declare const nearer: (a: Hit, b: Hit) => number;
 /** The rows a search reads. In a search `to` is the vector, so its last stamp is `until`. */
 export declare const searched: (log: Readable, { to: _, until, ...q }: VectorQuery) => Promise<Part[]>;
 export declare const checked: (vector: ArrayLike<number>) => void;
@@ -49,6 +55,7 @@ export interface Quick {
      */
     readonly measure?: number;
 }
+export declare function counted(k: number, measure?: number): void;
 /** The `k` nearest rows. */
 export declare function nearestOf(parts: readonly Part[], q: VectorQuery, k: number, measure?: number): Candidate[];
 /**

@@ -247,7 +247,7 @@ export const normal = (r: Rec): Rec => JSON.parse(textOf(r)) as Rec;
  * A body's own copy with its keys in order, as `normal` makes it but without the text in between. `undefined` for one that
  * holds more than plain JSON does, such as a date or a hole in a list: only `normal` says what becomes of that.
  */
-export function plainCopy(x: unknown, left: number = MOST_DEEP): unknown {
+export function plainCopy(x: unknown, left = MOST_DEEP): unknown {
   if (typeof x === 'string' || typeof x === 'boolean' || x === null) return x;
   // JSON has no negative zero.
   if (typeof x === 'number') return Number.isFinite(x) ? x + 0 : undefined;

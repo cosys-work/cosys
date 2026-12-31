@@ -9,13 +9,14 @@
  * | `t/<tile>` | a tile's bytes |
  * | `f/<tile>` | which values its records may hold (`filter.ts`) |
  * | `b/<piece>` | a piece of a file, encrypted (`files.ts`) |
+ * | `w/<tile>/<kind>/<n>` | what a reader noted of a tile (`notes.ts`). It can be made again, and is not copied to another store |
  * | `x/<tile>` | that the tile was taken, so it is not fetched again |
  * | `m/<concept>/<tile>` | what this device worked out about a tile: counts, zones, repeats |
  * | `v/<concept>/<tile>` | that larger tiles now hold this tile's records |
  * | `r/<record>` | where a record is |
  * | `n/<number>` | what one write brought: tiles, or keys for records. Numbers have no gaps |
  * | `s/<name>` | the point in the log that a snapshot names |
- * | `e/<entity>/<concept>/<record>`, `l/<target>/<role>/<record>` | the records of an entity, and those that point at a target |
+ * | `e/<entity>/<concept>/<record>`, `l/<target>/<role>/<record>` | the records of an entity, unless it is empty, and those that point at a target |
  *
  * `r/<record>` is written with the record, so a record has one home, whichever program wrote it first.
  *
@@ -26,6 +27,7 @@ import { type Scan, type Store } from '@cosys/prismql';
 import type { Engine } from './engine.js';
 import { type Clue } from './filter.js';
 import { type Interest, type Lack, type Takes } from './interest.js';
+import { type NoteKind, type Notes } from './notes.js';
 import type { Remote, TileSource } from './remote.js';
 import type { Content } from './sealed.js';
 import { type Shapes, type Tile } from './tile.js';
@@ -129,6 +131,11 @@ export interface Readable {
     lostOf?(concept: string): Promise<Lost>;
     /** Calls back when content that was readable is no longer, so that no copy of it is kept. */
     onLost?(forget: () => void): void;
+    /**
+     * The tiles of a concept by the notes of this kind, made for those that have none yet. `null` when the tiles fit in memory, or
+     * notes cannot be kept: `parts` is the way then.
+     */
+    notes?(concept: string, kind: NoteKind, ranges?: Ranges): Promise<Notes | null>;
 }
 /** What a pull can be given besides the source and the place to go on from. */
 export interface PullOptions {
@@ -178,6 +185,8 @@ export interface Place {
 export interface Past extends Required<Pick<Readable, 'parts' | 'partsAbout' | 'partsOf' | 'scan'>> {
     /** The tiles that `parts` would give, not yet read. */
     found(concepts?: readonly string[], ranges?: Ranges): Promise<Named[]>;
+    /** Its tiles not yet `seen`, as `Log.unread` gives a log's. */
+    unread(seen: ReadonlySet<string>, concepts?: readonly string[]): AsyncIterable<Part>;
     /** The ids of its records. `orderOf` tells from them whether it contains what another device held. */
     ids(): Promise<Set<string>>;
 }
@@ -186,6 +195,8 @@ export interface Named {
     readonly id: string;
     readonly concept: string;
     readonly rows: readonly number[];
+    /** Its bytes in the store. */
+    readonly size: number;
 }
 /** What a tile says of a row without putting its record together: whether the scan can want it. */
 export declare const mayScan: (s: Scan) => ((tile: Tile, at: number) => boolean);
@@ -215,6 +226,8 @@ export declare class Log implements Store, Readable {
     readonly interest: Takes;
     private readonly wants;
     private readonly cache;
+    private readonly memory;
+    private readonly notebook;
     private last;
     /** The highest number known to be written, and whether it was the last when we looked. */
     private number;
@@ -288,16 +301,18 @@ export declare class Log implements Store, Readable {
     /** As `Past.found`, of the log as it is now. */
     found(concepts?: readonly string[], ranges?: Ranges): Promise<Named[]>;
     private foundIn;
+    notes(concept: string, kind: NoteKind, ranges?: Ranges): Promise<Notes | null>;
     /** These tiles, by their ids. */
     tiles(ids: readonly string[]): Promise<Tile[]>;
     /** The tiles not yet `seen`, by id and one at a time: what a copy kept elsewhere has yet to take in. */
     unread(seen: ReadonlySet<string>, concepts?: readonly string[]): AsyncGenerator<Part>;
+    private unreadIn;
     /** Where these records are, for a reader that knows their ids. A record not held is left out. */
     partsOf(ids: readonly string[]): Promise<Part[]>;
     private partsOfIn;
     partsAbout(concept: string, entities: readonly string[]): Promise<Part[] | null>;
     private partsAboutIn;
-    /** The ids an index names for the scan, or `null` when only the concepts narrow it. */
+    /** The ids an index names for the scan, or `null` when only the concepts narrow it. None names the empty entity. */
     private idsOf;
     /** Where these records are: the tile, and the rows in it. */
     private places;

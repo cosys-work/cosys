@@ -12,17 +12,19 @@
  * | `i/<tile>` | which records the tile may hold (`filter.ts`) |
  * | `c/<hash of the key>` | the copy, encrypted |
  * | `f/<hash of the key>` | which values and entities it may hold, encrypted |
+ * | `n/<hash of the key>/<kind>/<n>` | what a reader noted of it, encrypted (`notes.ts`) |
  *
  * @module
  */
 import { KEY_BYTES, NONCE_BYTES, randomKey, randomNonce, seal, sha256Hex, tryOpen, } from '@cosys/crypto';
 import { Cache } from './cache.js';
 import { filterOf, mayMatch } from './filter.js';
+import { Notebook } from './notes.js';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const NOTHING = new Uint8Array(0);
 /** Parts of bytes in one, each led by its length. */
-function joined(parts) {
+export function joined(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + 4 + p.length, 0));
     const view = new DataView(out.buffer);
     let at = 0;
@@ -33,7 +35,7 @@ function joined(parts) {
     }
     return out;
 }
-function split(bytes) {
+export function split(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const out = [];
     for (let at = 0; at < bytes.length;) {
@@ -53,6 +55,12 @@ const closed = (key, letter, plain) => {
     return out;
 };
 const opened = (key, letter, bytes) => tryOpen(key, bytes.subarray(0, NONCE_BYTES), bytes.subarray(NONCE_BYTES), about(key, letter));
+/** How the notes of a copy are kept: closed with its key, so that they go when it does. */
+export const lockOf = (key) => ({
+    name: `n/${sha256Hex(key)}`,
+    close: (plain, name) => closed(key, name, plain),
+    open: (bytes, name) => opened(key, name, bytes),
+});
 const idClue = (id) => ({ path: 'id', value: id, item: false });
 const entityClue = (entity) => ({ path: 'entity', value: entity, item: false });
 export class Copies {
@@ -61,10 +69,12 @@ export class Copies {
     /** The names of the copies of each tile, `<shape>/<state>`, as far as this program knows. */
     known;
     contents;
+    notebook;
     constructor(engine, vault, memory) {
         this.engine = engine;
         this.vault = vault;
         this.contents = new Cache(memory);
+        this.notebook = new Notebook(engine, 4 * memory);
     }
     names() {
         this.known ??= this.engine.range('k/').then((all) => {
@@ -188,5 +198,6 @@ export class Copies {
     }
     forget() {
         this.contents.drop(() => true);
+        this.notebook.forget();
     }
 }

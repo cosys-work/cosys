@@ -34,6 +34,7 @@ export {
   type Ranges,
   type Readable,
 } from './kernel/log';
+export type { Noted, NoteKind, Notes } from './kernel/notes';
 export * from './kernel/members';
 export * from './kernel/order';
 export * from './kernel/large-sets';
@@ -60,6 +61,7 @@ export {
 } from './kernel/sealed';
 export * from './kernel/seals';
 export * from './kernel/kinds';
+export { parseWords, type Found as FoundInWords, type Words } from './kernel/words';
 export { signerOf, type NativeCheck, type Signer } from './kernel/signed';
 export * from './user/plan';
 export {
@@ -70,14 +72,54 @@ export {
   shown,
   type Cell,
   type Column,
+  type RowsOf,
   type Table,
 } from './user/table';
 export { edited, type Edit } from './user/edit';
-export { Following, type Came } from './user/follow';
+export { withViews, type Each } from './user/views';
+export { Following, streamed, type Came, type Newly } from './user/follow';
 export * from './user/sql';
 export type { Among, AsHeld, Current, Settled } from './user/answer';
 export { holds, type Json } from './user/json';
-export * from './user/arrays';
+export {
+  AbsentBlock,
+  contracted,
+  elementwise,
+  extremes,
+  MAX_MIN,
+  MIN_SUM,
+  product,
+  reduced,
+  slice,
+  SUM_PRODUCT,
+  sums,
+  type Box,
+  type Dense,
+  type Extremes,
+  type Grid,
+  type Pairs,
+  type Placed,
+  type Ring,
+  type Slice,
+  type Unital,
+} from './user/arrays';
+export {
+  paths,
+  REACHED,
+  ROUTE,
+  SHORTEST,
+  TOTAL,
+  WHY,
+  WIDEST,
+  type Link,
+  type Links,
+  type PathQuery,
+  type Route,
+  type Worth,
+} from './user/paths';
+export { sparse, type SparseBlock } from './user/sparse';
+export { blockCells, isBlock, putBlock, type BlockOptions, type BlockRef } from './user/blocks';
+export { shrunk, smaller, type Shown, type Smaller } from './user/zoom';
 export * from './user/modes';
 export { records, type Latest, type Records, type Seen } from './user/records';
 export * from './user/series';
@@ -90,7 +132,20 @@ export {
   type VectorQuery,
 } from './user/vectors';
 export * from './user/embeddings';
-export * from './user/files';
+export {
+  enginePieces,
+  fileBytes,
+  filesIn,
+  isFile,
+  MissingPiece,
+  putFile,
+  readFile,
+  sendFile,
+  withoutFileKeys,
+  type FileRef,
+  type Pieces,
+  type Source,
+} from './user/files';
 export {
   csvOf,
   exported,

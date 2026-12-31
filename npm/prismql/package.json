@@ -1,6 +1,6 @@
 {
   "name": "@cosys/prismql",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Prisma's operations over append-only records, as typed JSON: each is access-checked, and each says whether its answer is settled or which signed commitment it waits for. For Drizzle, Prisma or any SQL driver.",
   "ring": [
     "MA"
@@ -20,7 +20,7 @@
     }
   },
   "dependencies": {
-    "@cosys/meta": "1.1.2"
+    "@cosys/meta": "1.2.0"
   },
   "files": [
     "dist",

@@ -7,7 +7,8 @@
  *   answer and names the set of records it was read from; asked `under` a close that counts, it gives
  *   the exact answer over the records that close names.
  *
- * Any engine that makes and runs Substrait plans will do. `@cosys/datafusion` is one.
+ * Any engine that makes and runs Substrait plans will do. `@cosys/datafusion` is one. If it can hold
+ * columns, a tile's are handed over once and stay with it as long as the tile is in memory.
  *
  * @module
  */
@@ -30,12 +31,16 @@ import {
 } from '@cosys/prismql';
 
 import { closedRows, type Lost, type Part, type Ranges, type Readable } from '../kernel/log.ts';
+import type { Tile } from '../kernel/tile.ts';
 import type { AsHeld, Settled } from './answer.ts';
+import { columnsOf, laid, type Laid } from './columns.ts';
 import { Following, joined } from './follow.ts';
+import type { Pieces } from './files.ts';
 import { byThen, frontierIn, readFor } from './frontier.ts';
 import { judge, type Join, type Verdict, type Way } from './plan.ts';
-import { cutOf, existing, lostIn, only, rowsOf, type Cell, type Column, type Table } from './table.ts';
+import { cutOf, existing, lostIn, only, type Cell, type Column, type Table } from './table.ts';
 import type { Hit } from './vectors.ts';
+import { boundsOn, brought, isKept, placesIn, rowsOf, rowsOfEach } from './views.ts';
 import { leastOf, reached } from './why.ts';
 
 type Tables = Readonly<
@@ -51,10 +56,25 @@ type Tables = Readonly<
 /** One row of an answer, by the names of its columns. */
 export type SqlRow = Readonly<Record<string, Cell>>;
 
+/** Rows that an engine holds. What it is, is the engine's own affair. */
+export type Batch = object;
+export interface BatchPart {
+  readonly batch: Batch;
+  /** Which rows to read. Left out, all are. */
+  readonly rows?: Uint32Array;
+}
+
 /** What runs the plans: the shape of `@cosys/datafusion`'s engine. */
 export interface PlanEngine {
   runSubstrait?(tables: Tables, plan: Uint8Array): Promise<SqlRow[]>;
   produceSubstrait?(tables: Tables, sql: string): Promise<Uint8Array>;
+  /** Takes columns in Arrow's layout, for any number of `runBatches`. */
+  hold?(rows: number, columns: readonly Laid[]): Batch;
+  /** As `runSubstrait`, over what it holds. A table has one batch at least. */
+  runBatches?(
+    tables: Readonly<Record<string, readonly BatchPart[]>>,
+    plan: Uint8Array,
+  ): Promise<SqlRow[]>;
 }
 
 /** What SQL is asked over: a log, an engine that runs the plans, and the tables a query may name. */
@@ -64,6 +84,8 @@ export interface SqlOptions {
   readonly tables: Readonly<Record<string, Table>>;
   /** Who may close each concept, for `under`. */
   readonly schema?: Schema;
+  /** Where the pieces of large blocks are looked for, for a view of their cells. */
+  readonly pieces?: Pieces | readonly Pieces[];
 }
 
 /**
@@ -144,18 +166,24 @@ const sha = (text: string | Uint8Array): string =>
 const CLOCK =
   /\b(now|today|current_date|current_time|current_timestamp|localtime|localtimestamp)\b/i;
 
-/** Answers of single tiles kept at hand, and the tiles asked about at once. */
-const KEPT = 4096;
-const AT_ONCE = 4;
+/** Answers and plans kept at hand. */
+const KEPT = 256;
 
 /**
  * SQL over the records of a log, as the tables you name. Each plan is judged before it runs, so an answer
  * always says whether a later record could take it back.
  */
 export class Sql {
-  private readonly answers = new Map<string, readonly SqlRow[]>();
+  /** For each plan, the last answer and the tiles it was read from. */
+  private readonly answers = new Map<
+    string,
+    { readonly tiles: ReadonlySet<string>; readonly rows: readonly SqlRow[] }
+  >();
   private readonly plans = new Map<string, Promise<Uint8Array>>();
   private readonly shape: string;
+  /** What the engine holds of each tile, by the table it is read as. It goes when the tile does. */
+  private readonly batches = new WeakMap<Tile, Map<string, Batch>>();
+  private readonly none = new Map<string, Batch>();
   /** Counts the times answers had to be forgotten. */
   private epoch = 0;
 
@@ -213,7 +241,7 @@ export class Sql {
         ? names
         : verdict.reads
             .filter((r) => !Object.hasOwn(given, r.table))
-            .filter((r) => r.columns.some((c) => !this.isKept(r.table, c)))
+            .filter((r) => this.readsContent(r))
             .map((r) => r.table),
     );
 
@@ -235,7 +263,7 @@ export class Sql {
       const held = await this.held(names, verdict, time, content);
       const rows =
         (verdict.perTile || (verdict.totals && verdict.reads.length === 1)) && found.length === 0
-          ? await this.tileByTile(plan, names[0] as string, held, verdict)
+          ? await this.byNewTiles(plan, names[0] as string, held, verdict)
           : await this.run(plan, held, hits);
       const ways = Object.fromEntries(verdict.columns.map((c) => [c.name, c.way]));
       return {
@@ -290,11 +318,7 @@ export class Sql {
 
   /** The tables a free question reads for what their records say. */
   private contentOf(verdict: Extract<Verdict, { standing: 'free' }>): Set<string> {
-    return new Set(
-      verdict.reads
-        .filter((r) => r.columns.some((c) => !this.isKept(r.table, c)))
-        .map((r) => r.table),
-    );
+    return new Set(verdict.reads.filter((r) => this.readsContent(r)).map((r) => r.table));
   }
 
   /**
@@ -365,10 +389,19 @@ export class Sql {
     };
   }
 
+  /** Whether a redaction takes something from what is read here, if only how many rows there are. */
+  private readsContent({ table, columns }: { table: string; columns: readonly string[] }): boolean {
+    const each = this.o.tables[table]?.each;
+    return (
+      (each !== undefined && each.kind !== 'links') || columns.some((c) => !this.isKept(table, c))
+    );
+  }
+
   /** Whether a redaction leaves this column: the record's own fields, but for its entity. */
   private isKept(table: string, column: string): boolean {
-    const path = this.o.tables[table]?.columns[column]?.path;
-    return path !== undefined && path.startsWith('@') && path !== '@entity';
+    const { columns, each } = this.o.tables[table] ?? {};
+    const path = columns?.[column]?.path;
+    return path !== undefined && isKept(path, each);
   }
 
   private planOf(query: string | Uint8Array, given: readonly string[]): Promise<Uint8Array> {
@@ -392,12 +425,47 @@ export class Sql {
   }
 
   private tableOf(name: string, parts: readonly Part[]): Tables[string] {
-    const columns = Object.entries((this.o.tables[name] as Table).columns);
+    const { each, ...table } = this.o.tables[name] as Table;
+    const columns = Object.entries(table.columns);
     const defs = columns.map(([, c]) => c);
     return {
       columns: columns.map(([n, c]) => [n, c.type] as const),
-      rows: parts.flatMap((p) => rowsOf(p, defs)),
+      rows: parts.flatMap((p) => rowsOf(p, defs, each)),
     };
+  }
+
+  private batchOf(columns: Tables[string]['columns'], rows: Tables[string]['rows']): Batch {
+    return (this.o.engine as Required<PlanEngine>).hold(
+      rows.length,
+      columns.map(([name, type], i) =>
+        laid(
+          name,
+          type,
+          rows.map((r) => r[i] ?? null),
+        ),
+      ),
+    );
+  }
+
+  private batchesOf(name: string, parts: readonly Part[]): readonly BatchPart[] {
+    const { hold } = this.o.engine as Required<PlanEngine>;
+    const { columns, each } = this.o.tables[name] as Table;
+    if (parts.length === 0) {
+      // Without a row, a batch still says what the columns are.
+      const none = this.none.get(name) ?? this.batchOf(this.tableOf(name, []).columns, []);
+      this.none.set(name, none);
+      return [{ batch: none }];
+    }
+    return parts.map(({ tile, rows }) => {
+      let held = this.batches.get(tile);
+      if (!held) this.batches.set(tile, (held = new Map()));
+      let batch = held.get(name);
+      const all = rowsOfEach(tile, each);
+      if (!batch) held.set(name, (batch = hold(all.count, columnsOf(all, columns))));
+      return rows.length === tile.count
+        ? { batch }
+        : { batch, rows: Uint32Array.from(placesIn(all, rows)) };
+    });
   }
 
   private async run(
@@ -405,9 +473,17 @@ export class Sql {
     parts: ReadonlyMap<string, readonly Part[]>,
     given: Tables = {},
   ): Promise<readonly SqlRow[]> {
-    if (!this.o.engine.runSubstrait) throw new Error('this engine runs no plans');
+    const { engine } = this.o;
+    if (engine.hold && engine.runBatches) {
+      const held = [...parts].map(([n, ps]) => [n, this.batchesOf(n, ps)] as const);
+      const more = Object.entries(given).map(
+        ([n, t]) => [n, [{ batch: this.batchOf(t.columns, t.rows) }]] as const,
+      );
+      return engine.runBatches(Object.fromEntries([...held, ...more]), plan);
+    }
+    if (!engine.runSubstrait) throw new Error('this engine runs no plans');
     const tables = [...parts].map(([n, ps]) => [n, this.tableOf(n, ps)] as const);
-    return this.o.engine.runSubstrait({ ...Object.fromEntries(tables), ...given }, plan);
+    return engine.runSubstrait({ ...Object.fromEntries(tables), ...given }, plan);
   }
 
   /** The tiles each table needs. Bounds the plan puts on a packed number leave tiles out unread. */
@@ -419,22 +495,24 @@ export class Sql {
   ): Promise<Map<string, Part[]>> {
     const out = new Map<string, Part[]>();
     for (const name of names) {
-      const { concept, columns } = this.o.tables[name] as Table;
+      const { concept, columns, each } = this.o.tables[name] as Table;
       const reads = verdict?.reads.filter((r) => r.table === name) ?? [];
       // Read twice, a table must hold what either reading asks for.
       const bounds = reads.length === 1 ? Object.entries(reads[0]?.bounds ?? {}) : [];
       const ranges: Record<string, readonly [number | null, number | null]> = { ...time };
       for (const [column, [low, high]] of bounds) {
-        const path = columns[column]?.path;
-        if (path === undefined || columns[column]?.type !== 'int' || path.startsWith('@ref.'))
-          continue;
+        const at = columns[column];
+        const on = at?.type === 'int' ? boundsOn(at.path, each, [low, high]) : null;
+        if (!on) continue;
+        const [path, [least, most]] = on;
         const [a, b] = ranges[path] ?? [null, null];
         ranges[path] = [
-          a === null ? low : low === null ? a : Math.max(a, low),
-          b === null ? high : high === null ? b : Math.min(b, high),
+          a === null ? least : least === null ? a : Math.max(a, least),
+          b === null ? most : most === null ? b : Math.min(b, most),
         ];
       }
       const parts = await this.o.log.parts([concept], ranges);
+      await brought(parts, each, this.o.pieces);
       out.set(
         name,
         parts.map((p) => within(content.has(name) ? p : existing(p), time)),
@@ -456,44 +534,49 @@ export class Sql {
     );
   }
 
-  /** The plan travels to each tile, and a tile never changes, so its share is worked out once. */
-  private async tileByTile(
+  /**
+   * Tiles never change, so the answer over those asked about before is kept, and only the rest are read. The
+   * plan runs once over all that is new, since starting it takes longer than reading a tile.
+   */
+  private async byNewTiles(
     plan: Uint8Array,
     table: string,
     held: ReadonlyMap<string, readonly Part[]>,
     { totals, columns }: Extract<Verdict, { standing: 'free' }>,
   ): Promise<readonly SqlRow[]> {
     const parts = held.get(table) ?? [];
-    if (parts.length === 0) return this.run(plan, held);
-    const name = sha(`${sha(plan)} ${this.shape}`);
-    const shares: (readonly SqlRow[])[] = new Array(parts.length);
-    const queue = parts.entries();
-    const worker = async (): Promise<void> => {
-      for (const [i, part] of queue) {
-        const key = `${name} ${part.tile.id}`;
-        // Read in part, for a time asked about or a row another tile gives, it is not kept.
-        const { closed, rows, tile } = part;
-        const whole = rows.length + closedRows(closed).length === tile.count;
-        const { epoch } = this;
-        const share =
-          (whole ? this.answers.get(key) : undefined) ??
-          (await this.run(plan, new Map([[table, [part]]])));
-        shares[i] = share;
-        if (!whole || epoch !== this.epoch) continue;
-        this.answers.delete(key);
-        this.answers.set(key, share);
-        if (this.answers.size > KEPT)
-          this.answers.delete(this.answers.keys().next().value as string);
-      }
-    };
-    await Promise.all(Array.from({ length: AT_ONCE }, worker));
-    if (!totals) return shares.flat();
-    return (
-      joined(
-        shares,
-        columns.map((c, i) => [c.name, totals[i] as Join]),
-      ) ?? this.run(plan, held)
+    // Read in part, for a time asked about or a row another tile gives, a tile is not kept.
+    const whole = parts.filter(
+      ({ closed, rows, tile }) => rows.length + closedRows(closed).length === tile.count,
     );
+    const name = sha(`${sha(plan)} ${this.shape}`);
+    const now = new Set(whole.map((p) => p.tile.id));
+    const { epoch } = this;
+    const kept = this.answers.get(name);
+    // After a cut other tiles hold the records, and those of before are not to be counted twice.
+    const had = kept && [...kept.tiles].every((id) => now.has(id)) ? kept : null;
+    const add = async (
+      before: readonly SqlRow[] | undefined,
+      these: readonly Part[],
+    ): Promise<readonly SqlRow[] | null> => {
+      if (before && these.length === 0) return before;
+      const came = await this.run(plan, new Map([[table, these]]));
+      if (!before) return came;
+      if (!totals) return [...before, ...came];
+      const joins = columns.map((c, i) => [c.name, totals[i] as Join] as const);
+      return joined([before, came], joins);
+    };
+    const rows = await add(
+      had?.rows,
+      whole.filter((p) => !had?.tiles.has(p.tile.id)),
+    );
+    if (rows && whole.length > 0 && epoch === this.epoch) {
+      this.answers.delete(name);
+      this.answers.set(name, { tiles: now, rows });
+      if (this.answers.size > KEPT) this.answers.delete(this.answers.keys().next().value as string);
+    }
+    const some = parts.filter((p) => !now.has(p.tile.id));
+    return (rows && (await add(rows, some))) ?? this.run(plan, held);
   }
 
   /**
@@ -507,7 +590,9 @@ export class Sql {
       const table = `"${n.replaceAll('"', '""')}"`;
       for (const query of [`select * from ${table}`, `select count(*) c from ${table}`])
         await this.run(await this.planOf(query, []), new Map(names.map((x) => [x, []])));
-      this.tableOf(n, await this.o.log.parts([concept]));
+      const parts = await this.o.log.parts([concept]);
+      if (this.o.engine.hold) this.batchesOf(n, parts);
+      else this.tableOf(n, parts);
     }
   }
 

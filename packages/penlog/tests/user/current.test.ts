@@ -1,3 +1,4 @@
+import { sha256Hex } from '@cosys/crypto';
 import { gen, mulberry32, type Rec } from '@cosys/meta';
 import { describe, expect, it } from 'vitest';
 
@@ -9,7 +10,8 @@ import { memoryVault } from '../../src/kernel/vault.ts';
 import { anything } from '../../src/testing.ts';
 import { extremes, product, slice, sums, type Grid } from '../../src/user/arrays.ts';
 import { alike, similar, EMBEDDING, embeddingsFor, type Embedder } from '../../src/user/embeddings.ts';
-import { latest } from '../../src/user/series.ts';
+import { latest, windows } from '../../src/user/series.ts';
+import { cutOf } from '../../src/user/table.ts';
 import { nearest, within } from '../../src/user/vectors.ts';
 
 const door = (): null => null;
@@ -221,4 +223,59 @@ describe('a correction', () => {
     expect((await latest(log, { ...last, asOf: 1 })).value).toHaveLength(1);
     expect((await latest(log, last)).value).toMatchObject([{ id: c }]);
   });
+});
+
+describe('what is kept of the corrections', () => {
+  it('changes with each write, and answers as a new reader of the log does', async () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const r = mulberry32(seed);
+      const engine = memoryEngine();
+      const log = new Log({ engine, door });
+      const all: Rec[] = [];
+      for (let write = 0; write < 8; write++) {
+        // Some of what is corrected comes later, and some never.
+        const some = Array.from({ length: gen.int(1, 30)(r) }, (_, i) =>
+          rec(
+            `r${all.length + i}`,
+            gen.int(0, 50)(r),
+            { v: gen.int(0, 9)(r) },
+            r() < 0.3 ? [`r${gen.int(0, 150)(r)}`] : [],
+          ),
+        ).map((x) => ({ ...x, refs: x.refs.filter((ref) => ref.target !== x.id) }));
+        await log.append(some);
+        all.push(...some);
+        if (write === 5) await log.cut('c@1');
+        for (const asOf of [undefined, gen.int(0, 50)(r), undefined]) {
+          const q = {
+            concept: 'c@1',
+            path: 'v',
+            every: 10,
+            current: true,
+            ...(asOf !== undefined && { asOf }),
+          } as const;
+          const mine = await windows(log, q);
+          expect(mine.value).toEqual((await windows(new Log({ engine, door }), q)).value);
+          const count = mine.value.reduce((n, w) => n + w.count, 0);
+          expect(count).toBe(seen(all, asOf).length);
+        }
+      }
+    }
+  });
+});
+
+it('a cut names exactly the records that were read, whichever rows of a tile they are', async () => {
+  const log = new Log({ engine: memoryEngine(), door });
+  await log.append(Array.from({ length: 40 }, (_, i) => rec(`r${i}`, i, { v: i })));
+  const [part] = await log.parts(['c@1']);
+  const { tile } = part as NonNullable<typeof part>;
+  const r = mulberry32(5);
+  for (let i = 0; i < 300; i++) {
+    const rows = Array.from({ length: 40 }, (_, at) => at).filter(
+      () => r() < (i % 3) / 2 || r() < 0.9,
+    );
+    const of = rows.map((at) => tile.ids[at] as string).sort();
+    const cut = { size: of.length, digest: sha256Hex(new TextEncoder().encode(of.join('\n'))) };
+    // The first is worked out, and the second may be remembered.
+    expect([cutOf([{ tile, rows }]), cutOf([{ tile, rows }])]).toEqual([cut, cut]);
+  }
 });

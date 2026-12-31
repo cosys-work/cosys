@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 
 import { memoryEngine } from '../../src/kernel/engine.ts';
 import { Log, MADE_FROM } from '../../src/kernel/log.ts';
-import { graphLaws } from '../../src/testing.ts';
+import { SealedLog } from '../../src/kernel/sealed.ts';
+import { signerOf } from '../../src/kernel/signed.ts';
+import { memoryVault } from '../../src/kernel/vault.ts';
+import { anything, graphLaws } from '../../src/testing.ts';
 import { LogGraph, memoryGraph } from '../../src/user/graph.ts';
 
 const door = (): null => null;
@@ -55,5 +58,52 @@ describe('a graph that follows a log', () => {
     expect((await again.reach(why)).value).toEqual(['a', 'b', 'z']);
     const some = new LogGraph({ log, graph: memoryGraph(), concepts: ['c@1'] });
     expect((await some.reach(why)).value).toEqual(['a', 'b']);
+  });
+
+  it('answers as of a point what a log that stopped there does, through a cut', async () => {
+    const log = new Log({ engine: memoryEngine(), door });
+    const stopped = new Log({ engine: memoryEngine(), door });
+    const first = [rec('b', [from('a')]), rec('c', [from('b')])];
+    for (const one of first) for (const l of [log, stopped]) await l.append([one]);
+    const point = await log.point();
+    await log.append([rec('a', [from('z')]), rec('d', [from('c')])]);
+    await log.cut('c@1');
+    const past = new LogGraph({ log: await log.asOf(point), graph: memoryGraph() });
+    const then = new LogGraph({ log: stopped, graph: memoryGraph() });
+    for (const way of ['out', 'in'] as const)
+      for (const id of ['a', 'b', 'c', 'd', 'z']) {
+        const q = { ids: [id], way };
+        expect(await past.links(q)).toEqual(await then.links(q));
+        expect(await past.reach(q)).toEqual(await then.reach(q));
+        expect(await past.lineage(q)).toEqual(await then.lineage(q));
+      }
+    expect((await past.reach({ ids: ['a'], way: 'in' })).value).toEqual(['b', 'c']);
+    expect((await past.reach({ ids: ['c'], way: 'out' })).value).toEqual(['a', 'b']);
+  });
+
+  it('follows the past of a sealed log, with what was redacted since', async () => {
+    const signer = signerOf(new Uint8Array(32).fill(5));
+    const vault = memoryVault();
+    const log = await SealedLog.open({
+      content: anything,
+      engine: memoryEngine(),
+      vault,
+      signer,
+      door,
+    });
+    const step = async (stamp: number, on?: string) => {
+      const refs = on === undefined ? [] : [from(on)];
+      const [id] = await log.append([{ concept: 'c@1', stamp, entity: 'e', refs, body: {} }]);
+      return id as string;
+    };
+    const a = await step(1);
+    const b = await step(2, a);
+    const point = await log.point();
+    await step(3, b);
+    await log.redact([a], { stamp: 4 });
+    const past = new LogGraph({ log: await log.asOf(point), graph: memoryGraph() });
+    expect((await past.lineage({ ids: [a], way: 'in' })).value).toEqual([
+      { from: b, role: MADE_FROM, to: a },
+    ]);
   });
 });
