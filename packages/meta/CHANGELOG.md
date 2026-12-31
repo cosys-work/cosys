@@ -3,6 +3,13 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 1.1.1
+
+- **`@cosys/record`: six clinic kinds in the kernel map** (`kernel-ops.ts`). `clinic:encounter`,
+  `clinic:enrolment`, `clinic:problem`, `clinic:service_request` and `clinic:visit` are each an
+  `emit`, and `clinic:reopen`, an appeal body's reopen of a decision (tda's ADR-39 §5), is an
+  `approve`, as the veto and the dispute are. No other change.
+
 ## 1.1.0
 
 - **`@cosys/peer`: guardian records** (`account/guardians.ts`). Her guardians, people she paired
