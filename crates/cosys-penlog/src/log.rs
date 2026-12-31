@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -12,7 +13,7 @@ use crate::record::{Record, Relation};
 use crate::index::{About, Arrival, Index, Layers, MemoryIndex};
 use crate::interest::{covers, lack, Interest, Lack};
 use crate::remote::{Remote, Source, Tail, Takes};
-use crate::sealed::{open_stored, seal_all, Draft, Error, Key, Opened};
+use crate::sealed::{open_stored, read_stored, seal_all, Draft, Error, Key, Opened};
 use crate::signed::{check_all, hex, is_open, move_keys, on_all_cores, sign_commitment, KeyMove, Kind, Refusal, Signer, KEY_MOVE, SIGNATURE};
 use crate::store::{Among, Part, Store, Wrote, MOST_BYTES};
 use crate::tile::{Tile, TileError};
@@ -23,6 +24,11 @@ pub const MADE_FROM: &str = "made-from";
 pub(crate) const SUPERSEDES: &str = "supersedes";
 /// How many tiles that came from elsewhere share a write, at most.
 const TAKEN_AT_ONCE: usize = 256;
+
+/// The most bytes in a share, and how long it may take to come, once it has the `MOST_BYTES` that each may have. Each share is
+/// a write to the log and one to the vault, which cost less when they are larger, and shows what came when it is done.
+const MOST_IN_A_SHARE: usize = 4 << 20;
+const SOON: Duration = Duration::from_millis(100);
 /// How many tiles are gone through at once, at most.
 const READ_AT_ONCE: usize = 8;
 /// How many writes an index takes in at once, at most.
@@ -63,6 +69,12 @@ pub trait Door: Send + Sync {
     /// It must read what it gave back as the same again. What a concept holds stays as it is under that name, version
     /// and all, so that every device says the same: for another shape, begin `reading@2`.
     fn content(&self, concept: &str, content: Opened) -> Result<Opened, String>;
+    /// Whether new records of this concept are written open: signed, with their entity and body for anyone to read who has the
+    /// tile. **Such a record can never be redacted**, since it has no key to destroy. Say nothing, and records are
+    /// encrypted. It says nothing of those that are held or arrive: each is read by what it is.
+    fn is_plain(&self, _concept: &str) -> bool {
+        false
+    }
     /// Whether a key acts for an owner: a group, or a person's other key. Once yes, it must stay yes.
     fn acts_for(&self, who: &str, owner: &str) -> bool {
         who == owner
@@ -94,6 +106,8 @@ pub enum LogError {
     NotOwner(String),
     /// It was redacted, so its key has no owner.
     Redacted(String),
+    /// It was written open. It has no key, so it can neither be redacted nor moved.
+    WrittenOpen(String),
     /// Its key is not held here. Moved on without it, the key would be lost to everyone.
     KeyNotHere(String),
     /// This is not a point in the log's past.
@@ -123,6 +137,7 @@ impl std::fmt::Display for LogError {
             LogError::NotHeld(id) => write!(f, "{id} is not a sealed record held here"),
             LogError::NotOwner(id) => write!(f, "the signer does not own the key of {id}"),
             LogError::Redacted(id) => write!(f, "{id} was redacted, so its key has no owner"),
+            LogError::WrittenOpen(id) => write!(f, "{id} was written open, so it can be neither redacted nor moved: it has no key"),
             LogError::KeyNotHere(id) => write!(f, "the key of {id} is not held here, so it cannot be handed on"),
             LogError::NoSuchPoint(point) => write!(f, "{point} is not a point in this log"),
             LogError::Remote(why) => write!(f, "the remote: {why}"),
@@ -498,8 +513,9 @@ impl Log {
 
     // Writing.
 
-    /// Judges, reads, seals, signs and adds records, all or none, and gives their ids. The same draft given twice is
-    /// two records, since each has a key of its own. A ref stays readable, so its target is an id and
+    /// Judges, reads, seals, signs and adds records, all or none, and gives their ids. One of a kind that is written open is
+    /// signed and not sealed. The same draft given twice is two records, since each has a key of its own, and one record
+    /// when it is not sealed. A ref stays readable, so its target is an id and
     /// never a name.
     pub fn append(&self, drafts: &[Draft]) -> Result<Vec<String>, LogError> {
         let mut state = lock(&self.state);
@@ -517,18 +533,30 @@ impl Log {
         }
         // A key without its record opens nothing. A record without its key could never be read. So the keys are in the
         // vault first, most often since an earlier save.
-        let keys = self.new_keys(drafts.len(), &hex(&signer.author()))?;
-        let ready: Vec<(Draft, Key)> = read_drafts.into_iter().zip(keys).collect();
-        let records = seal_all(&ready, signer)?;
+        let plain: Vec<bool> = read_drafts.iter().map(|draft| self.door.is_plain(&draft.concept)).collect();
+        let sealed = plain.iter().filter(|plain| !**plain).count();
+        let mut keys = self.new_keys(sealed, &hex(&signer.author()))?.into_iter();
+        let mut ready: Vec<(Draft, Option<Key>)> =
+            read_drafts.into_iter().zip(&plain).map(|(draft, &plain)| (draft, if plain { None } else { keys.next() })).collect();
+        let mut records = seal_all(&ready, signer)?;
+        let ids: Vec<String> = records.iter().map(|r| r.id.clone()).collect();
+        if sealed < ids.len() {
+            // One that is written open twice, word for word, is one record.
+            let mut seen = HashSet::new();
+            let first: Vec<bool> = ids.iter().map(|id| seen.insert(id)).collect();
+            let (mut a, mut b) = (first.iter(), first.iter());
+            records.retain(|_| *a.next().expect("one for each"));
+            ready.retain(|_| *b.next().expect("one for each"));
+        }
         records.iter().try_for_each(|record| self.admit(record))?;
         // No move can name a record that was not there, so nobody has to look at it.
         let n = self.store.append(&records)?;
         if n.as_ref().is_some_and(|wrote| wrote.n == state.at + 1) {
             state.at += 1;
         }
-        let about = |(r, (draft, _)): (&Record, &(Draft, Key))| About { id: r.id.clone(), concept: r.concept.clone(), entities: vec![draft.entity.clone()], supersedes: replaced_by(r), came: 0 };
+        let about = |(r, (draft, _)): (&Record, &(Draft, Option<Key>))| About { id: r.id.clone(), concept: r.concept.clone(), entities: vec![draft.entity.clone()], supersedes: replaced_by(r), came: 0 };
         self.wrote(&state, n, || records.iter().zip(&ready).map(about).collect());
-        Ok(records.into_iter().map(|r| r.id).collect())
+        Ok(ids)
     }
 
     /// Keys that the vault holds. When the ones made ahead run out it is given more, in the one write that this save
@@ -626,7 +654,8 @@ impl Log {
     /// whoever is not its new owner, on every device that has the move. `handover` gives the keys to send to
     /// the new owner, and `handed` destroys them here once they have arrived.
     ///
-    /// What was made from these records goes with them, where this signer owns it.
+    /// What was made from these records goes with them, where this signer owns it. What was written open has no key: it stays
+    /// readable and is named in `left`, and to ask for one by its id is an error.
     pub fn move_to(&self, ids: &[String], stamp: i64, to: Option<&str>) -> Result<Moved, LogError> {
         let mut state = lock(&self.state);
         let signer = self.signer()?;
@@ -638,15 +667,20 @@ impl Log {
         let all: BTreeSet<String> = asked.union(&made).cloned().collect();
         let moves = self.moves_of(all.iter().filter(|id| state.named.contains(*id)))?;
         let custody = self.custody(moves, &all)?;
+        let keyless = self.store.held(all.iter().filter(|id| !custody.contains_key(*id)).map(String::as_str))?;
         let mut out = Moved::default();
         let mut steps = Vec::new();
         for id in asked.iter().chain(&made) {
             let made = made.contains(id);
             let Some(now) = custody.get(id) else {
-                if made {
-                    continue;
+                let open = keyless.get(id).is_some_and(|r| read_stored(r).is_some());
+                match (made, open) {
+                    (true, true) => out.left.push(id.clone()),
+                    (true, false) => {}
+                    (false, true) => return Err(LogError::WrittenOpen(id.clone())),
+                    (false, false) => return Err(LogError::NotHeld(id.clone())),
                 }
-                return Err(LogError::NotHeld(id.clone()));
+                continue;
             };
             if !now.redactions.is_empty() {
                 if to.is_none() || made {
@@ -788,11 +822,16 @@ impl Log {
         let mut waiting = BTreeSet::new();
         let mut out = Pulled::default();
         let mut taken_before = 0;
+        let mut came = 0;
         loop {
             let mut arrived = Vec::new();
             let mut size = 0;
             let mut failed = None;
-            while arrived.len() < TAKEN_AT_ONCE && size < MOST_BYTES {
+            // The first is small, to have something to show, and each after it may be as large as all before. Not when they come
+            // oldest first: one that waits for another of its share has to come again.
+            let most = if oldest_first { MOST_BYTES } else { came.clamp(MOST_BYTES, MOST_IN_A_SHARE) };
+            let began = Instant::now();
+            while arrived.len() < TAKEN_AT_ONCE && (size < MOST_BYTES || (size < most && began.elapsed() < SOON)) {
                 let Some(name) = (if oldest_first { left.pop_front() } else { left.pop_back() }) else { break };
                 match remote.get(&name) {
                     Ok(Some(bytes)) => {
@@ -807,6 +846,7 @@ impl Log {
                     }
                 }
             }
+            came += size;
             if !arrived.is_empty() {
                 let mut state = lock(&self.state);
                 // Also when the source failed halfway: what came may hold a redaction.
@@ -886,7 +926,7 @@ impl Log {
                 Err(why) => out.push((name, Err(why))),
             }
         }
-        let taken = self.store.take(&welcome)?;
+        let taken = self.store.take(&welcome, held)?;
         out.extend(welcome.into_iter().map(|(name, _)| name).zip(taken));
         Ok(out)
     }
@@ -935,40 +975,56 @@ impl Log {
 
     /// Takes keys from another holder.
     pub fn accept(&self, keys: &Keys) -> Result<Accepted, LogError> {
+        let (mut fitting, refused) = self.fitting(keys)?;
+        Ok(Accepted { taken: self.put_away(&mut fitting)?, refused })
+    }
+
+    /// Those of these keys that open what they are named after, to `put_away`, and the names of the others.
+    pub(crate) fn fitting(&self, keys: &Keys) -> Result<(Fitting, Vec<String>), LogError> {
         let state = lock(&self.state);
-        let mut record_of: BTreeMap<String, String> = BTreeMap::new();
+        let steps = self.store.places(keys.keys().map(String::as_str), None)?;
         // Most keys have the name of their record, which is then at hand already.
-        let mut records: HashMap<String, Record> = HashMap::new();
-        for (step, r) in self.store.held(keys.keys().map(String::as_str))? {
+        let mut records: HashMap<&str, &Record> = HashMap::with_capacity(keys.len());
+        let mut moved: HashMap<&str, String> = HashMap::new();
+        for r in records_in(&steps) {
             if r.concept == KEY_MOVE {
-                record_of.insert(step, moved_record(&r)?);
+                moved.insert(&r.id, moved_record(r)?);
             } else {
-                record_of.insert(step, r.id.clone());
-                records.insert(r.id.clone(), r);
+                records.insert(&r.id, r);
             }
         }
-        let others: Vec<&str> = record_of.values().map(String::as_str).filter(|id| !records.contains_key(*id)).collect();
-        records.extend(self.store.held(others.into_iter())?);
-        let mut good = Keys::new();
-        let mut out = Accepted::default();
+        let others = self.store.places(moved.values().map(String::as_str).filter(|id| !records.contains_key(id)), None)?;
+        records.extend(records_in(&others).map(|r| (r.id.as_str(), r)));
+        let mut good = Fitting::new();
+        let mut refused = Vec::new();
         for (step, key) in keys {
-            let fits = record_of.get(step).is_some_and(|id| {
-                state.places(id).contains(step) && records.get(id).and_then(crate::sealed::key_hash) == Some(key.hash())
-            });
-            if fits {
-                good.insert(step.clone(), key.clone());
-            } else {
-                out.refused.push(step.clone());
+            let r = records.get(moved.get(step.as_str()).map_or(step.as_str(), String::as_str));
+            match r.filter(|r| state.places(&r.id).contains(step) && crate::sealed::key_hash(r) == Some(key.hash())) {
+                Some(r) => drop(good.insert(step.clone(), (r.id.clone(), key.clone()))),
+                None => refused.push(step.clone()),
+            }
+        }
+        Ok((good, refused))
+    }
+
+    /// Puts these keys in the vault in one write, and says how many. One whose record was redacted or moved on since it was
+    /// found to fit is left out: it was destroyed here, and must not come back.
+    pub(crate) fn put_away(&self, keys: &mut Fitting) -> Result<usize, LogError> {
+        let state = lock(&self.state);
+        let mut good = Keys::new();
+        let mut named = BTreeSet::new();
+        for (step, (id, key)) in std::mem::take(keys) {
+            if state.places(&id).contains(&step) {
+                good.insert(step, key);
+                named.insert(id);
             }
         }
         if !good.is_empty() {
-            let named: BTreeSet<String> = good.keys().map(|step| record_of[step].clone()).collect();
             // Noted first. Cut short here, a projection looks once more at records that are still closed.
             self.store.note_keys(&named.into_iter().collect::<Vec<_>>())?;
             self.vault.put(&good)?;
         }
-        out.taken = good.len();
-        Ok(out)
+        Ok(good.len())
     }
 
     /// Which of these names of keys no longer open anything, and which cannot be told yet.
@@ -1247,19 +1303,22 @@ impl Log {
             return Row { record: stored.clone(), content: Content::Open };
         }
         let closed = |content| Row { record: Record { entity: String::new(), body: Value::Null, ..stored.clone() }, content };
+        let show = |read: Result<Opened, String>| match read {
+            Ok(opened) => Row { record: Record { entity: opened.entity, body: opened.body, ..stored.clone() }, content: Content::Open },
+            Err(why) => closed(Content::Invalid(why)),
+        };
+        if let Some(open) = read_stored(stored) {
+            return show(self.door.content(&stored.concept, open));
+        }
         if let Some(by) = state.redacted.get(&stored.id) {
             return closed(Content::Redacted(by.clone()));
         }
         let Some(key) = state.places(&stored.id).iter().find_map(|step| keys.get(step)) else {
             return closed(state.moved.get(&stored.id).map_or(Content::Sealed, |steps| Content::Moved(steps.clone())));
         };
-        let read = match open_stored(stored, key) {
-            Err(Error::WrongKey) => return closed(Content::Sealed),
-            opened => opened.map_err(|e| e.to_string()).and_then(|opened| self.door.content(&stored.concept, opened)),
-        };
-        match read {
-            Ok(opened) => Row { record: Record { entity: opened.entity, body: opened.body, ..stored.clone() }, content: Content::Open },
-            Err(why) => closed(Content::Invalid(why)),
+        match open_stored(stored, key) {
+            Err(Error::WrongKey) => closed(Content::Sealed),
+            opened => show(opened.map_err(|e| e.to_string()).and_then(|opened| self.door.content(&stored.concept, opened))),
         }
     }
 
@@ -1443,7 +1502,8 @@ impl Log {
                 None => Vec::new(),
                 Some(_) if is_open(&r.concept) => vec![r.entity.clone()],
                 Some(_) => {
-                    let opened = state.places(&r.id).iter().find_map(|step| open_stored(r, keys.get(step)?).ok());
+                    let sealed = || state.places(&r.id).iter().find_map(|step| open_stored(r, keys.get(step)?).ok());
+                    let opened = read_stored(r).or_else(sealed);
                     opened.map(|opened| self.door.content(&r.concept, opened).map_or(UNREAD.to_owned(), |read| read.entity)).into_iter().collect()
                 }
             };
@@ -1704,6 +1764,13 @@ fn signed_by(signature: Record) -> Option<(String, String)> {
     Some((signature.author, signature.refs.into_iter().next()?.target))
 }
 
+/// Keys that open the record they are held for, by the step they are held under, each with that record.
+pub(crate) type Fitting = BTreeMap<String, (String, Key)>;
+
+fn records_in(parts: &[Part]) -> impl Iterator<Item = &Record> {
+    parts.iter().flat_map(|(tile, rows)| rows.iter().map(|&at| &tile.records[at]))
+}
+
 fn moved_record(record: &Record) -> Result<String, LogError> {
     step_of(record).map(|step| step.record)
 }
@@ -1877,6 +1944,35 @@ mod tests {
         lock(&log.index).index.finish().unwrap();
         assert_eq!((kept(&log), lock(&log.index).index.waiting()), (Some(9), 0));
         assert_eq!(count(&log, "c"), EPOCH);
+    }
+
+    #[test]
+    fn a_key_whose_record_is_redacted_before_it_is_put_away_does_not_come_back() {
+        let device = |n: u8| {
+            let vault = Arc::new(MemoryVault::default());
+            let log = Log::open(Parts {
+                engine: Box::new(MemoryEngine::default()),
+                vault: Box::new(vault.clone()),
+                door: Box::new(Learns(Arc::new(AtomicBool::new(true)))),
+                signer: Some(Box::new(MemorySigner::from_secret([n; 32]))),
+                interest: None,
+            });
+            (log.unwrap(), vault)
+        };
+        let ((old, _), (new, vault)) = (device(1), device(1));
+        let drafts: Vec<Draft> = (0..2)
+            .map(|n| Draft { concept: "note@1".into(), stamp: n, entity: "a".into(), refs: vec![], body: json!(n) })
+            .collect();
+        let ids = old.append(&drafts).unwrap();
+        let remote = MemoryRemote::default();
+        old.push(&remote).unwrap();
+        new.pull(&remote, None).unwrap();
+        let (mut fitting, refused) = new.fitting(&old.keys(&ids).unwrap()).unwrap();
+        assert_eq!((fitting.len(), refused.len()), (2, 0));
+        new.redact(&ids[..1], 5).unwrap();
+        assert_eq!(new.put_away(&mut fitting).unwrap(), 1);
+        assert_eq!(vault.get(&ids).unwrap().into_keys().collect::<Vec<_>>(), ids[1..]);
+        assert_eq!((fitting.len(), new.put_away(&mut fitting).unwrap()), (0, 0));
     }
 
     /// Reads `odd` bodies only once it has learned to, as a later version of the app would.

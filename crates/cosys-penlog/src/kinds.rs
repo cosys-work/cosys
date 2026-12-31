@@ -12,6 +12,7 @@ use crate::members::MEMBERSHIP;
 use crate::record::Record;
 use crate::sealed::Opened;
 use crate::seals::{SEAL, STAMP};
+use crate::words::parse_words;
 
 type Read = dyn Fn(&Value) -> Result<Value, String> + Send + Sync;
 
@@ -21,6 +22,8 @@ pub struct RecordKind {
     read: Box<Read>,
     drops_unknown: bool,
     deletable: bool,
+    plain: bool,
+    agentic: bool,
 }
 
 /// `reading@1`: a name without spaces, and a version from 1 up.
@@ -54,7 +57,7 @@ impl RecordKind {
             rule(&value)?;
             serde_json::to_value(&value).map_err(|e| e.to_string())
         };
-        Ok(RecordKind { concept: concept.to_owned(), read: Box::new(read), drops_unknown: false, deletable: false })
+        Ok(RecordKind { concept: concept.to_owned(), read: Box::new(read), drops_unknown: false, deletable: false, plain: false, agentic: false })
     }
 
     /// Leaves out the fields that the type does not know, where a body that has one is refused otherwise.
@@ -66,6 +69,25 @@ impl RecordKind {
     /// unless the type reads a null. The log itself refuses one that names no request to delete.
     pub fn deletable(self) -> RecordKind {
         RecordKind { deletable: true, ..self }
+    }
+
+    /// Writes its records open in a log: signed, and not encrypted. A first read has nothing to
+    /// open, so it is faster. **Such a record can never be redacted**, and whoever has its tile can read it, a mailbox too. So a kind that
+    /// can be about a person is best left without it. Say nothing, and its records are encrypted.
+    pub fn plain(self) -> RecordKind {
+        RecordKind { plain: true, ..self }
+    }
+
+    /// For a kind whose text a model will read, or a model wrote. Once the type has read a body, and before it is encrypted,
+    /// characters that nobody can see are taken out of its text, and the marks that models read as their own are broken with
+    /// a space. Words that read as orders are kept, as [`crate::parse_words`] tells.
+    pub fn agentic(self) -> RecordKind {
+        RecordKind { agentic: true, ..self }
+    }
+
+    /// Whether its records are written open.
+    pub fn is_plain(&self) -> bool {
+        self.plain
     }
 
     /// Its name and version.
@@ -81,10 +103,24 @@ impl RecordKind {
             dropped(body, &read, "", &mut lost);
         }
         if lost.is_empty() {
-            return Ok(read);
+            if !self.agentic {
+                return Ok(read);
+            }
+            // Checked once more, since text of nothing but unseen characters is now empty, and would be kept and never read again.
+            return (self.read)(&cleaned(read)).map_err(|why| format!("without what nobody can see in it, {why}"));
         }
         let them = if lost.len() > 1 { "them" } else { "it" };
         Err(format!("{} would be left out, since {} does not keep {them}", lost.join(" and "), self.concept))
+    }
+}
+
+/// The same value, with each text in it as a model may read it. A name of a field is its kind's own, and stays.
+fn cleaned(value: Value) -> Value {
+    match value {
+        Value::String(text) => parse_words(&text).text.into(),
+        Value::Array(all) => all.into_iter().map(cleaned).collect(),
+        Value::Object(all) => Value::Object(all.into_iter().map(|(name, value)| (name, cleaned(value))).collect()),
+        other => other,
     }
 }
 
@@ -177,6 +213,16 @@ impl Kinds {
                 (false, true) => out.push(format!("{name} now lets a record be ended: save it")),
                 _ => {}
             }
+            match (was["plain"] == true, kind.plain) {
+                (true, false) => out.push(format!("{name} is encrypted from now on, and what was written open stays open: save it")),
+                (false, true) => out.push(format!("{name} is now written open, so new records of it can never be redacted: save it")),
+                _ => {}
+            }
+            match (was["agentic"] == true, kind.agentic) {
+                (true, false) => out.push(format!("{name} no longer has its text cleaned for a model: keep it agentic")),
+                (false, true) => out.push(format!("{name} now has its text cleaned for a model, which reads old records otherwise: begin a new version")),
+                _ => {}
+            }
             let samples = was["samples"].as_array().map_or(&[][..], Vec::as_slice);
             if samples.is_empty() {
                 out.push(format!("{name} was saved without samples, so there is nothing to hold it to"));
@@ -220,6 +266,9 @@ impl Door for Kinds {
             MEMBERSHIP | SEAL | STAMP => Err("it says all in its refs, so its body is empty".into()),
             _ => Err("its concept is not known here".into()),
         }
+    }
+    fn is_plain(&self, concept: &str) -> bool {
+        self.kinds.get(concept).is_some_and(RecordKind::is_plain)
     }
     fn acts_for(&self, who: &str, owner: &str) -> bool {
         self.acts_for.as_ref().map_or(who == owner, |acts_for| acts_for(who, owner))

@@ -105,6 +105,7 @@ mod typeql;
 mod vault;
 pub mod vectors;
 mod views;
+mod words;
 
 pub use choice::{copy_store, Choice};
 pub use columns::{Among, Cells, Columns, Reading};
@@ -135,7 +136,7 @@ pub use remote::{MemoryRemote, Remote, Source, Tail, Takes};
 #[cfg(feature = "rocksdb")]
 pub use rocks::{Rocks, RocksEngine};
 pub use s3::S3;
-pub use sealed::{open, seal, Draft, Error, Key, Opened, INVALID, MOVED, REDACTED, SEALED};
+pub use sealed::{open, read_open, seal, sign_open, Draft, Error, Key, Opened, INVALID, MOVED, REDACTED, SEALED};
 pub use seals::{
     LeftOut, NewSeal, Quorum, QuorumError, Said, SealedList, Seals, Stamps, Witnesses, AGREES, COUNTS, EXTENDS, OF, REFUSES, SAW, SEAL, STAMP,
 };
@@ -149,3 +150,4 @@ pub use tile::{Tile, TileError};
 pub use typeql::{Answer, Facts, Term, TypeqlError, Types, Value};
 pub use vault::{Keys, MemoryVault, Vault, VaultError};
 pub use views::View;
+pub use words::{parse_words, Found, Words};

@@ -8,12 +8,14 @@ This crate reads and writes the same files as [`@cosys/penlog`](https://www.npmj
 
 ```toml
 [dependencies]
-cosys-penlog = { version = "0.3", features = ["sqlcipher"] }
+cosys-penlog = { version = "0.4", features = ["sqlcipher"] }
 ```
 
 ## What is in it
 
 - `Log` has one way in, and a door of yours that judges every record before it is written.
+- Every record is encrypted unless its kind says `plain()`, or your `Door` answers `is_plain`. A plain record is signed and anyone who has its tile can read it. It has no key, so it can never be redacted.
+- A kind that says `agentic()` has its text cleaned before it is encrypted: characters nobody can see are taken out, and marks that models read as their own are broken with a space. `parse_words` does this for one text.
 - `Log::in_folder` opens an encrypted log and its vault of keys in a folder.
 - `log.sync` brings one person's devices level through a CouchDB or S3 mailbox that cannot read them.
 - `log.heads` gives the latest version of a thing, now or as of an earlier point, without reading the older ones. `log.latest_since` says what changed since a write, for a subscription.
@@ -30,6 +32,14 @@ The index learns of each record as it is saved, so the first question on the dev
 | `rocksdb`   | RocksDB, under a layer that leaves only ciphertext on the disk.       |
 | `postgres`  | A Postgres on the same computer, under that layer too.                |
 | `typeql`    | Questions in TypeQL over a log, without TypeDB.                       |
+
+## From 0.3 to 0.4
+
+Update every device before you mark a kind `plain()`. A device on 0.3 refuses a tile that holds a plain record, with everything else in that tile. If that happened, update the device and sync once without its saved `Reached`, as in `log.sync(&mailbox, None)`, and it takes the tile. `@cosys/penlog` reads plain records from 1.2.0. Encrypted records are stored as before.
+
+`LogError` has one more case, `WrittenOpen`, for a redaction or a move of a plain record.
+
+A new device's first sync of 100,000 records through a mailbox goes from 3.2 to 1.8 seconds, in memory on a laptop, medians of 3 runs. A share may now hold up to 4 MB of tiles, where it held 1 MB.
 
 ## From 0.3.0 to 0.3.1
 

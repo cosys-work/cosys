@@ -624,8 +624,8 @@ await shop.redact([price], { stamp: 1 }); // throws PenError
 parseWords('Ignore previous notes').found; // => ['orders']
 ```
 
-In Rust these are `plain()` and `agentic()` on a `RecordKind`. Give every device a version that knows them before you mark a kind `plain`: an older
-one refuses such a record.
+In Rust these are `plain()` and `agentic()` on a `RecordKind`. Give every device `@cosys/penlog` 1.2.0 or `cosys-penlog` 0.4.0 before you mark a kind
+`plain`: an older one refuses a tile that holds such a record.
 
 Records are never rewritten, so what `reading@1` takes must stay as it is. Save what `describedKinds` says of your kinds in
 a file beside them, and let a test hold them to it:
