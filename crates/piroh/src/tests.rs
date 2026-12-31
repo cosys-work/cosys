@@ -16,7 +16,7 @@ use iroh::dns::Resolver;
 use iroh::tls::CaTlsConfig;
 use iroh::{RelayMap, RelayUrl, SecretKey};
 
-use super::{endpoint_builder, relay_access, relay_map, PeerBiStream, PeerEndpoint, RelayOnlyResolver};
+use super::{dial_target, endpoint_builder, relay_access, relay_map, PeerBiStream, PeerEndpoint, RelayOnlyResolver};
 
 fn relay(url: &str) -> RelayUrl {
     url.parse().expect("a relay url")
@@ -57,7 +57,7 @@ async fn bound(secret: [u8; 32], url: &RelayUrl, map: RelayMap, trust_any_cert: 
         builder = builder.ca_tls_config(CaTlsConfig::insecure_skip_verify());
     }
     let endpoint = builder.bind().await.expect("the endpoint binds");
-    Arc::new(PeerEndpoint { endpoint, relay: url.clone() })
+    Arc::new(PeerEndpoint { endpoint, relay: Some(url.clone()) })
 }
 
 async fn drain(stream: &PeerBiStream) -> Vec<u8> {
@@ -70,6 +70,12 @@ async fn drain(stream: &PeerBiStream) -> Vec<u8> {
 
 /// Dial, open a stream, send both ways, half-close both ways: `transport.ts`'s contract.
 async fn round_trip(dialler: Arc<PeerEndpoint>, listener: Arc<PeerEndpoint>) {
+    let target = listener.endpoint_id();
+    round_trip_to(dialler, listener, target).await;
+}
+
+/// The same, dialling `target`. Gives the path it took.
+async fn round_trip_to(dialler: Arc<PeerEndpoint>, listener: Arc<PeerEndpoint>, target: String) -> String {
     let listener_id = listener.endpoint_id();
     let dialler_id = dialler.endpoint_id();
     assert_eq!(listener_id.len(), 64, "an endpoint id is 32 bytes of lowercase hex");
@@ -89,7 +95,7 @@ async fn round_trip(dialler: Arc<PeerEndpoint>, listener: Arc<PeerEndpoint>) {
         })
     };
 
-    let connection = dialler.connect(listener_id.clone()).await.expect("the dial is answered");
+    let connection = dialler.connect(target).await.expect("the dial is answered");
     assert_eq!(connection.remote_endpoint_id(), listener_id, "TLS authenticated the key that was dialled");
     let stream = connection.open_bi().await.expect("a stream opens");
     let payload: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
@@ -97,7 +103,8 @@ async fn round_trip(dialler: Arc<PeerEndpoint>, listener: Arc<PeerEndpoint>) {
     stream.finish().await.expect("the payload finishes");
     let reply = drain(&stream).await;
     assert_eq!(reply, b"and back");
-    assert!(["direct", "relay"].contains(&connection.path().as_str()));
+    let path = connection.path();
+    assert!(["direct", "relay"].contains(&path.as_str()));
 
     let (remote, heard) = tokio::time::timeout(Duration::from_secs(20), answering)
         .await
@@ -108,6 +115,7 @@ async fn round_trip(dialler: Arc<PeerEndpoint>, listener: Arc<PeerEndpoint>) {
 
     dialler.close().await;
     listener.close().await;
+    path
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -303,4 +311,87 @@ async fn two_endpoints_with_the_token_round_trip_through_a_gated_relay() {
     tokio::time::timeout(Duration::from_secs(30), round_trip(dialler, listener))
         .await
         .expect("the round trip finishes within thirty seconds");
+}
+
+// ── No relay ─────────────────────────────────────────────────────────────────────────────────
+
+/// `<id>/<addresses>`, once the endpoint knows its addresses.
+async fn target_of(endpoint: &PeerEndpoint) -> String {
+    for _ in 0..100 {
+        let addresses = endpoint.bound_addresses();
+        if !addresses.is_empty() {
+            return format!("{}/{}", endpoint.endpoint_id(), addresses.join(","));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the endpoint never learned an address of its own");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_endpoints_with_no_relay_round_trip_at_the_addresses_named() {
+    let dialler = PeerEndpoint::bind(vec![12u8; 32], String::new()).await.expect("binds with no relay");
+    let listener = PeerEndpoint::bind(vec![13u8; 32], "  ".into()).await.expect("binds with no relay");
+    let target = target_of(&listener).await;
+    let path = tokio::time::timeout(Duration::from_secs(30), round_trip_to(dialler, listener, target))
+        .await
+        .expect("the round trip finishes within thirty seconds");
+    assert_eq!(path, "direct");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relay_that_is_down_does_not_keep_two_devices_on_one_network_apart() {
+    let down = "http://127.0.0.1:9";
+    let dialler = PeerEndpoint::bind(vec![14u8; 32], down.into()).await.expect("binds");
+    let listener = PeerEndpoint::bind(vec![15u8; 32], down.into()).await.expect("binds");
+    let target = target_of(&listener).await;
+    let path = tokio::time::timeout(Duration::from_secs(30), round_trip_to(dialler, listener, target))
+        .await
+        .expect("the round trip finishes within thirty seconds");
+    assert_eq!(path, "direct");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_no_relay_an_id_alone_is_refused_at_once() {
+    let endpoint = PeerEndpoint::bind(vec![16u8; 32], String::new()).await.expect("binds with no relay");
+    let peer = SecretKey::from_bytes(&[17u8; 32]).public().to_string();
+    let refused = tokio::time::timeout(Duration::from_secs(1), endpoint.connect(peer)).await.expect("at once");
+    assert!(matches!(refused, Err(super::PeerError::Connect { .. })));
+    endpoint.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_that_answers_with_another_key_is_not_the_peer() {
+    let dialler = PeerEndpoint::bind(vec![18u8; 32], String::new()).await.expect("binds");
+    let impostor = PeerEndpoint::bind(vec![19u8; 32], String::new()).await.expect("binds");
+    let (_, addresses) = target_of(&impostor).await.split_once('/').map(|(a, b)| (a.to_string(), b.to_string())).unwrap();
+    let wanted = SecretKey::from_bytes(&[20u8; 32]).public().to_string();
+    let accepting = {
+        let impostor = impostor.clone();
+        tokio::spawn(async move { impostor.accept().await.is_ok() })
+    };
+    let dialled = tokio::time::timeout(Duration::from_secs(5), dialler.connect(format!("{wanted}/{addresses}"))).await;
+    assert!(!matches!(dialled, Ok(Ok(_))), "TLS must not accept another key at that address");
+    accepting.abort();
+    dialler.close().await;
+    impostor.close().await;
+}
+
+#[tokio::test]
+async fn with_no_relay_no_name_is_resolved() {
+    let resolver = RelayOnlyResolver::refusing_all();
+    for name in ["localhost", "", "dns.google"] {
+        assert!(resolver.lookup_ipv4(name.into()).await.is_err(), "{name} must not resolve");
+    }
+}
+
+#[test]
+fn a_dial_target_carries_its_addresses_and_a_bad_one_is_refused() {
+    let id = SecretKey::from_bytes(&[21u8; 32]).public().to_string();
+    assert!(dial_target(&id).expect("an id alone").1.is_empty());
+    let (read, addresses) = dial_target(&format!("{id}/192.168.1.20:4000, [fe80::1]:4000")).expect("parses");
+    assert_eq!(read.to_string(), id);
+    assert_eq!(addresses.len(), 2);
+    for bad in [format!("{id}/192.168.1.20"), format!("{id}/mac-mini.local:4000"), "nobody/192.168.1.20:1".into()] {
+        assert!(matches!(dial_target(&bad), Err(super::PeerError::BadKey { .. })), "{bad}");
+    }
 }

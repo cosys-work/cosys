@@ -5,7 +5,8 @@ description: Connect two devices directly with piroh, the iroh endpoint that @co
 
 # piroh
 
-An endpoint that reaches one relay and the peers that relay introduces. It moves bytes. Pairing, sync
+An endpoint that reaches one relay and the peers that relay introduces, or, with no relay, only the
+addresses you name. It moves bytes. Pairing, sync
 and encryption of rows are `@cosys/peer`'s work.
 
 ```rust
@@ -32,7 +33,9 @@ The other device calls `accept()`, then `accept_bi()`, and reads until `receive`
 ## Rules
 
 - Pass a transport key, never the identity key. `@cosys/peer` derives one with `deriveTransportSeed`.
-- There is no default relay. Name one: run `prelay`.
+- There is no default relay. Name one: run `prelay`. An empty relay URL means none.
+- With no relay, dial `<id>/<ip:port>,<ip:port>`: an id alone is refused. The other device's app gets the
+  addresses from `bound_addresses()` and passes them on. With a relay, name them too when you have them.
 - Check `remote_endpoint_id()` against the paired peers on both sides. The crate keeps no list.
 - Read until `None` before dropping a connection, or the last bytes may not arrive. `close()` is for a
   peer you refuse.

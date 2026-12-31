@@ -28,8 +28,14 @@
 //!
 //! What remains is the relay and the paired peer's own addresses once the relay has introduced
 //! the two phones, which is what "direct" means.
+//!
+//! ## With no relay
+//!
+//! An empty relay URL binds with `RelayMode::Disabled`: no relay, no name resolved, no probe. The
+//! endpoint then reaches only the addresses a dial names (`<id>/<ip:port>,<ip:port>`), which is
+//! how two devices on one network connect with no server at all. It never falls back to a relay.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -88,6 +94,11 @@ impl RelayOnlyResolver {
         // An IP-literal relay (the development relay on a LAN) resolves nothing at all.
         let host = relay.host_str().map(|host| host.trim_end_matches('.').to_ascii_lowercase());
         Self { host }
+    }
+
+    /// With no relay there is no name to answer for.
+    fn refusing_all() -> Self {
+        Self { host: None }
     }
 
     fn allows(&self, host: &str) -> bool {
@@ -163,6 +174,40 @@ impl Resolver for RelayOnlyResolver {
     }
 }
 
+/// The endpoint with no relay: no relay map, no name resolved, no probe of anything. It reaches
+/// only the addresses a dial names.
+fn local_endpoint_builder(secret: SecretKey) -> Builder {
+    let mut net_report = NetReportConfig::default();
+    net_report.captive_portal_check = false;
+
+    iroh::Endpoint::builder(presets::Minimal)
+        .secret_key(secret)
+        .alpns(vec![ALPN.to_vec()])
+        .relay_mode(RelayMode::Disabled)
+        .dns_resolver(DnsResolver::custom(RelayOnlyResolver::refusing_all()))
+        .net_report_config(net_report)
+}
+
+/// A dial target: the endpoint id, and the addresses it is known to be at, if any (`<id>` or
+/// `<id>/<ip:port>,<ip:port>`). An address that does not parse is a bad target, not one silently
+/// dropped: a code read wrong should say so.
+fn dial_target(target: &str) -> Result<(EndpointId, Vec<TransportAddr>), PeerError> {
+    let (id, addresses) = target.split_once('/').unwrap_or((target, ""));
+    let id = id.trim().parse().map_err(|error| PeerError::BadKey { reason: format!("{error}") })?;
+    let addresses = addresses
+        .split(',')
+        .map(str::trim)
+        .filter(|address| !address.is_empty())
+        .map(|address| {
+            address
+                .parse::<SocketAddr>()
+                .map(TransportAddr::Ip)
+                .map_err(|error| PeerError::BadKey { reason: format!("{address}: {error}") })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok((id, addresses))
+}
+
 /// Everything about the endpoint except binding it, so the host test builds the same one.
 ///
 /// `relays` is always the one relay; it is a parameter only so the test can hand over the QUIC
@@ -234,8 +279,8 @@ fn relay_map(relay: &RelayUrl, token: Option<String>) -> RelayMap {
 pub struct PeerEndpoint {
     endpoint: iroh::Endpoint,
     /// Kept so that a dial can name the relay: with no discovery service configured, an
-    /// endpoint id on its own is a name with no address behind it.
-    relay: RelayUrl,
+    /// endpoint id on its own is a name with no address behind it. None when bound without one.
+    relay: Option<RelayUrl>,
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -247,13 +292,22 @@ impl PeerEndpoint {
     /// signs grants and revocations does not enter a networking stack. The directory record,
     /// signed by the identity, is what says this endpoint belongs to it.
     ///
-    /// `relay_url` is the one relay ADR-12 §4 names. It is not optional and there is no default,
-    /// because a build that fell back to n0's public relays would ship an egress nobody decided.
+    /// `relay_url` is the one relay ADR-12 §4 names. There is no default, because a build that
+    /// fell back to n0's public relays would ship an egress nobody decided. **Empty is no relay**:
+    /// the endpoint reaches only the addresses a dial names. To take up a relay later, or to leave
+    /// one, close this endpoint and bind again with the same key; the endpoint id stays the same.
     #[uniffi::constructor]
     pub async fn bind(secret_key: Vec<u8>, relay_url: String) -> Result<Arc<Self>, PeerError> {
         let bytes: [u8; 32] = secret_key
             .try_into()
             .map_err(|_| PeerError::BadKey { reason: "a secret key is 32 bytes".into() })?;
+        if relay_url.trim().is_empty() {
+            let endpoint = local_endpoint_builder(SecretKey::from_bytes(&bytes))
+                .bind()
+                .await
+                .map_err(|error| PeerError::Bind { reason: format!("{error}") })?;
+            return Ok(Arc::new(Self { endpoint, relay: None }));
+        }
         // The relay's access token rides on the URL (ADR-15 §9 step 3, amended 2026-09-27), so
         // that this exported signature, and with it the generated bindings, did not change. It
         // is split off here and sent as iroh's `Authorization: Bearer` header; the URL iroh dials
@@ -264,7 +318,7 @@ impl PeerEndpoint {
             .bind()
             .await
             .map_err(|error| PeerError::Bind { reason: format!("{error}") })?;
-        Ok(Arc::new(Self { endpoint, relay }))
+        Ok(Arc::new(Self { endpoint, relay: Some(relay) }))
     }
 
     /// This endpoint's public key, lowercase hex.
@@ -274,11 +328,17 @@ impl PeerEndpoint {
 
     /// Dials a peer by its endpoint id, through the relay; iroh upgrades to a direct path when
     /// the two phones can see each other.
+    ///
+    /// `node_id` may carry the addresses the peer is known to be at, `<id>/<ip:port>,<ip:port>`,
+    /// and those are dialled alongside the relay. With no relay they are the only way to reach
+    /// it, so an id alone is refused at once rather than dialled at nothing.
     pub async fn connect(&self, node_id: String) -> Result<Arc<PeerConnection>, PeerError> {
-        let id: EndpointId = node_id
-            .parse()
-            .map_err(|error| PeerError::BadKey { reason: format!("{error}") })?;
-        let address = EndpointAddr::from_parts(id, [TransportAddr::Relay(self.relay.clone())]);
+        let (id, mut addresses) = dial_target(&node_id)?;
+        addresses.extend(self.relay.clone().map(TransportAddr::Relay));
+        if addresses.is_empty() {
+            return Err(PeerError::Connect { reason: "no relay and no address for that peer".into() });
+        }
+        let address = EndpointAddr::from_parts(id, addresses);
         let connection = self
             .endpoint
             .connect(address, ALPN)
@@ -298,6 +358,20 @@ impl PeerEndpoint {
             .await
             .map_err(|error| PeerError::Connect { reason: format!("{error}") })?;
         Ok(Arc::new(PeerConnection { connection }))
+    }
+
+    /// Where a device on the same network can reach this endpoint, `ip:port`, for the app to hand
+    /// to a paired peer. The crate announces them to nobody. The network's own addresses come
+    /// before loopback. It can be empty for a moment after `bind`, while iroh looks them up, and
+    /// it changes when the device joins another network.
+    pub fn bound_addresses(&self) -> Vec<String> {
+        let usable = |address: &SocketAddr| !address.ip().is_unspecified();
+        let mut found: Vec<SocketAddr> = self.endpoint.addr().ip_addrs().copied().filter(usable).collect();
+        if found.is_empty() {
+            found = self.endpoint.bound_sockets().into_iter().filter(usable).collect();
+        }
+        found.sort_by_key(|address| (address.ip().is_loopback(), address.is_ipv6()));
+        found.iter().map(ToString::to_string).collect()
     }
 
     pub async fn close(&self) {
