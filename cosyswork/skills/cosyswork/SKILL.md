@@ -60,6 +60,7 @@ each library has a skill of its own with the details.
 | Library | What it helps with |
 | --- | --- |
 | [`@cosys/log`](https://jsr.io/@cosys/log) | Logging with a fixed list of codes and fields, so private text cannot slip into a log line. |
+| [`@cosys/models`](https://jsr.io/@cosys/models) | The models a device can run itself: sizes, digests, and a download that is checked and carries on. |
 | [`@cosys/func`](https://jsr.io/@cosys/func) | Missing values, failures and folds as plain values, with their laws checked in code. |
 | [`@cosys/graphoidal`](https://jsr.io/@cosys/graphoidal) | Graphs and hypergraphs: ordering, shortest paths, cycles and connected groups. |
 | [`@cosys/patro`](https://jsr.io/@cosys/patro) | Bikram Sambat dates, the Nepali calendar: conversion, month lengths and fiscal years. |
