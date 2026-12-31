@@ -26,7 +26,7 @@
     "@app/relay": "0.0.0",
     "@app/sync": "0.0.0",
     "@app/ui": "0.0.0",
-    "@cosys/crypto": "^0.7.0",
+    "@cosys/crypto": "^1.0.0",
     "@nativescript-community/solid-js": "2.0.1",
     "@reactivescript/compiler": "0.4.0",
     "@reactivescript/runtime": "0.4.0",

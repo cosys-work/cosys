@@ -20,7 +20,7 @@ each library has a skill of its own with the details.
 | [`@cosys/record`](https://jsr.io/@cosys/record) | Shapes for an append-only record: the kinds of row an app writes, corrections, deletions, references and views. |
 | [`@cosys/meta`](https://jsr.io/@cosys/meta) | Logs that merge the same way on every device, and a way to ask whether an answer needs people to coordinate. |
 | [`@cosys/penlog`](https://jsr.io/@cosys/penlog) | A database of signed, encrypted records that can be redacted and merged in any order, on SQLite, Postgres, RocksDB or DuckDB. |
-| [`@cosys/prismql`](https://jsr.io/@cosys/prismql) | Questions and writes over such a log with Prisma's operation names, as typed JSON. |
+| [`@cosys/prismql`](https://jsr.io/@cosys/prismql) | Questions and writes over such a log with Prisma's operation names, as typed JSON, and the latest version of a record as it changes. |
 | [`@cosys/cbor`](https://jsr.io/@cosys/cbor) | Deterministic CBOR, so two devices that agree on a value agree on the bytes they hash and sign. |
 | [`@cosys/macer`](https://jsr.io/@cosys/macer) | Record types and codecs generated from a Lean specification, with validity checks and JSON. |
 
@@ -49,8 +49,8 @@ each library has a skill of its own with the details.
 
 | Library | What it helps with |
 | --- | --- |
-| [`@cosys/datafusion`](https://jsr.io/@cosys/datafusion) | Read-only SQL, or Substrait plans, over tables you pass in. |
-| [`@cosys/parquet`](https://jsr.io/@cosys/parquet) | SQL over local Parquet files. |
+| [`@cosys/datafusion`](https://jsr.io/@cosys/datafusion) | Read-only SQL, or Substrait plans, over tables you pass in or hand over once and ask many times. |
+| [`@cosys/parquet`](https://jsr.io/@cosys/parquet) | Rows from local Parquet files, taking only the columns and rows you name. |
 | [`@cosys/arrow-flight`](https://jsr.io/@cosys/arrow-flight) | A local, read-only Arrow Flight SQL server over a folder of Parquet files. |
 | [`cosys-datafusion-core`](https://crates.io/crates/cosys-datafusion-core) | The DataFusion engine as a plain Rust library. |
 | [`cosys-flight-core`](https://crates.io/crates/cosys-flight-core) | The Flight SQL server as a plain Rust library. |

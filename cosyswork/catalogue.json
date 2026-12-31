@@ -6,7 +6,7 @@
         { "name": "@cosys/record", "skill": "cosys-record", "helps": "Shapes for an append-only record: the kinds of row an app writes, corrections, deletions, references and views." },
         { "name": "@cosys/meta", "skill": "cosys-meta", "helps": "Logs that merge the same way on every device, and a way to ask whether an answer needs people to coordinate." },
         { "name": "@cosys/penlog", "skill": "cosys-penlog", "helps": "A database of signed, encrypted records that can be redacted and merged in any order, on SQLite, Postgres, RocksDB or DuckDB." },
-        { "name": "@cosys/prismql", "skill": "cosys-prismql", "helps": "Questions and writes over such a log with Prisma's operation names, as typed JSON." },
+        { "name": "@cosys/prismql", "skill": "cosys-prismql", "helps": "Questions and writes over such a log with Prisma's operation names, as typed JSON, and the latest version of a record as it changes." },
         { "name": "@cosys/cbor", "skill": "cosys-cbor", "helps": "Deterministic CBOR, so two devices that agree on a value agree on the bytes they hash and sign." },
         { "name": "@cosys/macer", "skill": "cosys-macer", "helps": "Record types and codecs generated from a Lean specification, with validity checks and JSON." }
       ]
@@ -35,8 +35,8 @@
     {
       "title": "Query data on the device",
       "libraries": [
-        { "name": "@cosys/datafusion", "skill": "cosys-datafusion", "addon": "cosys-datafusion", "helps": "Read-only SQL, or Substrait plans, over tables you pass in." },
-        { "name": "@cosys/parquet", "skill": "cosys-parquet", "addon": "cosys-parquet", "helps": "SQL over local Parquet files." },
+        { "name": "@cosys/datafusion", "skill": "cosys-datafusion", "addon": "cosys-datafusion", "helps": "Read-only SQL, or Substrait plans, over tables you pass in or hand over once and ask many times." },
+        { "name": "@cosys/parquet", "skill": "cosys-parquet", "addon": "cosys-parquet", "helps": "Rows from local Parquet files, taking only the columns and rows you name." },
         { "name": "@cosys/arrow-flight", "skill": "cosys-arrow-flight", "addon": "cosys-flight", "helps": "A local, read-only Arrow Flight SQL server over a folder of Parquet files." },
         { "name": "cosys-datafusion-core", "registry": "crates.io", "skillIn": "@cosys/datafusion", "helps": "The DataFusion engine as a plain Rust library." },
         { "name": "cosys-flight-core", "registry": "crates.io", "skillIn": "@cosys/arrow-flight", "helps": "The Flight SQL server as a plain Rust library." }

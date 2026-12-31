@@ -39,7 +39,7 @@ The source of the `@cosys` TypeScript packages, exactly as they are published to
 
 | Package     | Version | What it is                                                                                                                                                 | npm                                            |
 | ----------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `cosyswork` | 0.5.0   | The toolkit for building peer-to-peer, local-first apps with these packages and your coding agent: a catalogue, an installer and a skill for each package. | [npm](https://www.npmjs.com/package/cosyswork) |
+| `cosyswork` | 0.6.0   | The toolkit for building peer-to-peer, local-first apps with these packages and your coding agent: a catalogue, an installer and a skill for each package. | [npm](https://www.npmjs.com/package/cosyswork) |
 
 ### Crates
 
