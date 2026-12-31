@@ -7,14 +7,17 @@
  *   answer and names the set of records it was read from; asked `under` a close that counts, it gives
  *   the exact answer over the records that close names.
  *
- * Any engine that makes and runs Substrait plans will do. `@cosys/datafusion` is one.
+ * Any engine that makes and runs Substrait plans will do. `@cosys/datafusion` is one. If it can hold
+ * columns, a tile's are handed over once and stay with it as long as the tile is in memory.
  *
  * @module
  */
 import { type CommitmentBody, type HeldCut, type Schema } from '@cosys/prismql';
 import { type Readable } from '../kernel/log.js';
 import type { AsHeld, Settled } from './answer.js';
+import { type Laid } from './columns.js';
 import { Following } from './follow.js';
+import type { Pieces } from './files.js';
 import { type Verdict, type Way } from './plan.js';
 import { type Cell, type Column, type Table } from './table.js';
 import type { Hit } from './vectors.js';
@@ -24,10 +27,21 @@ type Tables = Readonly<Record<string, {
 }>>;
 /** One row of an answer, by the names of its columns. */
 export type SqlRow = Readonly<Record<string, Cell>>;
+/** Rows that an engine holds. What it is, is the engine's own affair. */
+export type Batch = object;
+export interface BatchPart {
+    readonly batch: Batch;
+    /** Which rows to read. Left out, all are. */
+    readonly rows?: Uint32Array;
+}
 /** What runs the plans: the shape of `@cosys/datafusion`'s engine. */
 export interface PlanEngine {
     runSubstrait?(tables: Tables, plan: Uint8Array): Promise<SqlRow[]>;
     produceSubstrait?(tables: Tables, sql: string): Promise<Uint8Array>;
+    /** Takes columns in Arrow's layout, for any number of `runBatches`. */
+    hold?(rows: number, columns: readonly Laid[]): Batch;
+    /** As `runSubstrait`, over what it holds. A table has one batch at least. */
+    runBatches?(tables: Readonly<Record<string, readonly BatchPart[]>>, plan: Uint8Array): Promise<SqlRow[]>;
 }
 /** What SQL is asked over: a log, an engine that runs the plans, and the tables a query may name. */
 export interface SqlOptions {
@@ -36,6 +50,8 @@ export interface SqlOptions {
     readonly tables: Readonly<Record<string, Table>>;
     /** Who may close each concept, for `under`. */
     readonly schema?: Schema;
+    /** Where the pieces of large blocks are looked for, for a view of their cells. */
+    readonly pieces?: Pieces | readonly Pieces[];
 }
 /**
  * What one question may add. Without any of these, a query whose answer could be taken back gives a deferral
@@ -123,9 +139,13 @@ export type Why = {
  */
 export declare class Sql {
     private readonly o;
+    /** For each plan, the last answer and the tiles it was read from. */
     private readonly answers;
     private readonly plans;
     private readonly shape;
+    /** What the engine holds of each tile, by the table it is read as. It goes when the tile does. */
+    private readonly batches;
+    private readonly none;
     /** Counts the times answers had to be forgotten. */
     private epoch;
     constructor(o: SqlOptions);
@@ -149,17 +169,24 @@ export declare class Sql {
     why(query: string | Uint8Array, row: SqlRow, options?: Pick<AskOptions, 'asOf' | 'given'> & {
         readonly most?: number;
     }): Promise<Why>;
+    /** Whether a redaction takes something from what is read here, if only how many rows there are. */
+    private readsContent;
     /** Whether a redaction leaves this column: the record's own fields, but for its entity. */
     private isKept;
     private planOf;
     private tableOf;
+    private batchOf;
+    private batchesOf;
     private run;
     /** The tiles each table needs. Bounds the plan puts on a packed number leave tiles out unread. */
     private held;
     /** Leaves in each table that asks for it only the latest versions, by what `all` supersedes. */
     private latest;
-    /** The plan travels to each tile, and a tile never changes, so its share is worked out once. */
-    private tileByTile;
+    /**
+     * Tiles never change, so the answer over those asked about before is kept, and only the rest are read. The
+     * plan runs once over all that is new, since starting it takes longer than reading a tile.
+     */
+    private byNewTiles;
     /**
      * Gets ready for the first question, so that nobody waits for it: loads the engine, which can take half
      * a second from a cold disk, and reads the tables into memory. Call it when the app opens.

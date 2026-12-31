@@ -7,39 +7,17 @@
 import { bytesToHex, sha256Bytes } from '@cosys/crypto';
 import { canonicalJson } from '@cosys/prismql';
 import { closedRows } from '../kernel/log.js';
-function cellOf(tile, at, { path, type }) {
-    let v;
-    if (path.startsWith('@ref.')) {
-        const found = tile.refs(at).filter((x) => x.role === path.slice(5));
-        v = found.length === 1 ? found[0]?.target : null;
-    }
-    else
-        v = tile.value(path, at);
-    return shown(v, type);
-}
 /** What a column of this type shows of a value. */
 export function shown(v, type) {
     if (v === undefined || v === null)
         return null;
     if (type === 'int')
         return Number.isSafeInteger(v) ? v : null;
+    if (type === 'real')
+        return typeof v === 'number' ? v : null;
     if (type === 'bool')
         return typeof v === 'boolean' ? v : null;
     return typeof v === 'string' ? v : canonicalJson(v);
-}
-const kept = new WeakMap();
-export function rowsOf({ tile, rows }, columns) {
-    let byColumns = kept.get(tile);
-    if (!byColumns)
-        kept.set(tile, (byColumns = new Map()));
-    const key = JSON.stringify(columns.map((c) => [c.path, c.type]));
-    let all = byColumns.get(key);
-    if (!all) {
-        all = Array.from({ length: tile.count }, (_, at) => columns.map((c) => cellOf(tile, at, c)));
-        byColumns.set(key, all);
-    }
-    const found = all;
-    return rows.length === tile.count ? found : rows.map((at) => found[at]);
 }
 /** The part with only the rows that pass. */
 export function only(part, test) {
@@ -73,16 +51,32 @@ export const lostIn = (parts) => ({
 /** Cuts named lately, by the tiles they cover. Tiles never change, so neither does the name of all their records. */
 const CUTS = 32;
 const cuts = new Map();
+/** With more rows left out than this, a set of records is not remembered. */
+const MOST_LEFT_OUT = 4096;
+/** The tiles and the rows left out of each, which say exactly which records these are, or `null` for too many. */
+function nameOf(parts) {
+    const names = [];
+    const left = parts.reduce((n, p) => n + p.tile.count - p.rows.length, 0);
+    if (left > MOST_LEFT_OUT)
+        return null;
+    for (const { tile, rows } of parts) {
+        if (rows.length === tile.count) {
+            names.push(tile.id);
+            continue;
+        }
+        const here = new Uint8Array(tile.count);
+        for (const at of rows)
+            here[at] = 1;
+        const out = [];
+        here.forEach((x, at) => x === 0 && out.push(at));
+        names.push(`${tile.id}-${out.join('-')}`);
+    }
+    return names.sort().join();
+}
 /** Names the set of records an answer was read from: equal on every device that holds the same ones. */
 export function cutOf(parts) {
-    const whole = parts.every((p) => p.rows.length === p.tile.count);
-    const name = whole
-        ? parts
-            .map((p) => p.tile.id)
-            .sort()
-            .join()
-        : '';
-    const known = whole ? cuts.get(name) : undefined;
+    const name = nameOf(parts);
+    const known = name === null ? undefined : cuts.get(name);
     if (known)
         return known;
     const ids = idsAt(parts, (p) => p.rows);
@@ -90,7 +84,7 @@ export function cutOf(parts) {
         size: ids.length,
         digest: bytesToHex(sha256Bytes(new TextEncoder().encode(ids.join('\n')))),
     };
-    if (whole) {
+    if (name !== null) {
         cuts.set(name, cut);
         if (cuts.size > CUTS)
             cuts.delete(cuts.keys().next().value);

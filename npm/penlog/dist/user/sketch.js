@@ -39,8 +39,8 @@ function turn(x) {
     for (let i = 0; i < n; i++)
         x[i] = x[i] / n;
 }
-const widthOf = (size) => Math.max(8, 2 ** Math.ceil(Math.log2(size)));
-function sketchOf(data, size) {
+export const widthOf = (size) => Math.max(8, 2 ** Math.ceil(Math.log2(size)));
+export function sketchOf(data, size) {
     const wide = widthOf(size);
     const count = data.length / size;
     const turned = new Float64Array(count * wide);
@@ -90,22 +90,12 @@ function sketchOf(data, size) {
     }
     return out;
 }
-const kept = new WeakMap();
-/**
- * The parts with only the rows that look nearest, about `most` of them. A row whose vector is not packed
- * has no sketch, so it is always among them.
- */
-export function likely(parts, q, most) {
-    if (parts.reduce((n, p) => n + p.rows.length, 0) <= most)
-        return [...parts];
+export function askedOf(q) {
     const size = q.to.length;
-    const metric = q.metric ?? 'l2';
     const to = new Float64Array(widthOf(size));
     for (let j = 0; j < size; j++)
         to[j] = q.to[j];
     turn(to);
-    const square = to.reduce((t, x) => t + x * x, 0);
-    // For each byte of a sketch, the sum of the question's numbers under every pattern of signs.
     const sums = new Float64Array((to.length / 8) * 256);
     for (let b = 0; b < to.length / 8; b++)
         for (let pattern = 0; pattern < 256; pattern++) {
@@ -114,6 +104,67 @@ export function likely(parts, q, most) {
                 sum += (pattern >> j) & 1 ? to[b * 8 + j] : -to[b * 8 + j];
             sums[b * 256 + pattern] = sum;
         }
+    return { size, metric: q.metric ?? 'l2', to, square: to.reduce((t, x) => t + x * x, 0), sums };
+}
+/** Rounding moves a bound by far less than this share of the numbers it is made of. */
+const SLACK = 1e-9;
+/** How far the vectors of a sketch are, without the vectors. One of only zeros has no cosine, and gives `NaN`. */
+export function measuredBy(s, { metric, to, square, sums }) {
+    const { wide, middle, bits } = s;
+    const bytes = wide / 8;
+    let across = 0;
+    for (let j = 0; j < wide; j++)
+        across += to[j] * middle[j];
+    const far = Math.max(0, square + s.square - 2 * across);
+    const long = Math.sqrt(square);
+    /** The product of the vector's signs with the way from the middle to the question. */
+    const signed = (i) => {
+        let sum = 0;
+        for (let b = 0, p = i * bytes; b < bytes; b++, p++)
+            sum += sums[b * 256 + bits[p]];
+        return sum - s.signs[i];
+    };
+    return {
+        guess: (i) => {
+            const length = s.length[i];
+            if (metric === 'cosine' && length === 0)
+                return NaN;
+            const product = signed(i) * s.scale[i];
+            if (metric === 'l2')
+                return s.away[i] + far - 2 * product;
+            const guess = -(product + s.along[i] + across - s.square);
+            return metric === 'cosine' ? guess / length : guess;
+        },
+        least: (i) => {
+            const length = s.length[i];
+            if (metric === 'cosine' && (length === 0 || long === 0))
+                return NaN;
+            const away = s.away[i];
+            const scale = s.scale[i];
+            // Along the signs both ways are known. Across them only their lengths are, and at most they agree.
+            const sum = signed(i);
+            const known = scale > 0 ? away / scale : 0;
+            const rest = Math.max(0, away - (known * known) / wide);
+            const other = Math.max(0, far - (sum * sum) / wide);
+            const most = (known * sum) / wide + Math.sqrt(rest * other);
+            const slack = SLACK * (away + far + square + s.square + length * length);
+            if (metric === 'l2')
+                return Math.sqrt(Math.max(0, away + far - 2 * most - slack));
+            const product = most + s.along[i] + across - s.square + slack;
+            return metric === 'cosine' ? 1 - product / (length * long) : -product;
+        },
+    };
+}
+const kept = new WeakMap();
+/**
+ * The parts with only the rows that look nearest, about `most` of them. A row whose vector is not packed
+ * has no sketch, so it is always among them.
+ */
+export function likely(parts, q, most) {
+    if (parts.reduce((n, p) => n + p.rows.length, 0) <= most)
+        return [...parts];
+    const asked = askedOf(q);
+    const { size } = asked;
     const always = [];
     let near = [];
     let worst = Infinity;
@@ -128,33 +179,14 @@ export function likely(parts, q, most) {
         let s = kept.get(block.data);
         if (!s)
             kept.set(block.data, (s = sketchOf(block.data, size)));
-        const { wide, middle, bits } = s;
-        const bytes = wide / 8;
-        let across = 0;
-        for (let j = 0; j < wide; j++)
-            across += to[j] * middle[j];
-        const far = square + s.square - 2 * across;
+        const guessOf = measuredBy(s, asked).guess;
         for (const at of rows) {
             const i = block.places[at];
             if (i < 0) {
                 always.push([tile, at]);
                 continue;
             }
-            // One of only zeros has no cosine.
-            if (metric === 'cosine' && s.length[i] === 0)
-                continue;
-            let sum = 0;
-            for (let b = 0, p = i * bytes; b < bytes; b++, p++)
-                sum += sums[b * 256 + bits[p]];
-            const product = (sum - s.signs[i]) * s.scale[i];
-            let guess;
-            if (metric === 'l2')
-                guess = s.away[i] + far - 2 * product;
-            else {
-                guess = -(product + s.along[i] + across - s.square);
-                if (metric === 'cosine')
-                    guess /= s.length[i];
-            }
+            const guess = guessOf(i);
             if (!(guess <= worst))
                 continue;
             near.push({ tile, at, guess });

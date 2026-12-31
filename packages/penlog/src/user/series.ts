@@ -1,5 +1,6 @@
 /**
- * Time series: a number in the records of a concept, followed along their stamps.
+ * Time series: a number in the records of a concept, followed along their stamps. A record may hold one
+ * number, or a stretch of them at an even step, and every reader here takes both alike.
  *
  * Bounds such as a count, a least and a greatest are settled, since a record that comes late can only
  * widen them. A mean, a percentile, the latest value and a change from one point to the next can all be
@@ -9,6 +10,7 @@
  */
 
 import type { Part, Readable } from '../kernel/log.ts';
+import type { Tile } from '../kernel/tile.ts';
 import {
   among,
   amongNow,
@@ -28,8 +30,19 @@ import {
  */
 export interface Points extends Among {
   readonly concept: string;
-  /** The number to follow. */
+  /** The number to follow, or where a record holds a stretch, the list of them. */
   readonly path: string;
+  /**
+   * The time from one number of a stretch to the next, in the units of the stamps, or the path that says
+   * so in the body. The last number is of the record's stamp, since a stretch is recorded when it ends.
+   * Without a step a list is passed over.
+   */
+  readonly step?: number | string;
+  /**
+   * The longest time that a stretch spans, if there is a rule. With it, asking for an early time leaves
+   * out what was recorded much later. What a longer stretch has at that time is then missed.
+   */
+  readonly longest?: number;
 }
 
 /** Numbers over time, gathered into buckets of one length. */
@@ -46,6 +59,8 @@ export interface Series extends Points {
 /** One number, with the record it is from, whose it is and its stamp. */
 export interface Point {
   readonly id: string;
+  /** Its place in the stretch, from 0, when the record holds one. */
+  readonly place?: number;
   readonly entity: string;
   readonly at: number;
   readonly value: number;
@@ -81,65 +96,170 @@ export interface Gap {
 }
 
 const order = (a: Point, b: Point): number =>
-  a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : (a.place ?? 0) - (b.place ?? 0));
 
-function pointsIn(parts: readonly Part[], path: string): Point[] {
-  const out: Point[] = [];
-  for (const [tile, at] of rowsIn(parts)) {
-    const value = tile.value(path, at);
-    if (typeof value === 'number' && Number.isFinite(value))
-      out.push({
-        id: tile.ids[at] as string,
-        entity: tile.entities[at] as string,
-        at: tile.stamps[at] as number,
-        value,
-      });
+/** Tells `found` every number of a record that is of the time asked for. `place` is null when it is no list. */
+export function eachNumber(
+  tile: Tile,
+  row: number,
+  { path, step, from = -Infinity, to = Infinity }: Omit<Points, 'concept'>,
+  found: (at: number, value: number, place: number | null) => void,
+): void {
+  const stamp = tile.stamps[row] as number;
+  const every = typeof step === 'string' ? tile.value(step, row) : step;
+  const list = step === undefined ? null : tile.cells(path, row);
+  if (!list) {
+    const value = stamp >= from && stamp <= to ? tile.value(path, row) : null;
+    if (typeof value === 'number' && Number.isFinite(value)) found(stamp, value, null);
+    return;
   }
+  if (typeof every !== 'number' || !(every > 0 && Number.isFinite(every))) return;
+  const last = list.length - 1;
+  // One place more on either side, and the time decides, since a step may have a fraction.
+  const first = Math.max(0, Math.floor(last - (stamp - from) / every) - 1);
+  const end = Math.min(last, Math.ceil(last - (stamp - to) / every) + 1);
+  for (let i = first; i <= end; i++) {
+    const at = stamp - (last - i) * every;
+    const value = list[i] as number;
+    if (at >= from && at <= to && Number.isFinite(value)) found(at, value, i);
+  }
+}
+
+/** The same of all these records, in no order. */
+function eachIn(
+  parts: readonly Part[],
+  q: Points,
+  found: (tile: Tile, row: number, at: number, value: number, place: number | null) => void,
+): void {
+  for (const [tile, row] of rowsIn(parts))
+    eachNumber(tile, row, q, (at, value, place) => found(tile, row, at, value, place));
+}
+
+function pointsIn(parts: readonly Part[], q: Points): Point[] {
+  const out: Point[] = [];
+  eachIn(parts, q, (tile, row, at, value, place) =>
+    out.push({
+      id: tile.ids[row] as string,
+      ...(place !== null && { place }),
+      entity: tile.entities[row] as string,
+      at,
+      value,
+    }),
+  );
   return out.sort(order);
 }
 
+/** The records that may hold a number of the time asked for. A stretch that ends later may have begun by then. */
+function near(q: Points & Current): Among & Current {
+  const { to, step, longest = Infinity, ...rest } = q;
+  const end = to === undefined ? Infinity : step === undefined ? to : to + longest;
+  return { ...rest, ...(end !== Infinity && { to: end }) };
+}
+
 const partsOf = (log: Readable, q: Points & Current): Promise<Part[]> =>
-  amongNow(log, q.concept, q);
+  amongNow(log, q.concept, near(q));
 
 /** Every value, oldest first. */
 export async function points(log: Readable, q: Points): Promise<Settled<Point[]>> {
-  const parts = await among(log, q.concept, q);
-  return settled(pointsIn(parts, q.path), parts);
+  const parts = await among(log, q.concept, near(q));
+  return settled(pointsIn(parts, q), parts);
 }
 
-function grouped(found: readonly Point[], s: Series): Map<number, Point[]> {
-  if (!(s.every > 0 && Number.isFinite(s.every))) throw new Error('a bucket has a length');
-  const offset = s.offset ?? 0;
-  const out = new Map<number, Point[]>();
-  for (const p of found) {
-    const at = Math.floor((p.at + offset) / s.every) * s.every - offset;
-    const list = out.get(at);
-    if (list) list.push(p);
-    else out.set(at, [p]);
+/** Where the bucket of a time begins. */
+function bucketOf({ every, offset = 0 }: Series): (at: number) => number {
+  if (!(every > 0 && Number.isFinite(every))) throw new Error('a bucket has a length');
+  return (at) => Math.floor((at + offset) / every) * every - offset;
+}
+
+/** The numbers of a bucket. A long recording has too many to make a `Point` of each. */
+interface Group {
+  readonly values: readonly number[];
+  readonly first: Point;
+  readonly last: Point;
+}
+function grouped(parts: readonly Part[], q: Series): [at: number, Group][] {
+  const begins = bucketOf(q);
+  /** An end of a bucket. Most numbers of a stretch are one for a moment, so a `Point` is made only at last. */
+  interface End {
+    tile: Tile;
+    row: number;
+    at: number;
+    value: number;
+    place: number | null;
   }
-  return out;
+  const point = ({ tile, row, at, value, place }: End): Point => ({
+    id: tile.ids[row] as string,
+    ...(place !== null && { place }),
+    entity: tile.entities[row] as string,
+    at,
+    value,
+  });
+  const out = new Map<
+    number,
+    { readonly values: number[]; readonly first: End; readonly last: End }
+  >();
+  /** Takes this number for the end when it lies further that way. */
+  const ends = (
+    end: End,
+    way: 1 | -1,
+    tile: Tile,
+    row: number,
+    at: number,
+    value: number,
+    place: number | null,
+  ): void => {
+    const away = (at - end.at) * way;
+    if (away < 0) return;
+    if (away === 0 && order(point({ tile, row, at, value, place }), point(end)) * way <= 0) return;
+    end.tile = tile;
+    end.row = row;
+    end.at = at;
+    end.value = value;
+    end.place = place;
+  };
+  let [begin, group] = [NaN, out.get(NaN)];
+  eachIn(parts, q, (tile, row, at, value, place) => {
+    const here = begins(at);
+    if (here !== begin) [begin, group] = [here, out.get(here)];
+    if (!group) {
+      const end = { tile, row, at, value, place };
+      out.set(here, (group = { values: [value], first: { ...end }, last: end }));
+      return;
+    }
+    group.values.push(value);
+    ends(group.first, -1, tile, row, at, value, place);
+    ends(group.last, 1, tile, row, at, value, place);
+  });
+  return [...out]
+    .sort(([x], [y]) => x - y)
+    .map(([at, { values, first, last }]) => [
+      at,
+      { values, first: point(first), last: point(last) },
+    ]);
 }
-
-const bucket = (at: number, xs: readonly Point[]): Bucket => ({
-  at,
-  count: xs.length,
-  least: xs.reduce((n, x) => Math.min(n, x.value), Infinity),
-  greatest: xs.reduce((n, x) => Math.max(n, x.value), -Infinity),
-});
 
 /** Smallest first, so devices that hold the same records add up to the same last digit. */
-const sorted = (xs: readonly Point[]): number[] => xs.map((x) => x.value).sort((a, b) => a - b);
-const total = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
+const sorted = (xs: ArrayLike<number>): Float64Array => new Float64Array(xs).sort();
+const total = (xs: Float64Array): number => xs.reduce((a, b) => a + b, 0);
 
 /**
  * One bucket for each stretch of time that has a number. Each is a set of bounds: at least this
  * many, a least at most this, a greatest at least this. A bucket stays and its bounds only widen.
  */
 export async function buckets(log: Readable, s: Series): Promise<Settled<Bucket[]>> {
-  const parts = await among(log, s.concept, s);
-  const found = grouped(pointsIn(parts, s.path), s);
+  const parts = await among(log, s.concept, near(s));
+  const begins = bucketOf(s);
+  const out = new Map<number, { at: number; count: number; least: number; greatest: number }>();
+  eachIn(parts, s, (_, __, time, value) => {
+    const at = begins(time);
+    const b = out.get(at);
+    if (!b) return void out.set(at, { at, count: 1, least: value, greatest: value });
+    b.count++;
+    if (value < b.least) b.least = value;
+    if (value > b.greatest) b.greatest = value;
+  });
   return settled(
-    [...found].map(([at, xs]) => bucket(at, xs)),
+    [...out.values()].sort((a, b) => a.at - b.at),
     parts,
   );
 }
@@ -163,16 +283,20 @@ export async function windows(log: Readable, q: WindowQuery): Promise<AsHeld<(Wi
   for (const p of q.percentiles ?? [])
     if (!(p > 0 && p <= 100)) throw new Error('a percentile is above 0 and at most 100');
   const parts = await partsOf(log, q);
-  const full = [...grouped(pointsIn(parts, q.path), q)].map(([at, xs]): Window => {
-    const values = sorted(xs);
-    const mean = total(values) / values.length;
-    const spread = values.map((x) => (x - mean) ** 2).sort((a, b) => a - b);
+  const full = grouped(parts, q).map(([at, { values: all, first, last }]): Window => {
+    const values = sorted(all);
+    const sum = total(values);
+    const mean = sum / values.length;
+    const spread = sorted(values.map((x) => (x - mean) ** 2));
     return {
-      ...bucket(at, xs),
-      sum: total(values),
+      at,
+      count: values.length,
+      least: values[0] as number,
+      greatest: values[values.length - 1] as number,
+      sum,
       mean,
-      first: (xs[0] as Point).value,
-      last: (xs.at(-1) as Point).value,
+      first: first.value,
+      last: last.value,
       deviation: Math.sqrt(total(spread) / values.length),
       percentiles: Object.fromEntries(
         (q.percentiles ?? []).map((p) => [
@@ -229,7 +353,7 @@ export async function means(
 export async function latest(log: Readable, q: Points & Current): Promise<AsHeld<Point[]>> {
   const parts = await partsOf(log, q);
   const last = new Map<string, Point>();
-  for (const p of pointsIn(parts, q.path)) last.set(p.entity, p);
+  for (const p of pointsIn(parts, q)) last.set(p.entity, p);
   return asHeld(
     [...last.values()].sort((a, b) => (a.entity < b.entity ? -1 : 1)),
     parts,
@@ -255,7 +379,7 @@ export async function changes(
   const parts = await partsOf(log, q);
   const last = new Map<string, Point>();
   const out: Change[] = [];
-  for (const p of pointsIn(parts, q.path)) {
+  for (const p of pointsIn(parts, q)) {
     const before = last.get(p.entity);
     last.set(p.entity, p);
     if (!before) continue;
@@ -278,15 +402,20 @@ export async function moving(
   if (!(q.over > 0)) throw new Error('a moving mean is over some time');
   // Values before `from` belong to the first stretches, so they are read and not given back.
   const from = q.from === undefined ? {} : { from: q.from - q.over };
-  const parts = await partsOf(log, { ...q, ...from });
+  const wide = { ...q, ...from };
+  const parts = await partsOf(log, wide);
   const held = new Map<string, Point[]>();
   const out: (Point & { mean: number; count: number })[] = [];
-  for (const p of pointsIn(parts, q.path)) {
-    const near = (held.get(p.entity) ?? []).filter((x) => x.at > p.at - q.over);
-    near.push(p);
-    held.set(p.entity, near);
+  for (const p of pointsIn(parts, wide)) {
+    const recent = (held.get(p.entity) ?? []).filter((x) => x.at > p.at - q.over);
+    recent.push(p);
+    held.set(p.entity, recent);
     if (q.from === undefined || p.at >= q.from)
-      out.push({ ...p, count: near.length, mean: total(sorted(near)) / near.length });
+      out.push({
+        ...p,
+        count: recent.length,
+        mean: total(sorted(recent.map((x) => x.value))) / recent.length,
+      });
   }
   return asHeld(out, parts);
 }
@@ -310,13 +439,13 @@ export async function matched(
 ): Promise<AsHeld<Match[]>> {
   const [left, right] = await Promise.all([partsOf(log, q.left), partsOf(log, q.right)]);
   const by = new Map<string, Point[]>();
-  for (const p of pointsIn(right, q.right.path)) {
+  for (const p of pointsIn(right, q.right)) {
     const list = by.get(p.entity);
     if (list) list.push(p);
     else by.set(p.entity, [p]);
   }
   const next = new Map<string, number>();
-  const value = pointsIn(left, q.left.path).map((p): Match => {
+  const value = pointsIn(left, q.left).map((p): Match => {
     const list = by.get(p.entity) ?? [];
     let i = next.get(p.entity) ?? 0;
     while (i < list.length && (list[i] as Point).at <= p.at) i++;

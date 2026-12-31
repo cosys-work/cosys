@@ -211,6 +211,25 @@ describe('the log', () => {
     expect(before[0]).toEqual(sorted(records));
   });
 
+  it('finds the records of no entity, for which it keeps no entry', async () => {
+    const engine = memoryEngine();
+    const log = new Log({ engine, door });
+    const records = some(60).map((x, i) => (i % 3 === 0 ? { ...x, entity: '' } : x));
+    await fill(log, records, 7);
+    expect(await engine.range('e//')).toEqual([]);
+    expect(await engine.range('e/')).toHaveLength(40);
+    for (const concepts of [undefined, ['a@1']])
+      for (const entities of [[''], ['', 'p/1']])
+        expect(sorted(await log.scan({ entities, ...(concepts && { concepts }) }))).toEqual(
+          sorted(
+            records.filter(
+              (x) => entities.includes(x.entity) && (!concepts || concepts.includes(x.concept)),
+            ),
+          ),
+        );
+    expect(await log.partsAbout('a@1', [''])).toBeNull();
+  });
+
   it('packs a large log some at a time, so that no one write holds all of it', async () => {
     const inner = memoryEngine();
     const sizes: number[] = [];

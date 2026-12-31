@@ -16,6 +16,11 @@ export interface FieldGuide {
     /** What it means, for the agent. */
     readonly about: string;
     readonly unit?: string;
+    /**
+     * For numbers that a record may hold a stretch of: the time between two of them in milliseconds, or the
+     * path that says so. An agent is told how many there are, and asks for them as a series.
+     */
+    readonly step?: number | string;
 }
 /** One concept that an agent may see, and which of its fields. */
 export interface ConceptGuide {

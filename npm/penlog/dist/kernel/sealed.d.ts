@@ -15,6 +15,7 @@
  */
 import { type Rec } from '@cosys/meta';
 import { type Store } from '@cosys/prismql';
+import type { NoteKind, Notes } from './notes.js';
 import type { Engine } from './engine.js';
 import type { Clue } from './filter.js';
 import { type LogScan, type Lost, type Part, type Past, type Place, type Pulled, type PullOptions, type DoorAnswer, type Ranges, type Readable } from './log.js';
@@ -66,6 +67,13 @@ export interface SealedLogOptions {
      * that name, version and all, so that every device says the same: for another shape, begin `reading@2`.
      */
     readonly content: (concept: string, content: Content) => Content | null;
+    /**
+     * The concepts whose records are written open: signed, with their entity and body for anyone to read who has the tile.
+     * `kindsOf` gives them, from the kinds that say `plain`. A record of any other is encrypted. **An open record can never be
+     * redacted**, since there is no key to destroy. It says how records are written here from now on, and nothing of those
+     * that are held or arrive: each is read by what it is.
+     */
+    readonly plain?: ReadonlySet<string>;
     /**
      * What to take from others, as `Log`'s. A sealed record hides its entity, so it cannot be asked for by that.
      * The log's own records of keys, signatures and commitments are always taken: an erasure reaches every
@@ -175,6 +183,7 @@ export declare class SealedLog implements Readable {
     private readonly signer;
     private readonly nativeCheck;
     private readonly content;
+    private readonly plain;
     /** Ids signed here a moment ago, whose signatures need no second look. */
     private readonly mine;
     /** The commitments that their authors signed, each as `<author> <id>`. */
@@ -190,6 +199,9 @@ export declare class SealedLog implements Readable {
     /** The number of the last write that all of this was worked out from. */
     private at;
     private readonly opened;
+    /** Notes of tiles that have no copy, as they are until something is closed or a key comes. */
+    private readonly loose;
+    private readonly memory;
     private readonly copies;
     /** Records closed since the copies were last gone through. While there are any, no copy is read. */
     private readonly doubt;
@@ -211,8 +223,9 @@ export declare class SealedLog implements Readable {
     /** Opens the log, and finishes any redaction that was cut short. */
     static open(options: SealedLogOptions): Promise<SealedLog>;
     /**
-     * Reads, seals, signs and adds records, all or none, and gives their ids. The same draft given twice is two
-     * records, since each has a key of its own. A ref's role and target stay readable, so a target is an
+     * Reads, seals, signs and adds records, all or none, and gives their ids. One of a concept in `plain` is signed and not
+     * sealed. The same draft given twice is two records, since each has a key of its own, and one record when it is not
+     * sealed. A ref's role and target stay readable, so a target is an
      * id and never a name.
      */
     append(drafts: readonly Draft[]): Promise<string[]>;
@@ -245,7 +258,8 @@ export declare class SealedLog implements Readable {
      * the new owner, and `handed` destroys them here once the new owner has them.
      *
      * What was made from these records and says so in a `made-from` ref goes with them, where this signer
-     * owns it. What someone else owns is named in `left`, and is theirs to move or redact.
+     * owns it. What someone else owns is named in `left`, and is theirs to move or redact. So is what was written open, which
+     * has no key: it stays readable, and to ask for one by its id is an error.
      */
     move(ids: readonly string[], by: {
         readonly stamp: number;
@@ -327,7 +341,7 @@ export declare class SealedLog implements Readable {
      * The records held here by a point, opened with the keys held now. So what was redacted or moved since
      * is closed in every snapshot too, and a key that came later opens what had already come.
      */
-    asOf(point: string | null): Promise<Readable & Pick<Past, 'ids'>>;
+    asOf(point: string | null): Promise<Readable & Pick<Past, 'ids' | 'unread'>>;
     /**
      * The records that match, opened. One that cannot be opened has no entity to match, and stands with
      * an empty one and a body that says why: `{ '@sealed': true }`, or `{ '@moved': [...] }` or
@@ -357,6 +371,8 @@ export declare class SealedLog implements Readable {
     private partOf;
     /** Opens these tiles: from memory, or a copy, or the log. One that cannot hold what is sought may be left out. */
     private openFound;
+    /** As a log's own, of what the tiles hold opened. Notes are kept with the copy of a tile, so without `copies` there are none. */
+    notes(concept: string, kind: NoteKind, ranges?: Ranges): Promise<Notes | null>;
     /** What the copies give of these tiles, with `null` for one that cannot hold what is sought. */
     private fromCopies;
     private shapeOf;

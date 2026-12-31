@@ -8,6 +8,8 @@ import type { HeldCut } from '@cosys/prismql';
 import { type Lost, type Part, type Readable } from '../kernel/log.js';
 import type { Tile } from '../kernel/tile.js';
 import { type Json } from './json.js';
+import { type RowsOf } from './table.js';
+export declare const SUPERSEDES = "supersedes";
 /** An answer that no later record takes back. More may be added to it. */
 export interface Settled<T> extends Lost {
     readonly standing: 'settled';
@@ -20,9 +22,9 @@ export interface AsHeld<T> extends Lost {
     readonly value: T;
     readonly cut: HeldCut;
 }
-export declare const settled: <T>(value: T, parts: readonly Part[]) => Settled<T>;
+export declare const settled: <T>(value: T, parts: readonly RowsOf[]) => Settled<T>;
 export declare const lostOf: (log: Readable, concept: string) => Promise<Lost>;
-export declare const asHeld: <T>(value: T, parts: readonly Part[]) => AsHeld<T>;
+export declare const asHeld: <T>(value: T, parts: readonly RowsOf[]) => AsHeld<T>;
 export declare function rowsIn(parts: readonly Part[]): Generator<readonly [Tile, number]>;
 /** Which records to read. None of it can turn a settled answer into one that is taken back. */
 export interface Among {
@@ -53,14 +55,15 @@ export type AnyVersion = Current & {
 };
 /**
  * The records of a concept that another of it supersedes. All of it is looked through: a correction may be
- * stamped later than what it corrects, be about another entity, or have been redacted since.
+ * stamped later than what it corrects, be about another entity, or have been redacted since. While the
+ * corrections are the same ones, so is the set.
  */
 export declare function superseded(log: Readable, concept: string, asOf?: number): Promise<ReadonlySet<string>>;
-/** The parts without the rows of these records. */
+/** The parts without the rows of these records. The set may not change after. */
 export declare const without: (parts: readonly Part[], old: ReadonlySet<string>) => Part[];
 /** As `among`, of the version asked for. */
 export declare function amongNow(log: Readable, concept: string, f: Among & Current): Promise<Part[]>;
 /** Parts read one after another as one set of records, each once. */
 export declare function together(parts: readonly Part[]): Part[];
 /** The answer with the standing that its version gives it. */
-export declare const standing: <T>(q: Current, value: T, parts: readonly Part[]) => Settled<T> | AsHeld<T>;
+export declare const standing: <T>(q: Current, value: T, parts: readonly RowsOf[]) => Settled<T> | AsHeld<T>;

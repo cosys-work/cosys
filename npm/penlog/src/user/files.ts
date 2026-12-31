@@ -32,7 +32,7 @@ export type FileRef = {
 export type Pieces = Pick<Remote, 'nameOf' | 'get' | 'put'>;
 
 /** Bytes in a piece. A part of a file is read without the pieces around it. */
-const PIECE = 1 << 20;
+export const PIECE = 1 << 20;
 /** The last piece is filled up to a multiple of this, so that its length says less. */
 const FILL = 4096;
 

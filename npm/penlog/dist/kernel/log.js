@@ -9,13 +9,14 @@
  * | `t/<tile>` | a tile's bytes |
  * | `f/<tile>` | which values its records may hold (`filter.ts`) |
  * | `b/<piece>` | a piece of a file, encrypted (`files.ts`) |
+ * | `w/<tile>/<kind>/<n>` | what a reader noted of a tile (`notes.ts`). It can be made again, and is not copied to another store |
  * | `x/<tile>` | that the tile was taken, so it is not fetched again |
  * | `m/<concept>/<tile>` | what this device worked out about a tile: counts, zones, repeats |
  * | `v/<concept>/<tile>` | that larger tiles now hold this tile's records |
  * | `r/<record>` | where a record is |
  * | `n/<number>` | what one write brought: tiles, or keys for records. Numbers have no gaps |
  * | `s/<name>` | the point in the log that a snapshot names |
- * | `e/<entity>/<concept>/<record>`, `l/<target>/<role>/<record>` | the records of an entity, and those that point at a target |
+ * | `e/<entity>/<concept>/<record>`, `l/<target>/<role>/<record>` | the records of an entity, unless it is empty, and those that point at a target |
  *
  * `r/<record>` is written with the record, so a record has one home, whichever program wrote it first.
  *
@@ -27,6 +28,7 @@ import { ATTEST, canonicalJson, COMMITMENT, inScan } from '@cosys/prismql';
 import { Cache } from './cache.js';
 import { filterOf, mayMatch } from './filter.js';
 import { covers as coversAll, interestOf, lackOf, markOf, wantedBy, } from './interest.js';
+import { Notebook, plainLock } from './notes.js';
 import { Together } from './together.js';
 import { decodeTile, packTile, sizeIn, textOf, TileError, unfit, } from './tile.js';
 /** PrismQL's own records, which every log keeps open. A sealed one reads them once their author's signature is held too. */
@@ -140,6 +142,8 @@ export class Log {
     interest;
     wants;
     cache;
+    memory;
+    notebook;
     last = Promise.resolve();
     /** The highest number known to be written, and whether it was the last when we looked. */
     number = 0;
@@ -153,7 +157,9 @@ export class Log {
         this.filters = options.filters ?? true;
         this.interest = options.interest ? interestOf(options.interest) : null;
         this.wants = wantedBy(this.interest);
-        this.cache = new Cache(options.memory ?? CACHE);
+        this.memory = options.memory ?? CACHE;
+        this.cache = new Cache(this.memory);
+        this.notebook = new Notebook(this.engine, this.memory / 2);
     }
     // Writing.
     /**
@@ -379,6 +385,7 @@ export class Log {
         return {
             parts: (concepts, ranges, clues) => this.partsIn(among, concepts, ranges, clues),
             found: (concepts, ranges) => this.foundIn(among, concepts, ranges),
+            unread: (seen, concepts) => this.unreadIn(among, seen, concepts),
             partsAbout: (concept, entities) => this.partsAboutIn(among, concept, entities),
             partsOf: (ids) => this.partsOfIn(among, ids),
             scan: (s) => this.scanIn(among, s),
@@ -497,15 +504,46 @@ export class Log {
     async foundIn(among, concepts, ranges = {}) {
         return (await this.live(concepts, among))
             .filter(({ meta }) => mayHold(meta, ranges))
-            .map(({ id, concept, meta }) => ({ id, concept, rows: rowsBut(meta) }));
+            .map(({ id, concept, meta }) => ({ id, concept, rows: rowsBut(meta), size: meta.size }));
+    }
+    async notes(concept, kind, ranges) {
+        const found = await this.found([concept], ranges);
+        if (found.reduce((n, x) => n + x.size, 0) <= this.memory)
+            return null;
+        const locks = found.map(({ id }) => plainLock(id));
+        const firsts = await this.notebook.first(locks, kind.name);
+        const tiles = [];
+        for (const [i, { id, rows }] of found.entries()) {
+            let first = firsts[i];
+            if (!first) {
+                // One after another, so that no more than one is held beside those at hand.
+                const [tile] = await this.load([id]);
+                const made = kind.make(tile);
+                await this.notebook.write(locks[i], kind.name, made);
+                first = made[0];
+            }
+            tiles.push({ id, rows, first });
+        }
+        return {
+            tiles,
+            read: async (asked) => {
+                const notes = await this.notebook.read(asked.map(([tile, at]) => [plainLock(tile), at]), kind.name);
+                if (notes.some((x) => !x))
+                    throw new TileError('a note is named and not held');
+                return notes;
+            },
+        };
     }
     /** These tiles, by their ids. */
     tiles(ids) {
         return this.load(ids);
     }
     /** The tiles not yet `seen`, by id and one at a time: what a copy kept elsewhere has yet to take in. */
-    async *unread(seen, concepts) {
-        for (const found of await this.live(concepts))
+    unread(seen, concepts) {
+        return this.unreadIn(null, seen, concepts);
+    }
+    async *unreadIn(among, seen, concepts) {
+        for (const found of await this.live(concepts, among))
             if (!seen.has(found.id))
                 yield* await this.open([found]);
     }
@@ -523,7 +561,9 @@ export class Log {
         return this.partsAboutIn(null, concept, entities);
     }
     async partsAboutIn(among, concept, entities) {
-        const ids = (await this.idsOf({ concepts: [concept], entities }));
+        const ids = await this.idsOf({ concepts: [concept], entities });
+        if (!ids)
+            return null;
         const all = (await this.live([concept], among)).reduce((n, { meta }) => n + meta.count, 0);
         if (ids.length * FEW > all)
             return null;
@@ -532,10 +572,12 @@ export class Log {
             rows: [...p.rows].sort((a, b) => a - b),
         }));
     }
-    /** The ids an index names for the scan, or `null` when only the concepts narrow it. */
+    /** The ids an index names for the scan, or `null` when only the concepts narrow it. None names the empty entity. */
     async idsOf(s) {
         if (s.ids)
             return [...new Set(s.ids)];
+        if (!s.targets && s.entities?.includes(''))
+            return null;
         const prefixes = s.targets?.map((t) => under('l', t)) ??
             s.entities?.flatMap((e) => s.concepts?.map((c) => under('e', e, c)) ?? [under('e', e)]);
         if (!prefixes)
@@ -671,17 +713,19 @@ export class Log {
     async namesFor(interest, given) {
         if (!interest)
             return [...(given ?? (await this.live()).map(({ id }) => id))];
-        if (given) {
+        const { concepts = [], entities = [], targets = [] } = interest;
+        const ids = await Promise.all([this.idsOf({ entities }), this.idsOf({ targets })]);
+        // Of those given each is looked at, and so is every one when no index says which are wanted.
+        if (given || ids.includes(null)) {
             const wanted = wantedBy(interest);
             const out = [];
-            for (let i = 0; i < given.length; i += FETCHES)
-                for (const tile of await this.load(given.slice(i, i + FETCHES)))
+            const names = given ?? (await this.live()).map(({ id }) => id);
+            for (let i = 0; i < names.length; i += FETCHES)
+                for (const tile of await this.load(names.slice(i, i + FETCHES)))
                     if (wanted(tile))
                         out.push(tile.id);
             return out;
         }
-        const { concepts = [], entities = [], targets = [] } = interest;
-        const ids = await Promise.all([this.idsOf({ entities }), this.idsOf({ targets })]);
         const about = await this.places([...new Set(ids.flatMap((x) => x ?? []))]);
         const whole = await this.live(concepts);
         return [...new Set([...whole.map(({ id }) => id), ...[...about.keys()].map((t) => t.id)])];
@@ -955,8 +999,9 @@ export class Log {
                 return;
             out.push([key('r', record), utf8([id, at])]);
             // What is sealed names no entity here, and would add an entry that says nothing. Rust adds none either.
-            if (!tile.bytes('@sealed', at))
-                out.push([key('e', tile.entities[at], tile.concept, record), NOTHING]);
+            const entity = tile.entities[at];
+            if (entity !== '')
+                out.push([key('e', entity, tile.concept, record), NOTHING]);
             for (const link of new Set(tile.refs(at).map((x) => key('l', x.target, x.role, record))))
                 out.push([link, NOTHING]);
         });

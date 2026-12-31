@@ -6,7 +6,8 @@
  *
  * @module
  */
-import type { Lost, Part } from '../kernel/log.js';
+import type { Lost, Part, Readable } from '../kernel/log.js';
+import type { Settled } from './answer.js';
 import type { Join, Verdict } from './plan.js';
 import type { SqlRow } from './sql.js';
 type Held = ReadonlyMap<string, readonly Part[]>;
@@ -46,6 +47,19 @@ export declare class Following {
     private keys;
     private answer;
 }
+/** What came since the last time, by a reader outside SQL. */
+export type Newly<T> = Settled<T> & {
+    /** `true` the first time and when content was taken away: drop what came before, and take this as all there is. */
+    readonly anew: boolean;
+};
+/**
+ * Follows a settled reader of one concept, such as a series that is being recorded: it is given a log that
+ * holds only the records it was not given before. `streamed(log, (fresh) => points(fresh, q))` gives the new
+ * points each time.
+ */
+export declare function streamed<T>(log: Readable, read: (fresh: Readable) => Promise<Settled<T>>): {
+    next(): Promise<Newly<T>>;
+};
 /** Totals of some of the rows each, as one, or `null` where they have to be worked out from the rows. */
 export declare function joined(shares: readonly (readonly SqlRow[])[], columns: readonly (readonly [string, Join])[]): SqlRow[] | null;
 export {};

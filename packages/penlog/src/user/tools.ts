@@ -25,6 +25,11 @@ export interface FieldGuide {
   /** What it means, for the agent. */
   readonly about: string;
   readonly unit?: string;
+  /**
+   * For numbers that a record may hold a stretch of: the time between two of them in milliseconds, or the
+   * path that says so. An agent is told how many there are, and asks for them as a series.
+   */
+  readonly step?: number | string;
 }
 /** One concept that an agent may see, and which of its fields. */
 export interface ConceptGuide {
@@ -189,6 +194,11 @@ export function agentTools(o: ToolOptions): Tool[] {
       );
     return name;
   };
+  const seriesOf = (i: Input): { path: string; step?: number | string } => {
+    const path = fieldOf(i);
+    const { step } = guideOf(i).fields[path] as FieldGuide;
+    return { path, ...(step !== undefined && { step }) };
+  };
   const momentOf = (text: string, last: boolean): number => {
     const day = text.length === 10;
     const t = Date.parse(day ? `${text}T00:00Z` : text);
@@ -236,11 +246,12 @@ export function agentTools(o: ToolOptions): Tool[] {
     Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? new Date(t).toISOString() : String(t);
   const shown = (r: Rec, more: object = {}): object => {
     const fields: Record<string, unknown> = {};
-    for (const path of Object.keys(concepts[r.concept]?.fields ?? {})) {
+    for (const [path, { step }] of Object.entries(concepts[r.concept]?.fields ?? {})) {
       let v: unknown = r.body;
       for (const k of path.split('.'))
         v =
           typeof v === 'object' && v !== null && Object.hasOwn(v, k) ? (v as Input)[k] : undefined;
+      if (step !== undefined && Array.isArray(v)) v = { numbers: v.length, last: v.at(-1) };
       if (v !== undefined && !/(^|\.)fileKey$/.test(path)) fields[path] = withoutFileKeys(v);
     }
     return {
@@ -378,7 +389,7 @@ export function agentTools(o: ToolOptions): Tool[] {
         const a = await windows(log, {
           ...among_(i),
           concept: i['concept'] as string,
-          path: fieldOf(i),
+          ...seriesOf(i),
           every: lengthOf(i['every'] as string),
           offset,
           current: i['current'] !== false,
@@ -413,7 +424,7 @@ export function agentTools(o: ToolOptions): Tool[] {
         const a = await latest(log, {
           ...among_(i),
           concept: i['concept'] as string,
-          path: fieldOf(i),
+          ...seriesOf(i),
           current: i['current'] !== false,
         });
         return answer(a, a.value.map(pointShown));
@@ -428,7 +439,7 @@ export function agentTools(o: ToolOptions): Tool[] {
         const a = await changes(log, {
           ...among_(i),
           concept: i['concept'] as string,
-          path: fieldOf(i),
+          ...seriesOf(i),
           current: i['current'] !== false,
           per: 86400e3,
         });

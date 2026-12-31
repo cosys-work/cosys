@@ -19,6 +19,7 @@ import {
   type Now,
   type Settled,
 } from './answer';
+import { searchFar } from './far';
 import { likely } from './sketch';
 
 /**
@@ -101,20 +102,28 @@ function squares(data: ArrayLike<number>, start: number, to: Float64Array): numb
 }
 
 /**
- * Gives every vector of the right length with its distance. One of only zeros has no cosine and is
- * left out. The arithmetic is the same whether a vector is packed or not, so devices agree.
+ * How far the vector at a place is, among vectors that lie side by side. One of only zeros has no cosine, and gives `NaN`. The
+ * arithmetic is the same wherever a vector lies, so devices agree.
  */
-function each(parts: readonly Part[], q: VectorQuery, found: Found): void {
+export function distanceTo(
+  q: Pick<VectorQuery, 'to' | 'metric'>,
+): (data: ArrayLike<number>, place: number) => number {
   const metric = q.metric ?? 'l2';
   const to = Float64Array.from(q.to);
   const size = to.length;
   const long = Math.sqrt(to.reduce((n, x) => n + x * x, 0));
-  const one = (data: ArrayLike<number>, place: number): number =>
+  return (data, place) =>
     metric === 'l2'
       ? Math.sqrt(squares(data, place * size, to))
       : metric === 'dot'
         ? -product(data, place * size, to)
         : 1 - product(data, place * size, to) / ((lengthsOf(data, size)[place] as number) * long);
+}
+
+/** Gives every vector of the right length with its distance. */
+function each(parts: readonly Part[], q: VectorQuery, found: Found): void {
+  const size = q.to.length;
+  const one = distanceTo(q);
   for (const { tile, rows } of parts) {
     const block = tile.blockOf(q.path);
     const packed = block?.size === size ? block : null;
@@ -136,7 +145,7 @@ interface Candidate extends Hit {
   readonly tile: Tile;
   readonly at: number;
 }
-const nearer = (a: Hit, b: Hit): number =>
+export const nearer = (a: Hit, b: Hit): number =>
   a.distance - b.distance || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** The rows a search reads. In a search `to` is the vector, so its last stamp is `until`. */
@@ -167,6 +176,13 @@ export interface Quick {
   readonly measure?: number;
 }
 
+export function counted(k: number, measure?: number): void {
+  const whole = (n: number): boolean => Number.isSafeInteger(n) && n > 0;
+  if (!whole(k)) throw new Error('k is a whole number above zero');
+  if (measure !== undefined && !whole(measure))
+    throw new Error('measure is a whole number above zero');
+}
+
 /** The `k` nearest rows. */
 export function nearestOf(
   parts: readonly Part[],
@@ -174,10 +190,7 @@ export function nearestOf(
   k: number,
   measure?: number,
 ): Candidate[] {
-  const whole = (n: number): boolean => Number.isSafeInteger(n) && n > 0;
-  if (!whole(k)) throw new Error('k is a whole number above zero');
-  if (measure !== undefined && !whole(measure))
-    throw new Error('measure is a whole number above zero');
+  counted(k, measure);
   const some = measure === undefined ? parts : likely(parts, q, Math.max(measure, k));
   let out: Candidate[] = [];
   let worst = Infinity;
@@ -191,8 +204,7 @@ export function nearestOf(
   return out.sort(nearer).slice(0, k);
 }
 
-const hits = (found: readonly Candidate[]): Hit[] =>
-  found.map(({ id, distance }) => ({ id, distance }));
+const hits = (found: readonly Hit[]): Hit[] => found.map(({ id, distance }) => ({ id, distance }));
 
 /**
  * Every vector at most this far away. A later record adds to them and takes none back, unless only the
@@ -206,6 +218,8 @@ export async function within(
   q: WithinQuery,
 ): Promise<Settled<Hit[]> | AsHeld<Hit[]>> {
   checked(q.to);
+  const far = await searchFar(log, q, { distance: q.distance });
+  if (far) return standing(q, hits(far.found), far.parts);
   const parts = await searched(log, q);
   return standing(q, hits(allWithin(parts, q, q.distance)), parts);
 }
@@ -216,6 +230,8 @@ export async function nearest(
   q: VectorQuery & Quick & { readonly k: number },
 ): Promise<AsHeld<Hit[]>> {
   checked(q.to);
+  const far = await searchFar(log, q, q);
+  if (far) return asHeld(hits(far.found), far.parts);
   const parts = await searched(log, q);
   return asHeld(hits(nearestOf(parts, q, q.k, q.measure)), parts);
 }

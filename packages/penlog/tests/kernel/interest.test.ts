@@ -18,7 +18,7 @@ const recordOf = (i: number): Rec => ({
   concept: CONCEPTS[i % 3] as string,
   author: 'ana',
   stamp: i,
-  entity: `p/${i % 4}`,
+  entity: i % 4 ? `p/${i % 4}` : '', // none, as in what is sealed
   refs: i >= 5 ? [{ role: 'after', target: `r${i - 5}` }] : [],
   body: { n: i },
 });
@@ -55,7 +55,7 @@ const some = (r: () => number): Takes =>
     ? null
     : interestOf({
         concepts: CONCEPTS.filter(() => gen.int(0, 2)(r) === 0),
-        entities: ['p/0', 'p/1', 'p/2'].filter(() => gen.int(0, 3)(r) === 0),
+        entities: ['', 'p/1', 'p/2'].filter(() => gen.int(0, 3)(r) === 0),
         targets: ['r0', 'r1', 'r2'].filter(() => gen.int(0, 3)(r) === 0),
       });
 

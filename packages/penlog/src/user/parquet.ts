@@ -12,7 +12,8 @@ import { bytesToHex, sha256Bytes } from '@cosys/crypto';
 import { canonicalJson } from '@cosys/prismql';
 
 import type { Log } from '../kernel/log.ts';
-import { rowsOf, type Cell, type Table } from './table.ts';
+import { type Cell, type Table } from './table.ts';
+import { rowsOf } from './views.ts';
 
 /** Thrift's compact protocol, as far as a Parquet footer needs it. */
 class Thrift {

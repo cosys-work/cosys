@@ -7,7 +7,8 @@
  * @module
  */
 
-import type { Lost, Part } from '../kernel/log';
+import type { Lost, Part, Readable } from '../kernel/log';
+import type { Settled } from './answer';
 import type { Join, Verdict } from './plan';
 import type { SqlRow } from './sql';
 import { only, type Cell } from './table';
@@ -123,6 +124,59 @@ export class Following {
     if (seen && (fixed || totals)) return { rows: added(seen.rows, all), all, anew: false };
     return { rows: all, all: linear || !(fixed || totals) ? [] : all, anew: true };
   }
+}
+
+/** What came since the last time, by a reader outside SQL. */
+export type Newly<T> = Settled<T> & {
+  /** `true` the first time and when content was taken away: drop what came before, and take this as all there is. */
+  readonly anew: boolean;
+};
+
+/**
+ * Follows a settled reader of one concept, such as a series that is being recorded: it is given a log that
+ * holds only the records it was not given before. `streamed(log, (fresh) => points(fresh, q))` gives the new
+ * points each time.
+ */
+export function streamed<T>(
+  log: Readable,
+  read: (fresh: Readable) => Promise<Settled<T>>,
+): { next(): Promise<Newly<T>> } {
+  let ids = new Set<string>();
+  let epoch = 0;
+  let begun = -1;
+  let last: Promise<unknown> = Promise.resolve();
+  log.onLost?.(() => void epoch++);
+  const step = async (): Promise<Newly<T>> => {
+    for (;;) {
+      const now = epoch;
+      const anew = begun !== now;
+      const before = anew ? new Set<string>() : ids;
+      const given = new Set<string>();
+      const fresh = (parts: readonly Part[]): Part[] =>
+        parts
+          .map((p) => only(p, (at) => !before.has(p.tile.ids[at] as string)))
+          .filter((p) => {
+            for (const at of p.rows) given.add(p.tile.ids[at] as string);
+            return p.rows.length > 0 || p.closed !== undefined;
+          });
+      const found = await read({
+        parts: async (...asked) => fresh(await log.parts(...asked)),
+        partsOf: async (asked) => fresh(await log.partsOf(asked)),
+        scan: async (s) => (await log.scan(s)).filter((r) => !before.has(r.id)),
+      });
+      if (epoch !== now) continue;
+      for (const id of given) before.add(id);
+      [ids, begun] = [before, now];
+      return { ...found, anew };
+    }
+  };
+  return {
+    next: () => {
+      const mine = last.then(step);
+      last = mine.catch(() => undefined);
+      return mine;
+    },
+  };
 }
 
 function unseen(name: string, parts: readonly Part[], seen: Seen | null): readonly Part[] {

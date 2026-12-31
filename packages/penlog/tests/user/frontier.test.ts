@@ -7,7 +7,7 @@ import { SealedLog } from '../../src/kernel/sealed.ts';
 import { signerOf } from '../../src/kernel/signed.ts';
 import { memoryVault } from '../../src/kernel/vault.ts';
 import { csvOf, exported, flatFrontier, type Flat } from '../../src/user/frontier.ts';
-import plans from './plans.json' with { type: 'json' };
+import plans from './plans.json';
 import { TABLES } from '../../src/user/queries.ts';
 import { Sql, type PlanEngine } from '../../src/user/sql.ts';
 import type { Table } from '../../src/user/table.ts';

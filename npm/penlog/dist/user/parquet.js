@@ -9,7 +9,7 @@
  */
 import { bytesToHex, sha256Bytes } from '@cosys/crypto';
 import { canonicalJson } from '@cosys/prismql';
-import { rowsOf } from './table.js';
+import { rowsOf } from './views.js';
 /** Thrift's compact protocol, as far as a Parquet footer needs it. */
 class Thrift {
     out = [];
