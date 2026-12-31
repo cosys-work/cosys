@@ -567,6 +567,35 @@ export type {
 export { actsForAccount, foldInstalls, signInstallRow, verifyInstallRow } from './account/installs.ts';
 export { foldRotations, signedInChain, signRotation, verifyRotation } from './account/rotation.ts';
 export type { RotationChain, RotationFields, RotationRow } from './account/rotation.ts';
+// Her guardians vouch for a new key when the old one is lost (the patient app's ADR-03 S11b): her
+// guardian list, a recovery with the guardians' vouches, a refusal by the lost key, and her chain
+// with rotations and the recoveries that stand.
+export {
+  DEFAULT_WAIT_DAYS,
+  foldChain,
+  listInForce,
+  MAX_GUARDIANS,
+  MIN_WAIT_DAYS,
+  recoveryStanding,
+  signGuardianList,
+  signRecovery,
+  signRefusal,
+  signVouch,
+  verifyGuardianList,
+  verifyRecoveryClaim,
+  verifyRefusal,
+  verifyVouch,
+  withVouch,
+} from './account/guardians.ts';
+export type {
+  GuardianList,
+  GuardianListFields,
+  Recovery,
+  RecoveryFields,
+  RecoveryStanding,
+  Refusal,
+  Vouch,
+} from './account/guardians.ts';
 export type { Install, InstallKind, InstallRow } from './account/installs.ts';
 // PLAN M61-10 (ADR-37 §12 T1 as corrected): which nep authors write the account's rows on topics,
 // a join per device and a retire with a cutoff per log, folded the same in any order.
