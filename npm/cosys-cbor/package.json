@@ -1,6 +1,6 @@
 {
   "name": "@cosys/cbor",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Deterministic CBOR for TypeScript, from CBOR.js, with types.",
   "ring": [
     "MA"

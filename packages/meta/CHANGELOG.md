@@ -3,6 +3,15 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 1.1.2
+
+- **Security, `@cosys/mailbox`: the signing key is not printed at startup** (`main.ts`). When
+  `MAILBOX_SIGNING_KEY` held the key itself and not its path, the error repeated the key. A refused
+  setting is now named, and its value is never repeated. If you ever started the service that way, make
+  a new key pair.
+- `@cosys/peer`, `@cosys/mailbox`, `@cosys/bridge`: trimming the slashes at the end of a server's
+  address no longer slows down on a long run of them.
+
 ## 1.1.1
 
 - **`@cosys/record`: six clinic kinds in the kernel map** (`kernel-ops.ts`). `clinic:encounter`,
