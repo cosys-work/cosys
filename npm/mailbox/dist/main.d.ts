@@ -23,7 +23,10 @@ export interface MailboxConfig {
     readonly corsOrigins: readonly string[];
     readonly sweepMs: number;
 }
-/** Reads the settings, or throws an error that names every one that is missing or wrong. */
+/**
+ * Reads the settings, or throws an error that names every one that is missing or wrong. The error
+ * never holds a setting's value.
+ */
 export declare function readConfig(env: Readonly<Record<string, string | undefined>>): MailboxConfig;
 /** Starts the service and its sweep. */
 export declare function start(config: MailboxConfig): void;
