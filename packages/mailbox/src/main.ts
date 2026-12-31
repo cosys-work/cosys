@@ -31,6 +31,13 @@ export interface MailboxConfig {
   readonly sweepMs: number;
 }
 
+/** A server's address without the slashes at its end. A loop, as `/\/+$/` is slow on a long run of them. */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === '/') end -= 1;
+  return url.slice(0, end);
+}
+
 /**
  * Reads the settings, or throws an error that names every one that is missing or wrong. The error
  * never holds a setting's value.
@@ -59,7 +66,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): M
     }
   };
 
-  const couchUrl = need('MAILBOX_COUCH_URL').replace(/\/+$/, '');
+  const couchUrl = withoutTrailingSlashes(need('MAILBOX_COUCH_URL'));
   const couchAuth = need('MAILBOX_COUCH_AUTH');
   const keyFile = need('MAILBOX_SIGNING_KEY');
   const signingKeyPem =

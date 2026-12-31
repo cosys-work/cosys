@@ -1,3 +1,5 @@
+import { withoutTrailingSlashes } from '../server-url';
+
 /**
  * The mailbox's client: CouchDB reached with `fetch`, and nothing else.
  *
@@ -87,7 +89,7 @@ export class CouchClient {
 
   /** Trailing slashes are stripped from the database URL; the timeout defaults to 30 seconds. */
   constructor(options: CouchClientOptions) {
-    this.#database = options.database.replace(/\/+$/, '');
+    this.#database = withoutTrailingSlashes(options.database);
     this.#token = options.token;
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;

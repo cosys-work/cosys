@@ -3,6 +3,7 @@ import { verifyTransportCertificate } from './identity.js';
 import { environment } from './environment.js';
 import { OPERATOR_ID } from './operator-directory.js';
 import { verifyRotation } from './account/rotation.js';
+import { withoutTrailingSlashes } from './server-url.js';
 /**
  * Fields a record signed before 2026-10-30 may carry, which nothing reads any more (see the note
  * in `DirectoryRecord`). Kept in the signed bytes when present so such a record still verifies.
@@ -146,7 +147,7 @@ export class DirectoryError extends Error {
 }
 /** A client for the directory server: looks peers' records up and publishes this device's own. */
 export function createDirectoryClient(options) {
-    const server = options.server.replace(/\/+$/, '');
+    const server = withoutTrailingSlashes(options.server);
     const doFetch = options.fetch ?? globalThis.fetch;
     const timeoutMs = options.timeoutMs ?? 15_000;
     const maxAgeMs = options.maxAgeMs ?? 7 * 24 * 60 * 60 * 1000;
