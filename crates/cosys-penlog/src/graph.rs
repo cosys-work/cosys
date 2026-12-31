@@ -28,7 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::log::{Log, LogError, Scan};
+use crate::log::{Log, LogError, Past, Row, Scan};
 use crate::signed::{ATTEST, COMMITMENT, KEY_MOVE, SIGNATURE};
 
 /// Which way to go from a record.
@@ -52,8 +52,17 @@ pub struct Graph {
 impl Graph {
     /// Reads the whole log. Its own records of keys, signatures and commitments are left out.
     pub fn of(log: &Log) -> Result<Graph, LogError> {
+        Ok(Graph::from_rows(log.scan(&Scan::default())?))
+    }
+
+    /// Reads the log as it stood at a point (`Log::as_of`).
+    pub fn as_of(past: &Past) -> Result<Graph, LogError> {
+        Ok(Graph::from_rows(past.scan(&Scan::default())?))
+    }
+
+    fn from_rows(rows: Vec<Row>) -> Graph {
         let mut graph = Graph::default();
-        for row in log.scan(&Scan::default())? {
+        for row in rows {
             let r = row.record;
             if [KEY_MOVE, SIGNATURE, COMMITMENT, ATTEST].contains(&r.concept.as_str()) {
                 continue;
@@ -63,7 +72,7 @@ impl Graph {
         }
         graph.links.sort();
         graph.links.dedup();
-        Ok(graph)
+        graph
     }
 
     /// Every link on every path from these records: why they are so, or going in, what they affect. With `roles`,

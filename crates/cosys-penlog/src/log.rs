@@ -3,30 +3,34 @@
 //! `@cosys/penlog`, so both languages destroy the same keys on the same records.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
 use crate::engine::{lock, Engine, EngineError};
 use crate::record::{Record, Relation};
-use crate::index::{About, Index, MemoryIndex};
+use crate::index::{About, Arrival, Index, Layers, MemoryIndex};
 use crate::interest::{covers, lack, Interest, Lack};
 use crate::remote::{Remote, Source, Tail, Takes};
 use crate::sealed::{open_stored, seal_all, Draft, Error, Key, Opened};
-use crate::signed::{check_all, hex, is_open, move_keys, sign_commitment, KeyMove, Kind, Refusal, Signer, KEY_MOVE, SIGNATURE};
-use crate::store::{Among, Store, MOST_BYTES};
+use crate::signed::{check_all, hex, is_open, move_keys, on_all_cores, sign_commitment, KeyMove, Kind, Refusal, Signer, KEY_MOVE, SIGNATURE};
+use crate::store::{Among, Store, Wrote, MOST_BYTES};
 use crate::tile::{Tile, TileError};
 use crate::vault::{Keys, Vault, VaultError};
 
 /// The role of a ref to the record that this one was made from. A move or a redaction of that one reaches it.
 pub const MADE_FROM: &str = "made-from";
-const SUPERSEDES: &str = "supersedes";
+pub(crate) const SUPERSEDES: &str = "supersedes";
 /// How many tiles that came from elsewhere share a write, at most.
 const TAKEN_AT_ONCE: usize = 256;
 /// How many tiles are gone through at once, at most.
 const READ_AT_ONCE: usize = 8;
 /// How many writes an index takes in at once, at most.
 const INDEXED_AT_ONCE: u64 = 500;
+/// How many records the index has in memory alone, at most, before a save sends them to the kept one.
+const EPOCH: usize = 16_384;
+/// With this many a save waits, since the disk does not keep up.
+const MOST_WAITING: usize = 4 * EPOCH;
 /// How many keys are made ahead of their records, at most.
 const SPARES: usize = 64;
 /// Where the index keeps the records whose content the door does not accept. No read asks it for the empty entity.
@@ -417,10 +421,34 @@ pub struct Log {
     spares: Mutex<Spares>,
 }
 
+/// What `Log::latest_since` gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Latest {
+    /// The number to ask with next.
+    pub up_to: u64,
+    /// By entity.
+    pub entities: BTreeMap<String, Heads>,
+    /// Records that came or changed and cannot be read here. Whoever shows one of them asks again for the entity it was about.
+    pub closed: Vec<String>,
+}
+
+/// The records that this one says it replaces.
+fn replaced_by(r: &Record) -> Vec<String> {
+    r.refs.iter().filter(|x| x.role == SUPERSEDES).map(|x| x.target.clone()).collect()
+}
+
 /// The index, and the number of the last write that it has taken in, once we have looked.
 struct Indexed {
-    index: Box<dyn Index>,
+    index: Layers,
     at: Option<u64>,
+}
+
+/// What the index has in memory is kept, so that the next read after opening does not wait. When this fails or is never
+/// reached, the log tells the index again.
+impl Drop for Log {
+    fn drop(&mut self) {
+        let _ = self.keep(&mut lock(&self.index));
+    }
 }
 
 impl Log {
@@ -461,7 +489,7 @@ impl Log {
     pub fn open_with(parts: Parts, index: Box<dyn Index>) -> Result<Log, LogError> {
         let Parts { engine, vault, door, signer, interest } = parts;
         let interest = interest.map(Interest::with_own);
-        let log = Log { interest, store: Store::new(engine), vault, door, signer, state: Mutex::default(), index: Mutex::new(Indexed { index, at: None }), spares: Mutex::default() };
+        let log = Log { interest, store: Store::new(engine), vault, door, signer, state: Mutex::default(), index: Mutex::new(Indexed { index: Layers::over(index), at: None }), spares: Mutex::default() };
         log.finish(&mut lock(&log.state))?;
         Ok(log)
     }
@@ -492,9 +520,12 @@ impl Log {
         let records = seal_all(&ready, signer)?;
         records.iter().try_for_each(|record| self.admit(record))?;
         // No move can name a record that was not there, so nobody has to look at it.
-        if self.store.append(&records)? == Some(state.at + 1) {
+        let n = self.store.append(&records)?;
+        if n.as_ref().is_some_and(|wrote| wrote.n == state.at + 1) {
             state.at += 1;
         }
+        let about = |(r, (draft, _)): (&Record, &(Draft, Key))| About { id: r.id.clone(), concept: r.concept.clone(), entities: vec![draft.entity.clone()], supersedes: replaced_by(r), came: 0 };
+        self.wrote(&state, n, || records.iter().zip(&ready).map(about).collect());
         Ok(records.into_iter().map(|r| r.id).collect())
     }
 
@@ -535,9 +566,11 @@ impl Log {
             self.admit(&signature)?;
             records.extend([open, signature]);
         }
-        self.store.append(&records)?;
+        let n = self.store.append(&records)?;
         let open: Vec<&Record> = records.iter().filter(|r| is_open(&r.concept)).collect();
         state.signed.extend(open.iter().map(|r| (r.author.clone(), r.id.clone())));
+        let about = |r: &&Record| About { id: r.id.clone(), concept: r.concept.clone(), entities: vec![r.entity.clone()], supersedes: replaced_by(r), came: 0 };
+        self.wrote(&state, n, || open.iter().map(about).collect());
         Ok(open.into_iter().map(|r| r.id.clone()).collect())
     }
 
@@ -623,8 +656,10 @@ impl Log {
         // The fact is written before the key goes. A power cut between the two leaves work to finish, and
         // never a record that cannot be read for no stated reason.
         if !moves.is_empty() {
-            self.store.append(&moves)?;
+            let n = self.store.append(&moves)?;
             self.catch_up(&mut state)?;
+            // The index has been told what they close, and knows no move.
+            self.wrote(&state, n, Vec::new);
         }
         Ok(out)
     }
@@ -877,11 +912,18 @@ impl Log {
     pub fn accept(&self, keys: &Keys) -> Result<Accepted, LogError> {
         let state = lock(&self.state);
         let mut record_of: BTreeMap<String, String> = BTreeMap::new();
+        // Most keys have the name of their record, which is then at hand already.
+        let mut records: HashMap<String, Record> = HashMap::new();
         for (step, r) in self.store.held(keys.keys().map(String::as_str))? {
-            let id = if r.concept == KEY_MOVE { moved_record(&r)? } else { r.id };
-            record_of.insert(step, id);
+            if r.concept == KEY_MOVE {
+                record_of.insert(step, moved_record(&r)?);
+            } else {
+                record_of.insert(step, r.id.clone());
+                records.insert(r.id.clone(), r);
+            }
         }
-        let records = self.store.held(record_of.values().map(String::as_str))?;
+        let others: Vec<&str> = record_of.values().map(String::as_str).filter(|id| !records.contains_key(*id)).collect();
+        records.extend(self.store.held(others.into_iter())?);
         let mut good = Keys::new();
         let mut out = Accepted::default();
         for (step, key) in keys {
@@ -1007,7 +1049,7 @@ impl Log {
     /// is closed in every snapshot too, and a key that came later opens what had already come.
     pub fn as_of(&self, point: Option<&str>) -> Result<Past<'_>, LogError> {
         let n = self.store.number_of(point)?.ok_or_else(|| LogError::NoSuchPoint(point.unwrap_or_default().to_owned()))?;
-        Ok(Past { log: self, among: self.store.came(0, n)?.into_iter().collect() })
+        Ok(Past { log: self, at: n, among: OnceLock::new() })
     }
 
     /// The latest rows of an entity in one concept: those held, less those that another names as replaced.
@@ -1016,10 +1058,14 @@ impl Log {
         self.heads_in(concept, entity, None)
     }
 
-    fn heads_in(&self, concept: &str, entity: &str, among: Among) -> Result<Heads, LogError> {
+    fn heads_in(&self, concept: &str, entity: &str, past: Option<&Past>) -> Result<Heads, LogError> {
         let state = lock(&self.state);
         let concepts = Some(vec![concept.to_owned()]);
-        let about = Scan { concepts: concepts.clone(), entities: Some(vec![entity.to_owned()]), ..Scan::default() };
+        // The index knows which those are, now and at any point. Of the log's own records every version is read.
+        let known = !entity.is_empty();
+        let ids = known.then(|| self.find_heads(&state, concept, entity, past.map(|past| past.at))).transpose()?;
+        let among = if known { None } else { past.map(Past::among).transpose()? };
+        let about = Scan { ids, concepts: concepts.clone(), entities: Some(vec![entity.to_owned()]), ..Scan::default() };
         let mut rows = self.rows(&state, &about, among)?;
         let replaced = |rows: &[Row]| -> HashSet<String> {
             let refs = rows.iter().flat_map(|row| &row.record.refs);
@@ -1032,11 +1078,36 @@ impl Log {
         for row in &rows {
             others.extend(self.store.pointing(&row.record.id, Some(SUPERSEDES))?);
         }
+        if let Some(past) = past.filter(|_| known) {
+            others = self.come_by(others, past.at)?;
+        }
         let mut closed = self.rows(&state, &Scan { ids: Some(others), concepts, ..Scan::default() }, among)?;
         closed.retain(|row| row.content != Content::Open);
         let doubted = replaced(&closed);
         let doubted: BTreeSet<String> = rows.iter().map(|row| row.record.id.clone()).filter(|id| doubted.contains(id)).collect();
         Ok(Heads { rows, doubted: doubted.into_iter().collect() })
+    }
+
+    /// The entities of a concept whose latest rows may have changed since a write, each with the latest it has now. A screen
+    /// that shows "the latest" asks this with the number it was given last, or 0 at first, and never reads a history.
+    pub fn latest_since(&self, at: u64, concept: &str) -> Result<Latest, LogError> {
+        let concepts = [concept.to_owned()];
+        let (up_to, rows) = self.rows_since(at, &concepts)?;
+        let mut entities = BTreeSet::new();
+        let (mut closed, mut under) = (Vec::new(), Vec::new());
+        for row in rows {
+            if row.content == Content::Open {
+                entities.insert(row.record.entity);
+            } else {
+                // Its entity cannot be read here. What it replaces may still tell.
+                under.extend(replaced_by(&row.record));
+                closed.push(row.record.id);
+            }
+        }
+        let old = self.scan(&Scan { ids: Some(under), concepts: Some(concepts.to_vec()), ..Scan::default() })?;
+        entities.extend(old.into_iter().filter(|row| row.content == Content::Open).map(|row| row.record.entity));
+        let entities = entities.into_iter().map(|entity| Ok((entity.clone(), self.heads(concept, &entity)?)));
+        Ok(Latest { up_to, entities: entities.collect::<Result<_, LogError>>()?, closed })
     }
 
     /// The number of the last write here. It belongs to this device and orders nothing between two.
@@ -1054,18 +1125,7 @@ impl Log {
             return Err(LogError::Ahead);
         }
         for n in at + 1..=last {
-            let (_, event) = self.store.event(n)?;
-            let mut ids: BTreeSet<String> = event.keys.into_iter().collect();
-            for tile in event.tiles {
-                for r in self.store.brought(&tile)? {
-                    // A move or a signature says something of another record, which is then looked at again.
-                    if r.concept == KEY_MOVE || r.concept == SIGNATURE {
-                        ids.extend(r.refs.into_iter().next().map(|x| x.target));
-                    } else {
-                        ids.insert(r.id);
-                    }
-                }
-            }
+            let mut ids = self.touched(n)?;
             // Each is told as it stands now, not as it stood then, so doing this again changes nothing and
             // what was redacted since is never shown on the way.
             let rows = self.rows(&state, &Scan { ids: Some(ids.iter().cloned().collect()), ..Scan::default() }, None)?;
@@ -1080,6 +1140,42 @@ impl Log {
             projection.apply(n, &changes).map_err(LogError::Projection)?;
         }
         Ok(last)
+    }
+
+    /// The records that a write brought or says something of.
+    fn touched(&self, n: u64) -> Result<BTreeSet<String>, LogError> {
+        let (_, event) = self.store.event(n)?;
+        let mut ids: BTreeSet<String> = event.keys.into_iter().collect();
+        for tile in event.tiles {
+            for r in self.store.brought(&tile)? {
+                // A move or a signature says something of another record, which is then looked at again.
+                if r.concept == KEY_MOVE || r.concept == SIGNATURE {
+                    ids.extend(r.refs.into_iter().next().map(|x| x.target));
+                } else {
+                    ids.insert(r.id);
+                }
+            }
+        }
+        Ok(ids)
+    }
+
+    /// The records of these concepts that the writes after a number brought or say something of, each as it stands
+    /// now, with the number of the last write.
+    pub(crate) fn rows_since(&self, at: u64, concepts: &[String]) -> Result<(u64, Vec<Row>), LogError> {
+        let state = lock(&self.state);
+        let last = self.store.last()?;
+        if at > last {
+            return Err(LogError::Ahead);
+        }
+        let mut s = Scan { concepts: Some(concepts.to_vec()), ..Scan::default() };
+        if at > 0 {
+            let mut ids = BTreeSet::new();
+            for n in at + 1..=last {
+                ids.append(&mut self.touched(n)?);
+            }
+            s.ids = Some(ids.into_iter().collect());
+        }
+        Ok((last, self.rows(&state, &s, None)?))
     }
 
     fn rows(&self, state: &State, s: &Scan, among: Among) -> Result<Vec<Row>, LogError> {
@@ -1139,22 +1235,105 @@ impl Log {
     /// The records that may be about one of these entities.
     fn find(&self, state: &State, concepts: Option<&[String]>, entities: &[String]) -> Result<Vec<String>, LogError> {
         let mut indexed = lock(&self.index);
-        self.bring(state, &mut indexed)?;
+        self.bring(state, &mut indexed, self.store.last()?)?;
         let mut out = BTreeSet::new();
         for entity in entities {
             let each: Vec<Option<&str>> = concepts.map_or(vec![None], |c| c.iter().map(|c| Some(c.as_str())).collect());
             for concept in each {
-                out.extend(indexed.index.find(concept, entity).map_err(LogError::Index)?);
+                out.extend(indexed.index.find(concept, entity, None).map_err(LogError::Index)?);
                 // A later version of the app may read what the one that made the index did not.
-                out.extend(indexed.index.find(concept, UNREAD).map_err(LogError::Index)?);
+                out.extend(indexed.index.find(concept, UNREAD, None).map_err(LogError::Index)?);
             }
         }
         Ok(out.into_iter().collect())
     }
 
-    /// Brings the index up to the last write.
-    fn bring(&self, state: &State, indexed: &mut Indexed) -> Result<(), LogError> {
-        let last = self.store.last()?;
+    /// The records that may be the latest of this entity, or that may have been when the write `at` had come.
+    fn find_heads(&self, state: &State, concept: &str, entity: &str, at: Option<u64>) -> Result<Vec<String>, LogError> {
+        let mut indexed = lock(&self.index);
+        self.bring(state, &mut indexed, self.store.last()?)?;
+        let mut out = indexed.index.heads(concept, entity, at).map_err(LogError::Index)?;
+        // One of these may be read by now, and be a version or replace one. What replaces it may be known already.
+        let mut unread = indexed.index.find(Some(concept), UNREAD, at).map_err(LogError::Index)?;
+        let replaced = indexed.index.replaced(concept, entity, &unread, at).map_err(LogError::Index)?;
+        unread.retain(|id| !replaced.contains(id));
+        out.extend(unread);
+        Ok(out)
+    }
+
+    /// Those of these records that had come by a write. The index has to be up to date.
+    fn come_by(&self, ids: Vec<String>, at: u64) -> Result<Vec<String>, LogError> {
+        let came = self.numbers(&lock(&self.index), ids.iter().map(String::as_str))?;
+        Ok(ids.into_iter().filter(|id| came.get(id).is_some_and(|n| *n <= at)).collect())
+    }
+
+    /// The number of the write that brought each of these records. One is left out when the index has not come to it.
+    fn numbers<'i>(&self, indexed: &Indexed, ids: impl Iterator<Item = &'i str>) -> Result<HashMap<String, u64>, LogError> {
+        let (ids, tiles): (Vec<String>, Vec<String>) = self.store.tiles_of(ids)?.into_iter().unzip();
+        let came = indexed.index.came(&tiles).map_err(LogError::Index)?;
+        Ok(ids.into_iter().zip(came).filter_map(|(id, n)| Some((id, n?))).collect())
+    }
+
+    /// Tells the index of a write that was made here, so that no reader has to wait while it catches up. It is a shortcut:
+    /// when the index is further behind, or fails, a read or `warm` brings it up.
+    fn wrote(&self, state: &State, wrote: Option<Wrote>, about: impl FnOnce() -> Vec<About>) {
+        let Some(Wrote { n, tiles, records }) = wrote else { return };
+        let mut indexed = lock(&self.index);
+        if self.reached(&mut indexed).ok() != Some(n - 1) {
+            return;
+        }
+        let mut about = about();
+        // The first write takes in what a log from before numbers held, and a commitment may have been held already.
+        let more = n == 1 && self.store.event(1).map_or(true, |(_, event)| event.tiles.len() != tiles.len());
+        if more || records < about.len() {
+            let _ = self.bring(state, &mut indexed, n);
+            return;
+        }
+        about.iter_mut().for_each(|about| about.came = n);
+        let tiles: Vec<Arrival> = tiles.into_iter().map(|tile| (tile, n)).collect();
+        if indexed.index.note(&about, &tiles).is_err() {
+            return;
+        }
+        indexed.at = Some(n);
+        let _ = self.send(&mut indexed);
+    }
+
+    /// Sends what the index has in memory to the kept one when it is much. Nobody waits for the last that was sent, unless
+    /// records come faster than the disk takes them.
+    fn send(&self, indexed: &mut Indexed) -> Result<(), LogError> {
+        let waiting = indexed.index.waiting();
+        match indexed.at {
+            Some(at) if waiting >= EPOCH && (!indexed.index.is_moving() || waiting >= MOST_WAITING) => {
+                indexed.index.send(self.store.event(at)?.0).map_err(LogError::Index)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Moves what the index has in memory to the kept one.
+    fn keep(&self, indexed: &mut Indexed) -> Result<(), LogError> {
+        indexed.index.finish().map_err(LogError::Index)?;
+        match indexed.at {
+            Some(at) if indexed.index.waiting() > 0 => indexed.index.keep(&self.store.event(at)?.0).map_err(LogError::Index),
+            _ => Ok(()),
+        }
+    }
+
+    /// Does a part of what the first read of an entity would otherwise wait for, and says whether more is left. Call it
+    /// in the background until it says no: after installing, restoring or pulling, and whenever the app is idle. Saves and
+    /// reads go between two calls. What it did is kept, so it may be stopped at any time.
+    pub fn warm(&self) -> Result<bool, LogError> {
+        let state = lock(&self.state);
+        let mut indexed = lock(&self.index);
+        self.keep(&mut indexed)?;
+        let to = self.store.last()?.min(self.reached(&mut indexed)? + INDEXED_AT_ONCE);
+        self.bring(&state, &mut indexed, to)?;
+        self.keep(&mut indexed)?;
+        Ok(to < self.store.last()?)
+    }
+
+    /// The number of the last write that the index has.
+    fn reached(&self, indexed: &mut Indexed) -> Result<u64, LogError> {
         let at = match indexed.at {
             Some(at) => at,
             None => match self.store.number_of(indexed.index.point().map_err(LogError::Index)?.as_deref())? {
@@ -1167,13 +1346,19 @@ impl Log {
             },
         };
         indexed.at = Some(at);
+        Ok(at)
+    }
+
+    /// Brings the index up to this write, in memory, so that whoever asks does not wait for the disk.
+    fn bring(&self, state: &State, indexed: &mut Indexed, last: u64) -> Result<(), LogError> {
+        let at = self.reached(indexed)?;
         for from in (at..last).step_by(INDEXED_AT_ONCE as usize) {
             let to = last.min(from + INDEXED_AT_ONCE);
             let mut ids = BTreeSet::new();
-            let mut point = None;
+            let mut arrived: Vec<Arrival> = Vec::new();
             for n in from + 1..=to {
-                let (here, event) = self.store.event(n)?;
-                point = Some(here);
+                let (_, event) = self.store.event(n)?;
+                arrived.extend(event.tiles.iter().map(|tile| (tile.clone(), n)));
                 ids.extend(event.keys);
                 for tiles in event.tiles.chunks(READ_AT_ONCE) {
                     for r in self.store.load(tiles)?.iter().flat_map(|tile| &tile.records) {
@@ -1184,22 +1369,38 @@ impl Log {
                     }
                 }
             }
-            let about = self.about(state, ids.iter().map(String::as_str))?;
-            indexed.index.learn(point.as_deref(), &about).map_err(LogError::Index)?;
+            let about = self.about(state, indexed, &arrived, ids.iter().map(String::as_str))?;
+            // What closed may be in the kept one from before, and goes from there at once.
+            let (gone, about): (Vec<About>, Vec<About>) = about.into_iter().partition(|about| state.redacted.contains_key(&about.id));
+            if !gone.is_empty() {
+                indexed.index.learn(None, &gone, &[]).map_err(LogError::Index)?;
+            }
+            indexed.index.note(&about, &arrived).map_err(LogError::Index)?;
             indexed.at = Some(to);
+            self.send(indexed)?;
         }
         Ok(())
     }
 
-    /// What the index is to hold of these records, as they can be read now.
-    fn about<'i>(&self, state: &State, ids: impl Iterator<Item = &'i str>) -> Result<Vec<About>, LogError> {
+    /// What the index is to hold of these records, as they can be read now. Nothing yet of one that neither these tiles nor
+    /// any before them brought: the index is told of it when it comes to that write.
+    fn about<'i>(&self, state: &State, indexed: &Indexed, arrived: &[Arrival], ids: impl Iterator<Item = &'i str>) -> Result<Vec<About>, LogError> {
         // Nothing can be read of what was redacted, so it is not looked for.
         let (gone, ids): (Vec<&str>, Vec<&str>) = ids.partition(|id| state.redacted.contains_key(*id));
-        let gone = gone.into_iter().map(|id| About { id: id.to_owned(), concept: String::new(), entities: Vec::new() });
+        let gone = gone.into_iter().map(|id| About { id: id.to_owned(), concept: String::new(), entities: Vec::new(), supersedes: Vec::new(), came: 0 });
+        let mut came = self.numbers(indexed, ids.iter().copied())?;
+        let here: HashMap<&str, u64> = arrived.iter().map(|(tile, n)| (tile.as_str(), *n)).collect();
+        if !here.is_empty() {
+            let tiles = self.store.tiles_of(ids.iter().copied())?;
+            came.extend(tiles.into_iter().filter_map(|(id, tile)| Some((id, *here.get(tile.as_str())?))));
+        }
         let records = self.store.held(ids.into_iter())?;
         let places: Vec<String> = records.keys().flat_map(|id| state.places(id)).collect();
         let keys = self.held_keys(&places, records.values())?;
         let entities = |r: &Record| -> Vec<String> {
+            if !came.contains_key(&r.id) {
+                return Vec::new();
+            }
             if is_open(&r.concept) {
                 return vec![r.entity.clone()];
             }
@@ -1208,7 +1409,12 @@ impl Log {
             };
             vec![self.door.content(&r.concept, opened).map_or(UNREAD.to_owned(), |read| read.entity)]
         };
-        Ok(records.into_values().map(|r| About { entities: entities(&r), id: r.id, concept: r.concept }).chain(gone).collect())
+        let records: Vec<Record> = records.into_values().collect();
+        let entities = on_all_cores(&records, entities);
+        let known = records.into_iter().zip(entities).map(|(r, entities)| {
+            About { entities, supersedes: replaced_by(&r), came: came.get(&r.id).copied().unwrap_or(0), id: r.id, concept: r.concept }
+        });
+        Ok(known.chain(gone).collect())
     }
 
     // Custody.
@@ -1336,8 +1542,9 @@ impl Log {
         // for all that ever closed, in case it was cut short.
         let mut closed = all.keys().filter(|id| state.redacted.contains_key(*id) || state.moved.contains_key(*id)).peekable();
         let forgotten = if closed.peek().is_some() {
-            self.about(state, closed.map(String::as_str))
-                .and_then(|about| lock(&self.index).index.learn(None, &about).map_err(LogError::Index))
+            let mut indexed = lock(&self.index);
+            self.about(state, &indexed, &[], closed.map(String::as_str))
+                .and_then(|about| indexed.index.learn(None, &about, &[]).map_err(LogError::Index))
         } else {
             Ok(())
         };
@@ -1390,23 +1597,33 @@ impl Log {
 /// The log as it stood at a point (`Log::as_of`). Writing to the log and cutting it change nothing here.
 pub struct Past<'l> {
     log: &'l Log,
-    among: HashSet<String>,
+    at: u64,
+    /// The tiles that had come by then, once somebody needs them all.
+    among: OnceLock<HashSet<String>>,
 }
 
 impl Past<'_> {
-    pub fn scan(&self, s: &Scan) -> Result<Vec<Row>, LogError> {
-        self.log.rows(&lock(&self.log.state), s, Some(&self.among))
+    fn among(&self) -> Result<&HashSet<String>, LogError> {
+        if let Some(among) = self.among.get() {
+            return Ok(among);
+        }
+        let came = self.log.store.came(0, self.at)?.into_iter().collect();
+        Ok(self.among.get_or_init(|| came))
     }
 
-    /// The rows that were the latest at that point.
+    pub fn scan(&self, s: &Scan) -> Result<Vec<Row>, LogError> {
+        self.log.rows(&lock(&self.log.state), s, Some(self.among()?))
+    }
+
+    /// The rows that were the latest at that point. It costs a few looks in the index, and not a pass over the versions.
     pub fn heads(&self, concept: &str, entity: &str) -> Result<Heads, LogError> {
-        self.log.heads_in(concept, entity, Some(&self.among))
+        self.log.heads_in(concept, entity, Some(self))
     }
 
     /// The ids of its records. Two devices are seldom one after the other, so what they held is ordered by
     /// which set contains which (`is_superset`), and never by a number.
     pub fn ids(&self) -> Result<BTreeSet<String>, LogError> {
-        let parts = self.log.store.parts(None, Some(&self.among))?;
+        let parts = self.log.store.parts(None, Some(self.among()?))?;
         Ok(parts.iter().flat_map(|(tile, rows)| rows.iter().map(|&at| tile.records[at].id.clone())).collect())
     }
 }
@@ -1537,15 +1754,15 @@ mod tests {
 
     /// Reads by entity against reads that open everything, in the log and in its past.
     fn reads_by_entity_are_those_of_a_whole_pass(log: &Log) {
-        let past = log.as_of(log.snapshots().unwrap().get("before").cloned().flatten().as_deref()).unwrap();
+        let last = log.last().unwrap();
+        let mut pasts = vec![log.as_of(log.snapshots().unwrap().get("before").cloned().flatten().as_deref()).unwrap()];
+        pasts.extend([last * 2 / 3].into_iter().filter(|n| *n > 0).map(|n| log.as_of(Some(&log.store.event(n).unwrap().0)).unwrap()));
         for (concept, entity) in [("note@1", "a"), ("note@1", "b"), ("other@1", "a"), ("other@1", "b"), ("note@1", "nobody")] {
             let concepts = Some(vec![concept.to_owned()]);
             let all = Scan { concepts: concepts.clone(), ..Scan::default() };
             let about = Scan { entities: Some(vec![entity.to_owned()]), ..all.clone() };
-            for (all, about, heads) in [
-                (log.scan(&all), log.scan(&about), log.heads(concept, entity)),
-                (past.scan(&all), past.scan(&about), past.heads(concept, entity)),
-            ] {
+            let read = pasts.iter().map(|past| (past.scan(&all), past.scan(&about), past.heads(concept, entity)));
+            for (all, about, heads) in std::iter::once((log.scan(&all), log.scan(&about), log.heads(concept, entity))).chain(read) {
                 let (all, about, heads) = (all.unwrap(), about.unwrap(), heads.unwrap());
                 let (mine, others): (Vec<Row>, Vec<Row>) =
                     all.into_iter().partition(|r| r.content == Content::Open && r.record.entity == entity);
@@ -1563,10 +1780,134 @@ mod tests {
         // It holds nothing of a record that is closed here.
         let index = lock(&log.index);
         for entity in ["a", "b"] {
-            let ids = index.index.find(None, entity).unwrap();
+            let ids = index.index.find(None, entity, None).unwrap();
             let rows = log.scan(&Scan { ids: Some(ids), ..Scan::default() }).unwrap();
             assert!(rows.iter().all(|r| r.content == Content::Open), "{rows:?}");
         }
+    }
+
+    /// A log in one process after another: its engine and vault stay, and so does the kept index.
+    fn opened(engine: &Arc<MemoryEngine>, vault: &Arc<MemoryVault>, file: &std::path::Path) -> Log {
+        let parts = Parts {
+            engine: Box::new(engine.clone()),
+            vault: Box::new(vault.clone()),
+            door: Box::new(Learns(Arc::default())),
+            signer: Some(Box::new(MemorySigner::from_secret([1; 32]))),
+            interest: None,
+        };
+        let kept = crate::index::SqlIndex::on(rusqlite::Connection::open(file).unwrap()).unwrap();
+        Log::open_with(parts, Box::new(kept)).unwrap()
+    }
+
+    #[test]
+    fn a_save_tells_the_index_and_closing_keeps_it() {
+        let (engine, vault, folder) = (Arc::default(), Arc::default(), tempfile::tempdir().unwrap());
+        let file = folder.path().join("index.db");
+        let of = |entity: &str, stamp| Draft { concept: "note@1".into(), stamp, entity: entity.into(), refs: vec![], body: json!(stamp) };
+        let level = |log: &Log| lock(&log.index).at == Some(log.last().unwrap());
+        let kept = |log: &Log| log.store.number_of(lock(&log.index).index.point().unwrap().as_deref()).unwrap();
+        let count = |log: &Log, entity: &str| log.heads("note@1", entity).unwrap().rows.len();
+
+        let log = opened(&engine, &vault, &file);
+        let ids: Vec<String> = (0..5).flat_map(|n| log.append(&[of("a", n), of("b", n)]).unwrap()).collect();
+        // Before anybody read. A redaction reaches what is in memory alone.
+        assert!(level(&log));
+        assert_eq!((kept(&log), lock(&log.index).index.waiting()), (Some(0), 10));
+        log.redact(&ids[..1], 9).unwrap();
+        assert!(level(&log));
+        assert_eq!(lock(&log.index).index.waiting(), 9);
+        assert_eq!((count(&log, "a"), count(&log, "b")), (4, 5));
+        drop(log);
+
+        let log = opened(&engine, &vault, &file);
+        assert_eq!(kept(&log), Some(6));
+        assert_eq!((count(&log, "a"), count(&log, "b")), (4, 5));
+        log.append(&[of("a", 6)]).unwrap();
+        // The program is killed: what was in memory alone is gone, and the log tells it again.
+        std::mem::forget(log);
+        let log = opened(&engine, &vault, &file);
+        assert_eq!((kept(&log), log.last().unwrap()), (Some(6), 7));
+        assert!(!log.warm().unwrap());
+        assert_eq!((kept(&log), count(&log, "a")), (Some(7), 5));
+        // A write with nothing for the index to hold is not read again either.
+        log.redact(&ids[2..3], 10).unwrap();
+        assert!(!log.warm().unwrap());
+        assert_eq!((kept(&log), count(&log, "a")), (Some(8), 4));
+        // An epoch ends by itself.
+        let many: Vec<Draft> = (0..EPOCH as i64).map(|n| of("c", n)).collect();
+        log.append(&many).unwrap();
+        assert_eq!(count(&log, "c"), EPOCH);
+        lock(&log.index).index.finish().unwrap();
+        assert_eq!((kept(&log), lock(&log.index).index.waiting()), (Some(9), 0));
+        assert_eq!(count(&log, "c"), EPOCH);
+    }
+
+    /// Reads `odd` bodies only once it has learned to, as a later version of the app would.
+    struct Newer(Arc<AtomicBool>);
+    impl Door for Newer {
+        fn may_write(&self, _: &Record) -> Verdict {
+            Verdict::Yes
+        }
+        fn content(&self, _: &str, content: Opened) -> Result<Opened, String> {
+            if content.body == json!("odd") && !self.0.load(Ordering::Relaxed) { Err("odd".into()) } else { Ok(content) }
+        }
+    }
+
+    #[test]
+    fn a_version_that_can_be_read_later_takes_its_place_among_the_latest() {
+        let device = |n: u8, knows: &Arc<AtomicBool>| {
+            let parts = Parts {
+                engine: Box::new(MemoryEngine::default()),
+                vault: Box::new(MemoryVault::default()),
+                door: Box::new(Newer(knows.clone())),
+                signer: Some(Box::new(MemorySigner::from_secret([n; 32]))),
+                interest: None,
+            };
+            Log::open_with(parts, Box::new(crate::index::SqlIndex::on(rusqlite::Connection::open_in_memory().unwrap()).unwrap())).unwrap()
+        };
+        let (new, learned) = (device(1, &Arc::new(AtomicBool::new(true))), Arc::new(AtomicBool::new(false)));
+        let old = device(2, &learned);
+        let add = |body: &str, over: Option<&String>| {
+            let refs = over.map(|id| (SUPERSEDES, id.as_str()).into()).into_iter().collect();
+            new.append(&[Draft { concept: "note@1".into(), stamp: 1, entity: "a".into(), refs, body: json!(body) }]).unwrap().remove(0)
+        };
+        let first = add("odd", None);
+        let second = add("plain", Some(&first));
+        let third = add("plain", Some(&second));
+        let fourth = add("odd", Some(&third));
+        let remote = MemoryRemote::default();
+        new.push(&remote).unwrap();
+        old.pull(&remote, None).unwrap();
+        old.accept(&new.keys(&[first, second, third.clone(), fourth.clone()]).unwrap()).unwrap();
+        let latest = || old.heads("note@1", "a").unwrap().rows.into_iter().map(|row| row.record.id).collect::<Vec<_>>();
+        assert_eq!(latest(), [third]);
+        learned.store(true, Ordering::Relaxed);
+        assert_eq!(latest(), [fourth]);
+    }
+
+    #[test]
+    fn the_latest_since_a_write_names_what_changed_and_nothing_else() {
+        let log = opened(&Arc::default(), &Arc::default(), &tempfile::tempdir().unwrap().path().join("index.db"));
+        let add = |entity: &str, over: &[&String]| {
+            let refs = over.iter().map(|id| (SUPERSEDES, id.as_str()).into()).collect();
+            log.append(&[Draft { concept: "note@1".into(), stamp: 1, entity: entity.into(), refs, body: json!(1) }]).unwrap().remove(0)
+        };
+        let shown = |latest: &Latest| -> Vec<(String, Vec<String>)> {
+            latest.entities.iter().map(|(entity, heads)| (entity.clone(), heads.rows.iter().map(|r| r.record.id.clone()).collect())).collect()
+        };
+        let (a, b) = (add("a", &[]), add("b", &[]));
+        let first = log.latest_since(0, "note@1").unwrap();
+        assert_eq!(shown(&first), [("a".into(), vec![a.clone()]), ("b".into(), vec![b])]);
+        assert_eq!(log.latest_since(first.up_to, "note@1").unwrap(), Latest { up_to: first.up_to, entities: BTreeMap::new(), closed: vec![] });
+        let over = add("a", &[&a]);
+        let second = log.latest_since(first.up_to, "note@1").unwrap();
+        assert_eq!(shown(&second), [("a".into(), vec![over.clone()])]);
+        assert!(log.latest_since(second.up_to, "other@1").unwrap().entities.is_empty());
+        // A redacted version tells of its entity by what it replaced, which is the latest again.
+        log.redact(std::slice::from_ref(&over), 2).unwrap();
+        let third = log.latest_since(second.up_to, "note@1").unwrap();
+        assert_eq!((shown(&third), third.closed), (vec![("a".into(), vec![a])], vec![over]));
+        assert_eq!(log.latest_since(third.up_to + 1, "note@1"), Err(LogError::Ahead));
     }
 
     /// Three devices write, move and pull at random. Gives how often a move was held that did not count yet.
@@ -1616,6 +1957,10 @@ mod tests {
                 devices.iter().for_each(|(log, ..)| drop(log.snapshot("before").unwrap()));
             }
             let (log, _, _, known) = &devices[dice.below(3)];
+            // The index may be brought up at any time, and answers the same.
+            if dice.below(4) == 0 {
+                assert!(!log.warm().unwrap());
+            }
             match dice.below(6) {
                 0 if ids.len() < 9 => {
                     let entity = ["a", "b"][dice.below(2)].to_owned();

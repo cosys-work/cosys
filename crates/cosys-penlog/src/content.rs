@@ -50,7 +50,7 @@ fn unpacked(kind: &str, bytes: &[u8]) -> Option<Vec<Value>> {
 }
 
 /// A number as `serde_json` reads it from the text JavaScript writes: a whole one is no float.
-fn number(x: f64) -> Option<Value> {
+pub(crate) fn number(x: f64) -> Option<Value> {
     if x.trunc() != x || x.abs() >= 1e21 {
         return x.is_finite().then(|| x.into());
     }

@@ -67,6 +67,30 @@ fn a_redaction_or_a_closed_record_breaks_no_line() {
     assert_eq!(Graph::of(&bina).unwrap(), graph);
 }
 
+#[test]
+fn a_graph_as_of_a_point_holds_what_had_come_by_then() {
+    let ana = log(1);
+    let step = |n: i64, on: Option<&String>| Draft {
+        concept: "step@1".into(),
+        stamp: n,
+        entity: "e".into(),
+        refs: on.map(|id| (MADE_FROM, id.as_str()).into()).into_iter().collect(),
+        body: json!({ "n": n }),
+    };
+    let first = ana.append(&[step(0, None)]).unwrap().remove(0);
+    let second = ana.append(&[step(1, Some(&first))]).unwrap().remove(0);
+    let (then, point) = (Graph::of(&ana).unwrap(), ana.point().unwrap());
+    // Its stamp says that it came first. The log's own order decides.
+    let late = ana.append(&[step(-1, Some(&second))]).unwrap().remove(0);
+    ana.redact(&[second.clone()], 9).unwrap();
+    ana.cut("step@1").unwrap();
+    let past = Graph::as_of(&ana.as_of(point.as_deref()).unwrap()).unwrap();
+    assert_eq!(past, then);
+    assert_eq!(past.reach(&[&first], Way::In, None), BTreeSet::from([second.as_str()]));
+    let now = Graph::of(&ana).unwrap();
+    assert_eq!(now.reach(&[&first], Way::In, None), BTreeSet::from([second.as_str(), late.as_str()]));
+}
+
 proptest! {
     #[test]
     fn ascent_reaches_what_a_walk_does(pairs in prop::collection::vec((0..12u8, 0..12u8), 0..30)) {

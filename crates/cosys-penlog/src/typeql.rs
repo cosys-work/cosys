@@ -50,9 +50,11 @@ use typeql::type_::{NamedType, NamedTypeAny, TypeRef, TypeRefAny};
 use typeql::value::{Literal, Sign, ValueLiteral};
 use typeql::Variable;
 
+use crate::columns::Columns;
 use crate::log::{Content, Log, LogError, Scan};
 use crate::record::Record;
 use crate::signed::{ATTEST, COMMITMENT, KEY_MOVE, SIGNATURE};
+use crate::views::View;
 
 /// Why a question was not answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -258,8 +260,11 @@ pub struct Facts {
     kinds: HashMap<Sym, Vec<At>>,
     roles: HashMap<Sym, usize>,
     having: HashMap<Sym, HashMap<Value, Vec<At>>>,
-    /// Records that are closed here.
-    closed: BTreeMap<String, Sym>,
+    /// Records that are closed here, by each kind that they are or would give rows of.
+    closed: BTreeSet<(String, Sym)>,
+    /// The kinds that are views. How many rows a closed record would give is not known, so to ask which there are is to
+    /// ask what it holds.
+    views: BTreeSet<Sym>,
 }
 
 impl Facts {
@@ -284,6 +289,24 @@ impl Facts {
             }
         }
         Ok(facts)
+    }
+
+    /// Adds the rows of a view as a kind of their own, called `name`: each column is what a row has, and
+    /// its `made-from` link names the record it comes from. So a question asks for points or cells, and not for how they
+    /// are stored. `may_read` says of a row what it says of a record in [`Facts::seen_by`], by its author and its entity.
+    pub fn add_view(&mut self, name: &str, columns: &Columns, view: &View, may_read: impl Fn(&Record) -> bool) {
+        let kind = self.sym(name_of(name));
+        self.views.insert(kind);
+        for row in columns.rows(name, view) {
+            if may_read(&row) {
+                self.add(&row, true);
+            }
+        }
+        for record in columns.closed(view) {
+            if may_read(&record) {
+                self.closed.insert((record.id, kind));
+            }
+        }
     }
 
     /// Adds one record. One that is not `open` gives its kind, its links and who wrote it when, and no more.
@@ -315,7 +338,7 @@ impl Facts {
                 }
             }
         } else {
-            self.closed.insert(record.id.clone(), kind);
+            self.closed.insert((record.id.clone(), kind));
         }
         let mut fields: Vec<(Sym, Value)> = fields.into_iter().map(|(name, value)| (self.sym(name), value)).collect();
         fields.sort();
@@ -1028,9 +1051,13 @@ impl<'f> Asking<'f> {
             }
         }
         let open: Vec<Name> = OPEN_TO_ALL.iter().filter_map(|x| self.facts.syms.get(*x)).map(|x| Name::Sym(*x)).chain([Name::Id]).collect();
+        let views: Vec<Sym> = self.facts.views.iter().copied().collect();
         for step in steps {
             match step {
+                Step::Isa(_, one_of) => self.reads.push(Some(views.iter().filter(|x| one_of.contains(x)).copied().collect())),
+                Step::IsaVar(of, _) | Step::Link { of, .. } if !kinds.contains_key(of) => self.reads.push(Some(views.clone())),
                 Step::Has { of, name, .. } if !matches!(name, Some(Some(x)) if open.contains(x)) => self.reads.push(kinds.get(of).cloned()),
+                Step::Has { of, .. } if !kinds.contains_key(of) => self.reads.push(Some(views.clone())),
                 Step::Not(steps) => self.note_reads(steps, &kinds),
                 Step::Or(branches) => branches.iter().for_each(|(steps, _)| self.note_reads(steps, &kinds)),
                 _ => {}

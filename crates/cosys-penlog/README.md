@@ -8,7 +8,7 @@ This crate reads and writes the same files as [`@cosys/penlog`](https://www.npmj
 
 ```toml
 [dependencies]
-cosys-penlog = { version = "0.2", features = ["sqlcipher"] }
+cosys-penlog = { version = "0.3", features = ["sqlcipher"] }
 ```
 
 ## What is in it
@@ -16,7 +16,11 @@ cosys-penlog = { version = "0.2", features = ["sqlcipher"] }
 - `Log` has one way in, and a door of yours that judges every record before it is written.
 - `Log::in_folder` opens an encrypted log and its vault of keys in a folder.
 - `log.sync` brings one person's devices level through a CouchDB or S3 mailbox that cannot read them.
+- `log.heads` gives the latest version of a thing, now or as of an earlier point, without reading the older ones. `log.latest_since` says what changed since a write, for a subscription.
+- `Columns` holds what records say in memory, by column. `series`, `vectors` and `arrays` read from it: windows over time, the nearest vectors, a slice of a grid.
 - `Graph` answers which records lead to which.
+
+The index learns of each record as it is saved, so the first question on the device that saved them does not wait for it. A device that has just synced makes its index at the first question, or before that if you call `log.warm()` until it returns `false`.
 
 ## Features
 
@@ -26,6 +30,10 @@ cosys-penlog = { version = "0.2", features = ["sqlcipher"] }
 | `rocksdb`   | RocksDB, under a layer that leaves only ciphertext on the disk.       |
 | `postgres`  | A Postgres on the same computer, under that layer too.                |
 | `typeql`    | Questions in TypeQL over a log, without TypeDB.                       |
+
+## From 0.2 to 0.3
+
+If you wrote an `Index` of your own, it has three more methods to answer, and two take a further argument. The log itself is stored as before.
 
 ## Before you keep sensitive records in it
 

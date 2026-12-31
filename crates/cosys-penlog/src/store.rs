@@ -35,6 +35,14 @@ pub(crate) struct Event {
     pub(crate) keys: Vec<String>,
 }
 
+/// A write that was made here.
+pub(crate) struct Wrote {
+    pub(crate) n: u64,
+    pub(crate) tiles: Vec<String>,
+    /// How many records it brought.
+    pub(crate) records: usize,
+}
+
 /// What this device worked out about a tile. Never taken from a remote.
 struct Meta {
     count: usize,
@@ -77,8 +85,8 @@ impl Store {
         tiles.for_each(|tile| cache.put(Arc::new(tile)));
     }
 
-    /// Adds records, all or none, and gives the number of the write. One already held is a no-op.
-    pub(crate) fn append(&self, records: &[Record]) -> Result<Option<u64>, LogError> {
+    /// Adds records, all or none, and says what was written. One already held is a no-op.
+    pub(crate) fn append(&self, records: &[Record]) -> Result<Option<Wrote>, LogError> {
         self.exclusive(|| {
             let mut fresh: BTreeMap<&str, &Record> = BTreeMap::new();
             let held = self.held(records.iter().map(|r| r.id.as_str()))?;
@@ -101,10 +109,11 @@ impl Store {
                 return Ok(None);
             }
             let n = self.last()? + 1;
-            entries.push(self.numbered(n, "tiles", names)?);
+            let brought = tiles.iter().map(|tile| tile.records.len()).sum();
+            entries.push(self.numbered(n, "tiles", names.clone())?);
             self.engine.write(&entries)?;
             self.remember(tiles.into_iter());
-            Ok(Some(n))
+            Ok(Some(Wrote { n, tiles: names, records: brought }))
         })
     }
 
@@ -378,6 +387,19 @@ impl Store {
             return Err(LogError::Damaged);
         }
         Ok(parts)
+    }
+
+    /// The tile that brought each of these records. One that is not held is left out.
+    pub(crate) fn tiles_of<'i>(&self, ids: impl Iterator<Item = &'i str>) -> Result<HashMap<String, String>, LogError> {
+        let ids: BTreeSet<&str> = ids.collect();
+        let keys: Vec<String> = ids.iter().map(|id| key(&["r", id])).collect();
+        let mut out = HashMap::new();
+        for (id, found) in ids.into_iter().zip(self.engine.read(&keys)?) {
+            if let Some(found) = found {
+                out.insert(id.to_owned(), parse(&found)?[0].as_str().ok_or(LogError::Damaged)?.to_owned());
+            }
+        }
+        Ok(out)
     }
 
     pub(crate) fn held<'i>(&self, ids: impl Iterator<Item = &'i str>) -> Result<HashMap<String, Record>, LogError> {
