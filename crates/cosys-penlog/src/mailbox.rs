@@ -113,12 +113,12 @@ impl<'k> Mailbox<'k> {
         Ok(self.sheets.open(OWNER, &held).is_some())
     }
 
-    fn put_sheet(&self, keys: &Keys) -> Result<(), LogError> {
+    fn put_sheet(&self, keys: &Keys) -> Result<String, LogError> {
         let sheet = write_sheet(keys).ok_or(LogError::Damaged)?;
         let name = self.name_of_sheet(&sheet);
         self.sheets.seal(&name, &sheet).and_then(|sealed| self.keeper.put(&name, &sealed)).map_err(LogError::Remote)?;
-        lock(&self.left).push(name);
-        Ok(())
+        lock(&self.left).push(name.clone());
+        Ok(name)
     }
     fn name_of_sheet(&self, sheet: &[u8]) -> String {
         format!("{SHEET}{}", self.sheets.name(&hex(&Sha256::digest(sheet))))
@@ -287,10 +287,12 @@ impl Log {
 
         let moves = self.moves();
         if read.untidy || moves != before.moves {
-            self.tidy(mailbox)?;
+            // What this device put there itself is not read again, unless a key in it was never taken.
+            out.reached.sheets.append(&mut self.tidy(mailbox)?);
         }
         out.sent = self.leave(mailbox)?;
-        out.reached.known.append(&mut lock(&mailbox.left));
+        let again: HashSet<&String> = out.reached.sheets.iter().collect();
+        out.reached.known.extend(std::mem::take(&mut *lock(&mailbox.left)).into_iter().filter(|name| !again.contains(name)));
         out.reached.moves = moves;
         out.reached.place = out.pulled.place.clone();
         Ok(out)
@@ -321,8 +323,10 @@ impl Log {
         Ok(whole)
     }
 
-    /// Takes every key that was redacted or has moved on out of the mailbox's sheets.
-    fn tidy(&self, mailbox: &Mailbox) -> Result<(), LogError> {
+    /// Takes every key that was redacted or has moved on out of the mailbox's sheets. Gives the sheets that it put there with
+    /// a key that is not held here: its record has not come, or the sheet came after this device had read the others.
+    fn tidy(&self, mailbox: &Mailbox) -> Result<Vec<String>, LogError> {
+        let mut again = Vec::new();
         for name in mailbox.all_sheets()? {
             let Some(Some(mut keys)) = mailbox.sheet(&name)? else { continue };
             let gone = self.gone(&keys.keys().cloned().collect::<Vec<_>>())?.gone;
@@ -334,11 +338,14 @@ impl Log {
             }
             // The smaller one first: stopped between the two, no key is lost, and the next call goes on.
             if !keys.is_empty() {
-                mailbox.put_sheet(&keys)?;
+                let smaller = mailbox.put_sheet(&keys)?;
+                if !self.holds_all(&keys)? {
+                    again.push(smaller);
+                }
             }
             mailbox.keeper.remove(&name).map_err(LogError::Remote)?;
         }
-        Ok(())
+        Ok(again)
     }
 
     /// Leaves the tiles that the mailbox lacks, each after the keys of its records, so that whoever finds the one

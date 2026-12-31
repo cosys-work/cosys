@@ -353,12 +353,24 @@ impl Store {
         Ok(self.engine.read(&[key(&["t", tile])])?.pop().flatten())
     }
 
+    /// Which records of each of these tiles came with it. The others another tile had brought.
+    pub(crate) fn brought_by(&self, tiles: &[String]) -> Result<Vec<Part>, LogError> {
+        let mut out = Vec::with_capacity(tiles.len());
+        for some in tiles.chunks(READ as usize) {
+            let tiles = self.load(some)?;
+            let names: Vec<String> = tiles.iter().map(|tile| key(&["m", &tile.records[0].concept, &tile.id])).collect();
+            for (tile, meta) in tiles.into_iter().zip(self.engine.read(&names)?) {
+                let rows = rows_of(&tile, &read_meta(&meta.ok_or(LogError::Damaged)?)?);
+                out.push((tile, rows));
+            }
+        }
+        Ok(out)
+    }
+
     /// The records a tile brought when it came.
     pub(crate) fn brought(&self, tile: &str) -> Result<Vec<Record>, LogError> {
-        let tile = self.load(&[tile.to_owned()])?.remove(0);
-        let name = key(&["m", &tile.records[0].concept, &tile.id]);
-        let meta = read_meta(&self.engine.read(&[name])?.pop().flatten().ok_or(LogError::Damaged)?)?;
-        Ok(rows_of(&tile, &meta).into_iter().map(|at| tile.records[at].clone()).collect())
+        let (tile, rows) = self.brought_by(&[tile.to_owned()])?.remove(0);
+        Ok(rows.into_iter().map(|at| tile.records[at].clone()).collect())
     }
 
     // Reading.

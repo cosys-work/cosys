@@ -14,7 +14,7 @@ use crate::interest::{covers, lack, Interest, Lack};
 use crate::remote::{Remote, Source, Tail, Takes};
 use crate::sealed::{open_stored, seal_all, Draft, Error, Key, Opened};
 use crate::signed::{check_all, hex, is_open, move_keys, on_all_cores, sign_commitment, KeyMove, Kind, Refusal, Signer, KEY_MOVE, SIGNATURE};
-use crate::store::{Among, Store, Wrote, MOST_BYTES};
+use crate::store::{Among, Part, Store, Wrote, MOST_BYTES};
 use crate::tile::{Tile, TileError};
 use crate::vault::{Keys, Vault, VaultError};
 
@@ -33,6 +33,8 @@ const EPOCH: usize = 16_384;
 const MOST_WAITING: usize = 4 * EPOCH;
 /// How many keys are made ahead of their records, at most.
 const SPARES: usize = 64;
+/// Of so many keys at most each is looked for under both of its names.
+const ASKED_BOTH_WAYS: usize = 200;
 /// Where the index keeps the records whose content the door does not accept. No read asks it for the empty entity.
 const UNREAD: &str = "";
 
@@ -547,12 +549,35 @@ impl Log {
     /// The keys held under these names, each given by the step it belongs to. `records` are those whose own key may be
     /// among them.
     fn held_keys<'r>(&self, steps: &[String], records: impl Iterator<Item = &'r Record>) -> Result<Keys, LogError> {
-        let own: HashMap<String, &str> = records.filter_map(|r| Some((made_name(r)?, r.id.as_str()))).collect();
         let asked: HashSet<&str> = steps.iter().map(String::as_str).collect();
-        let made = own.iter().filter(|(_, id)| asked.contains(*id)).map(|(name, _)| name);
-        let names: Vec<String> = steps.iter().chain(made).cloned().collect();
-        let held = self.vault.get(&names)?;
-        Ok(held.into_iter().map(|(name, key)| (own.get(&name).map_or(name, |id| (*id).to_owned()), key)).collect())
+        let own: HashMap<&str, &Record> = records.filter(|r| asked.contains(r.id.as_str())).map(|r| (r.id.as_str(), r)).collect();
+        let made = |steps: &[String]| -> HashMap<String, String> {
+            steps.iter().filter_map(|step| Some((made_name(own.get(step.as_str())?)?, step.clone()))).collect()
+        };
+        // Under the names they were made with, given by their steps.
+        let get_made = |names: HashMap<String, String>| -> Result<Keys, LogError> {
+            let held = self.vault.get(&names.keys().cloned().collect::<Vec<_>>())?;
+            Ok(held.into_iter().filter_map(|(name, key)| Some((names.get(&name)?.clone(), key))).collect())
+        };
+        // A record written here has its key under the name it was made with, and one that came has it under its own. Of many,
+        // most are alike, so the first few tell which name to ask for before the other.
+        let (first, rest) = steps.split_at(steps.len().min(ASKED_BOTH_WAYS));
+        let names = made(first);
+        let held = self.vault.get(&first.iter().chain(names.keys()).cloned().collect::<Vec<_>>())?;
+        let came = held.keys().filter(|name| !names.contains_key(*name)).count();
+        let mut out: Keys = held.into_iter().map(|(name, key)| (names.get(&name).cloned().unwrap_or(name), key)).collect();
+        if rest.is_empty() {
+            return Ok(out);
+        }
+        let left = |out: &Keys| -> Vec<String> { rest.iter().filter(|step| !out.contains_key(*step)).cloned().collect() };
+        if 2 * came >= out.len() {
+            out.extend(self.vault.get(rest)?);
+            out.extend(get_made(made(&left(&out)))?);
+        } else {
+            out.extend(get_made(made(rest))?);
+            out.extend(self.vault.get(&left(&out))?);
+        }
+        Ok(out)
     }
 
     /// Adds commitments or attestations, which are stored open, each with its author's signature.
@@ -970,6 +995,14 @@ impl Log {
         Ok(out)
     }
 
+    /// Whether the vault has every one of these keys.
+    pub(crate) fn holds_all(&self, keys: &Keys) -> Result<bool, LogError> {
+        let _state = lock(&self.state);
+        let steps: Vec<String> = keys.keys().cloned().collect();
+        let records = self.store.held(steps.iter().map(String::as_str))?;
+        Ok(self.held_keys(&steps, records.values())?.len() == steps.len())
+    }
+
     /// How many moves of keys, to nobody too, count here. It only grows.
     pub(crate) fn moves(&self) -> usize {
         lock(&self.state).moves
@@ -1354,22 +1387,18 @@ impl Log {
         let at = self.reached(indexed)?;
         for from in (at..last).step_by(INDEXED_AT_ONCE as usize) {
             let to = last.min(from + INDEXED_AT_ONCE);
-            let mut ids = BTreeSet::new();
+            let mut keys = BTreeSet::new();
             let mut arrived: Vec<Arrival> = Vec::new();
+            let mut brought = Vec::new();
             for n in from + 1..=to {
                 let (_, event) = self.store.event(n)?;
-                arrived.extend(event.tiles.iter().map(|tile| (tile.clone(), n)));
-                ids.extend(event.keys);
-                for tiles in event.tiles.chunks(READ_AT_ONCE) {
-                    for r in self.store.load(tiles)?.iter().flat_map(|tile| &tile.records) {
-                        // What a move or a signature closes is told to the index as it closes.
-                        if r.concept != KEY_MOVE && r.concept != SIGNATURE {
-                            ids.insert(r.id.clone());
-                        }
-                    }
+                keys.extend(event.keys);
+                for part in self.store.brought_by(&event.tiles)? {
+                    brought.push((part, n));
                 }
+                arrived.extend(event.tiles.into_iter().map(|tile| (tile, n)));
             }
-            let about = self.about(state, indexed, &arrived, ids.iter().map(String::as_str))?;
+            let about = self.about(state, indexed, brought, keys)?;
             // What closed may be in the kept one from before, and goes from there at once.
             let (gone, about): (Vec<About>, Vec<About>) = about.into_iter().partition(|about| state.redacted.contains_key(&about.id));
             if !gone.is_empty() {
@@ -1382,39 +1411,47 @@ impl Log {
         Ok(())
     }
 
-    /// What the index is to hold of these records, as they can be read now. Nothing yet of one that neither these tiles nor
-    /// any before them brought: the index is told of it when it comes to that write.
-    fn about<'i>(&self, state: &State, indexed: &Indexed, arrived: &[Arrival], ids: impl Iterator<Item = &'i str>) -> Result<Vec<About>, LogError> {
-        // Nothing can be read of what was redacted, so it is not looked for.
-        let (gone, ids): (Vec<&str>, Vec<&str>) = ids.partition(|id| state.redacted.contains_key(*id));
-        let gone = gone.into_iter().map(|id| About { id: id.to_owned(), concept: String::new(), entities: Vec::new(), supersedes: Vec::new(), came: 0 });
-        let mut came = self.numbers(indexed, ids.iter().copied())?;
-        let here: HashMap<&str, u64> = arrived.iter().map(|(tile, n)| (tile.as_str(), *n)).collect();
-        if !here.is_empty() {
-            let tiles = self.store.tiles_of(ids.iter().copied())?;
-            came.extend(tiles.into_iter().filter_map(|(id, tile)| Some((id, *here.get(tile.as_str())?))));
+    /// What the index is to hold of the records that these tiles brought, each with the number of its write, and of these others,
+    /// as they can be read now. Nothing yet of another that no tile brought so far: the index is told of it when it comes to that write.
+    fn about(&self, state: &State, indexed: &Indexed, brought: Vec<(Part, u64)>, mut others: BTreeSet<String>) -> Result<Vec<About>, LogError> {
+        let mut here: Vec<(&Record, Option<u64>)> = Vec::new();
+        for ((tile, rows), n) in &brought {
+            // What a move or a signature closes is told to the index as it closes.
+            here.extend(rows.iter().map(|&at| &tile.records[at]).filter(|r| r.concept != KEY_MOVE && r.concept != SIGNATURE).map(|r| (r, Some(*n))));
         }
-        let records = self.store.held(ids.into_iter())?;
-        let places: Vec<String> = records.keys().flat_map(|id| state.places(id)).collect();
-        let keys = self.held_keys(&places, records.values())?;
-        let entities = |r: &Record| -> Vec<String> {
-            if !came.contains_key(&r.id) {
-                return Vec::new();
+        if !others.is_empty() {
+            for (r, _) in &here {
+                others.remove(&r.id);
             }
-            if is_open(&r.concept) {
-                return vec![r.entity.clone()];
+        }
+        // Nothing can be read of what was redacted, so it is not looked for.
+        let forget = |id: String, concept: String| About { id, concept, entities: Vec::new(), supersedes: Vec::new(), came: 0 };
+        let (gone, others): (BTreeSet<String>, BTreeSet<String>) = others.into_iter().partition(|id| state.redacted.contains_key(id));
+        let places = self.store.places(others.iter().map(String::as_str), None)?;
+        let tiles: Vec<String> = places.iter().map(|(tile, _)| tile.id.clone()).collect();
+        let came = indexed.index.came(&tiles).map_err(LogError::Index)?;
+        for ((tile, rows), came) in places.iter().zip(came) {
+            here.extend(rows.iter().map(|&at| (&tile.records[at], came)));
+        }
+        let names: Vec<String> = here.iter().flat_map(|(r, _)| state.places(&r.id)).collect();
+        let keys = self.held_keys(&names, here.iter().map(|(r, _)| *r))?;
+        let about = |&(r, came): &(&Record, Option<u64>)| {
+            if state.redacted.contains_key(&r.id) {
+                return forget(r.id.clone(), r.concept.clone());
             }
-            let Some(opened) = state.places(&r.id).iter().find_map(|step| open_stored(r, keys.get(step)?).ok()) else {
-                return Vec::new();
+            let entities = match came {
+                None => Vec::new(),
+                Some(_) if is_open(&r.concept) => vec![r.entity.clone()],
+                Some(_) => {
+                    let opened = state.places(&r.id).iter().find_map(|step| open_stored(r, keys.get(step)?).ok());
+                    opened.map(|opened| self.door.content(&r.concept, opened).map_or(UNREAD.to_owned(), |read| read.entity)).into_iter().collect()
+                }
             };
-            vec![self.door.content(&r.concept, opened).map_or(UNREAD.to_owned(), |read| read.entity)]
+            About { id: r.id.clone(), concept: r.concept.clone(), entities, supersedes: replaced_by(r), came: came.unwrap_or(0) }
         };
-        let records: Vec<Record> = records.into_values().collect();
-        let entities = on_all_cores(&records, entities);
-        let known = records.into_iter().zip(entities).map(|(r, entities)| {
-            About { entities, supersedes: replaced_by(&r), came: came.get(&r.id).copied().unwrap_or(0), id: r.id, concept: r.concept }
-        });
-        Ok(known.chain(gone).collect())
+        let mut out = on_all_cores(&here, about);
+        out.extend(gone.into_iter().map(|id| forget(id, String::new())));
+        Ok(out)
     }
 
     // Custody.
@@ -1543,7 +1580,7 @@ impl Log {
         let mut closed = all.keys().filter(|id| state.redacted.contains_key(*id) || state.moved.contains_key(*id)).peekable();
         let forgotten = if closed.peek().is_some() {
             let mut indexed = lock(&self.index);
-            self.about(state, &indexed, &[], closed.map(String::as_str))
+            self.about(state, &indexed, Vec::new(), closed.cloned().collect())
                 .and_then(|about| indexed.index.learn(None, &about, &[]).map_err(LogError::Index))
         } else {
             Ok(())
