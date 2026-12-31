@@ -184,7 +184,7 @@ without it.
 To change engines, stop writing, call `copyStore(from, to)` and open the log on the new one. It holds the same
 tiles and gives the same answers. Cut short, it can be called again. The keys of a sealed log stay in its vault.
 
-For vectors that do not fit in memory, `new PgVectors({ log, run, table })` keeps those of one path in a table of any
+For very many vectors on a server, `new PgVectors({ log, run, table })` keeps those of one path in a table of any
 Postgres that has pgvector, whichever engine holds the log. Run the statements of `pgVectorSql(table)` first. Its
 `nearest({ to, k })` answers as `nearest` does, and may miss one.
 
@@ -226,6 +226,25 @@ await log.append([{ ...reading('d', 5, 112), refs: [{ role: 'supersedes', target
 Time series have more: `points`, `windows` (percentiles, and what to do with gaps), `latest`, `changes`,
 `moving` and `matched`, which puts beside each value the last one of another series. `offset` makes a day begin at
 local midnight.
+
+**Stretches.** A signal with many numbers a second would need a record for each. Put them in one record instead, as a list
+with the time from one to the next. The last number is of the record's stamp. Every reader of a series takes such records
+and single numbers alike when you say where the `step` is, and `streamed` gives what came since you last asked:
+
+```ts
+import { latest, points, streamed } from '@cosys/penlog';
+
+const signal = { concept: 'signal@1', path: 'v', step: 'step' };
+const recording = streamed(log, (fresh) => points(fresh, signal));
+await recording.next(); // => { anew: true, value: [] }
+
+const stretch = { ...reading('s', 1000, 0), concept: 'signal@1', body: { v: [3, 5, 4], step: 2 } };
+await log.append([stretch]);
+(await recording.next()).value.map((p) => [p.at, p.value]); // => [[996, 3], [998, 5], [1000, 4]]
+await latest(log, signal); // => { value: [{ id: 's', place: 2, value: 4 }] }
+```
+
+`streamed` works with any reader of one concept whose answer is settled, such as `within` or `buckets` over the new records.
 
 **Corrections.** Series, vectors, arrays and searches by meaning read every version unless you ask for `current: true`,
 which leaves out what another record supersedes. With `asOf` as well, they answer as they would have at that stamp. An
@@ -269,7 +288,36 @@ latest versions, and asked `under` a close it is exact.
 `new LogGraph({ log, graph })` follows the refs of a log or a sealed log. `links` goes one step, `reach` all the way and
 `lineage` gives every link between, out to what a record names or in to what names it. `memoryGraph()` keeps the
 graph in memory. `typedbGraph({ url, database, user, password, fetch })` keeps it in TypeDB 3.15 or later, after its
-`create()`. Hold another engine to `graphLaws` from `@cosys/penlog/testing`.
+`create()`. `new LogGraph({ log: await log.asOf(point), graph: memoryGraph() })` answers as of an earlier point. Hold another
+engine to `graphLaws` from `@cosys/penlog/testing`.
+
+`paths` says what each place that links lead to is worth, and what makes a link is yours to say:
+
+```ts
+import { paths, ROUTE, SHORTEST, WHY } from '@cosys/penlog';
+
+const road = (id: string, a: string, b: string, km: number) => ({
+  ...reading(id, 6, 0),
+  concept: 'road@1',
+  refs: [
+    { role: 'a', target: a },
+    { role: 'b', target: b },
+  ],
+  body: { km },
+});
+await log.append([road('r1', 'x', 'y', 4), road('r2', 'y', 'z', 3), road('r3', 'x', 'z', 9)]);
+
+const along = { concept: 'road@1', from: '@ref.a', to: '@ref.b', weight: 'km' };
+(await paths(log, { from: 'x', along, worth: SHORTEST })).value.get('z'); // => 7
+(await paths(log, { from: 'x', along, worth: ROUTE })).value.get('z'); // => { length: 7, records: ['r1', 'r2'] }
+(await paths(log, { from: 'x', along, worth: WHY })).value.get('z'); // => [['r3'], ['r1', 'r2']]
+```
+
+- **An end** is `@id`, `@entity`, `@ref.<role>`, `@ref` for any role, or a path in the body. Give `along` a list for links of several
+  kinds. For both ways, give a kind twice with its ends swapped.
+- **The worth** is `REACHED`, `SHORTEST`, `WIDEST`, `ROUTE` (a shortest path itself), `WHY` (each least set of records that is
+  enough), `TOTAL` (how many paths, or the products of their weights) or one of your own, which is a `Ring` with a `one`.
+- `REACHED`, `SHORTEST` and `WIDEST` are settled, the last two as bounds. `most` limits how many links a path has.
 
 ## Arrays
 
@@ -324,6 +372,23 @@ await log.append([
 [...(await slice(log, { ...heat, current: true, asOf: 8 }, area)).value.data]; // => [1, 2, 3, 4]
 ```
 
+**A sparse block** lists the cells it has, by their places in the block. Without a `rest` it says nothing of the others:
+
+```ts
+import { sparse } from '@cosys/penlog';
+
+sparse({ shape: [2, 2], data: Float64Array.of(0, 0, 0, 6) }, 0); // => { at: [3], v: [6], rest: 0 }
+await log.append([
+  { ...reading('net', 9, 0), concept: 'net@1', body: { y: 0, x: 0, v: { at: [1, 2], v: [5, 6] } } },
+]);
+[...(await slice(log, { ...heat, concept: 'net@1' }, area)).value.data]; // => [NaN, 5, 6, NaN]
+```
+
+A block of a sparse array can be larger than any memory. Read a box of it, or its cells as links, with a view of them in `along`:
+`{ concept: 'net@1', each: { kind: 'cells', axes, cells: 'v' }, from: '@at.y', to: '@at.x', weight: '@value' }`.
+
+Large blocks can lie beside the log, see [Large blocks](#large-blocks).
+
 ## Search by meaning
 
 An embedding is a record too. It points at the record it was made from in a `made-from` ref, so it is
@@ -357,8 +422,7 @@ await similar(log, { ...like, k: 1 });
 
 Both take `entity`, `from`, `until` and `where`, which filter the records and not the embeddings. A long
 record can give several texts, and `part` says which was near. Call `embeddingsFor` again until it gives
-none. Spread `embeddingShapes(embedder)` into the log's `shapes`, or a search is slow. Raise
-`memory` too when the vectors and their records do not fit in its 64 MB.
+none. Spread `embeddingShapes(embedder)` into the log's `shapes`, or a search is slow.
 
 `nearest` and `similar` measure every vector unless told how many: `measure: 500` first guesses by one bit
 for each number, then measures the likeliest 500. On 100,000 clustered vectors of 128 numbers that took
@@ -366,6 +430,13 @@ for each number, then measures the likeliest 500. On 100,000 clustered vectors o
 hardest kind, it found 84 to 91 of 100. The first quick search after opening the log also makes the guesses,
 which took 0.4 s. Two devices may miss different ones. `within` and `alike` always
 measure all.
+
+Vectors need not fit in memory. When a concept is larger than the log's `memory`, which is 64 MB unless you say, these searches
+go by notes that the log keeps beside each tile: what one bit for each number says, and the vectors in small parts with near ones
+together. Only the parts that may hold a near one are read, so the answers are the same. The first search after new tiles makes their
+notes, which take as much room again as the vectors. A sealed log keeps them with its `copies`, encrypted, and without `copies` it reads
+every tile. So does a search with `entity` or `where`. Vectors with nothing in common, such as random ones, are nearly all read, and then
+`measure` helps.
 
 ## Tools for an agent
 
@@ -415,7 +486,7 @@ await log.push(remote);
 
 const phone = await PenLog.open({ engine: memoryEngine(), door: () => null });
 const { taken, place } = await phone.pull(remote);
-taken; // => 12
+taken; // => 17
 (await phone.pull(remote, place)).taken; // => 0
 ```
 
@@ -529,6 +600,36 @@ small picture is a record of its own, with a `made-from` ref to the file's recor
 
 The pieces themselves stay where they are after a redaction, as bytes nobody can open. An engine never deletes, so
 give `putFile` a store of your own when files must be cleared to save space.
+
+### Large blocks
+
+A large block of an array, such as a raster tile, can lie beside the log in pieces too. The record keeps what finds and opens them, and a
+grid says where they are looked for. Only the pieces that a box touches are fetched, so a device can look at a corner of a tile it never
+had whole. As a rule, put a block of 32 KiB or more there.
+
+```ts
+import { putBlock, smaller } from '@cosys/penlog';
+
+const pieces = [here, box]; // the device's own first
+const v = await putBlock(here, { shape: [2, 2], data: [6, 7, 8, NaN] }); // NaN: not known
+await log.append([{ ...reading('big', 10, 0), concept: 'raster@1', body: { y: 0, x: 0, v } }]);
+
+const raster = { ...heat, concept: 'raster@1', pieces };
+const corner = [
+  [0, 1],
+  [0, 2],
+] as const;
+[...(await slice(log, raster, corner)).value.data]; // => [6, 7]
+(await slice(log, { ...raster, pieces: [] }, corner)).value.absent; // => ['big']
+
+// One cell for every two by two. Append these, and ask again when the original has grown.
+const to = { ...raster, concept: 'raster-half@1', current: true };
+await smaller(log, raster, { to, by: [2, 2], pieces: here, entity: 'map', stamp: 11 }); // => [{ concept: 'raster-half@1', refs: [{ role: 'made-from', target: 'big' }] }]
+```
+
+`absent` names the records whose pieces are in none of the places. `extremes`, `smaller` and a view have nowhere to say so, and throw. A copy
+is `made-from` its blocks, so it is redacted with them. `shown` says what a cell of a copy stands for: the `mean`, the `least`, the
+`greatest`, or the `first`, for cells that name a class.
 
 ## Redact
 
@@ -752,7 +853,50 @@ await sql.ask('select r.degrees from reading r join hits on r.id = hits.id', { g
 ```
 
 Call `await sql.ready()` when the app opens. It loads the engine and reads the tables, so the first question does not
-wait for either. Answers and totals of one table are kept for each tile, so asking again reads only what is new.
+wait for either. The answer to a question of one table is kept with the names of the tiles it came from, so asking again
+reads only what is new. An engine that can hold columns, as `@cosys/datafusion` 0.3 does, is given each tile once.
+
+A column is `text`, `int`, `real` (any number, from `@cosys/datafusion` 0.3) or `bool`.
+
+### Views
+
+A program names what it wants to read, and not how it is stored. A row of a table is a record, or with `each` one number of a
+series, one cell of an array or one link. It does not matter whether a number lies alone in its record or in a stretch:
+
+```js
+const tables = {
+  points: {
+    concept: 'signal@1',
+    each: { kind: 'points', path: 'v', step: 'step' },
+    columns: { time: { path: '@at', type: 'int' }, level: { path: '@value', type: 'real' } },
+  },
+  links: {
+    concept: 'reading@1',
+    each: { kind: 'links' },
+    columns: { from: { path: '@id', type: 'text' }, to: { path: '@target', type: 'text' } },
+  },
+};
+```
+
+`{ kind: 'cells', axes, cells }` takes an array as `slice` does, with `@at.<axis>` for a cell's place on each axis. For blocks that lie in
+pieces, give `Sql` its `pieces`, or `withViews` a third argument. They are then read whole.
+
+PrismQL reads the same views as concepts, and so do Prisma's and Drizzle's JSON. `withViews` gives the store, and a schema says
+which fields there are. Its rows can be read and not written:
+
+```ts
+import { withViews } from '@cosys/penlog';
+
+const store = withViews(log, {
+  'signal-point@1': {
+    concept: 'signal@1',
+    each: { kind: 'points', path: 'v', step: 'step' },
+    columns: { time: { path: '@at', type: 'int' }, level: { path: '@value', type: 'real' } },
+  },
+});
+await store.scan({ concepts: ['signal-point@1'], ids: ['s#signal-point@1#2'] });
+// => [{ id: 's#signal-point@1#2', stamp: 1000, body: { time: 1000, level: 4 }, refs: [{ role: 'made-from', target: 's' }] }]
+```
 
 Each plan is judged before a record is read. Selection, projection, inner and semi joins, union,
 `distinct` and `order by` are free. `count`, `min` and `max` are bounds that move one way. Everything
@@ -825,6 +969,9 @@ const believed = writtenBy(log, ['ana']);
     return verify(null, message, createPublicKey(publicKey), signature);
   };
   ```
+
+  Saving gains as much, about 0.5 ms a record in place of 2, since a log also checks what its own `signer` signed. A signer is an `author`
+  and a `sign`, so it may be Node's own too.
 
 - Reading does not check signatures again, since a record is checked when it comes in. `verify` checks everything
   held, for when somebody else could have written to the store itself.
@@ -935,6 +1082,22 @@ say, and `facts.ask(text, given)` gives the rows, whether they are settled, and 
 mattered. It does `match`, `or`, `not`, functions that call themselves, `select`, `distinct`, `sort`, `offset`, `limit` and
 `reduce`, and refuses the rest. `Facts::seen_by` takes in only what a reader may see, and `facts.answer` gives JSON for
 `typeqlOf` in `@cosys/prismql`. It suits small and recursive questions. Send those that read a whole log to DataFusion.
+
+`Columns` holds the numbers of the concepts you name side by side in memory, and `follow` brings it up to the log. The same series, vectors
+and slices as in TypeScript are read from it, and give the same digits:
+
+```rust
+let mut columns = Columns::new(&["level@1", "photo@1"]);
+columns.follow(&log)?; // once at the start and after every write; it opens only what is new
+let level = Series::stretches("level@1", "v", "step"); // single numbers too
+let hours = series::windows(&columns, &level, &Among { current: true, ..Among::default() }, Every::new(3_600_000.0), &[50.0]);
+let near = Near { concept: "photo@1", path: "vector", to: &wanted, metric: Metric::Cosine };
+let ten = vectors::nearest(&columns, near, 10, &Among::default());
+```
+
+Each gives a `value`, whether it is `settled`, and in `without` the records that were closed here and may have mattered. A `View` is read
+from the same JSON as a table in TypeScript, and `facts.add_view("level-point@1", &columns, &view, may_read)` lets TypeQL ask for its rows:
+`match $p isa level-point, has level $v; $v > 100;`.
 
 An app that lets its owner choose the store keeps the name of the one in use in a `Choice`:
 
