@@ -21,7 +21,9 @@ function start(...args: string[]) {
   const child = spawn(process.execPath, ['--import', tsx, main, ...args], { cwd: root });
   running.add(child);
   let output = '';
+  let printed = ''; // without the warnings that Node writes beside it
   const heard = new Set<() => void>();
+  child.stdout.on('data', (data) => (printed += data));
   for (const stream of [child.stdout, child.stderr])
     stream.on('data', (data) => {
       output += data;
@@ -30,7 +32,7 @@ function start(...args: string[]) {
   const ended = new Promise<string>((done, fail) =>
     child.once('close', (code) => {
       running.delete(child);
-      code === 0 ? done(output) : fail(new Error(`${args.join(' ')}: ${output}`));
+      code === 0 ? done(printed) : fail(new Error(`${args.join(' ')}: ${output}`));
     }),
   );
   ended.catch(() => {});
