@@ -2,6 +2,7 @@ import { bytesToHex, ed25519, fromBase64, toBase64, utf8 } from './deps.ts';
 import { verifyTransportCertificate, type DeviceIdentity } from './identity.ts';
 import { environment } from './environment.ts';
 import { OPERATOR_ID, type SignedOperatorEntry } from './operator-directory.ts';
+import { verifyRotation, type RotationRow } from './account/rotation.ts';
 /**
  * The directory: where a peer is, signed by the peer.
  *
@@ -79,6 +80,15 @@ export interface DirectoryRecord {
    * while it has not moved, and then the record's bytes are what they were.
    */
   readonly onTopics?: true;
+  /**
+   * **She has moved to another key** (the patient app's ADR-03 S11b): the rotation record her old key
+   * and her new key both signed, on the old key's record, which she publishes once more after she
+   * makes the new key. A peer that looks her old key up learns where she went from it, as it would
+   * from the record arriving beside her rows. It is believed only as a rotation **from this record's
+   * key** that verifies, so neither the directory nor anyone without both keys can point her old key
+   * anywhere. Absent until she moves, and then the record's bytes are what they were.
+   */
+  readonly movedTo?: RotationRow;
   /*
    * *Removed 2026-10-30 (founder; ADR-22 §5 as amended, ADR-25 §2):* `nostr` and `nostrProof`,
    * a person's Nostr key and its BIP-340 proof, added 2026-10-24 as the claim that put a Nostr
@@ -160,11 +170,34 @@ function recordBytes(record: DirectoryRecord): Uint8Array {
       // In her order, not sorted: the first is where she listens.
       ...(record.operators === undefined ? {} : { operators: [...record.operators] }),
       ...(record.onTopics === true ? { onTopics: true } : {}),
+      ...(record.movedTo === undefined
+        ? {}
+        : {
+            movedTo: {
+              id: record.movedTo.id,
+              from: record.movedTo.from,
+              to: record.movedTo.to,
+              at: record.movedTo.at,
+              fromSignature: record.movedTo.fromSignature,
+              toSignature: record.movedTo.toSignature,
+            },
+          }),
       ...(legacy.nostr === undefined ? {} : { nostr: legacy.nostr }),
       ...(legacy.nostrProof === undefined ? {} : { nostrProof: legacy.nostrProof }),
       updatedAt: record.updatedAt,
     }),
   );
+}
+
+/** A record's `movedTo`: a rotation that verifies, from the record's own key. */
+function movedFrom(row: unknown, identity: string): boolean {
+  if (typeof row !== 'object' || row === null) return false;
+  const rotation = row as RotationRow;
+  try {
+    return rotation.from === identity && verifyRotation(rotation);
+  } catch {
+    return false;
+  }
 }
 
 /** A record's `operators`: one to eight distinct entry ids. */
@@ -217,6 +250,7 @@ export function verifyDirectoryRecord(signed: SignedDirectoryRecord): boolean {
   if (record.mailbox !== `mbx-${record.identity}`) return false;
   if (record.operators !== undefined && !operatorIdsOk(record.operators)) return false;
   if (record.onTopics !== undefined && record.onTopics !== true) return false;
+  if (record.movedTo !== undefined && !movedFrom(record.movedTo, record.identity)) return false;
 
   let identityKey: Uint8Array;
   let mailboxKey: Uint8Array;
