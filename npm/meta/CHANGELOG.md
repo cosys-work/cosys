@@ -3,6 +3,18 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 1.1.0
+
+- **`@cosys/peer`: guardian records** (`account/guardians.ts`). Her guardians, people she paired
+  with, vouch for a new key when her old one is lost: the list she signs, each guardian's vouch, and
+  the recovery that counts once enough vouch and a waiting window passes. Test vectors in
+  `guardians-vectors-v1.json`.
+- **`@cosys/peer`: a directory record says its key has moved** (`DirectoryRecord.movedTo`). It is the
+  rotation record both keys signed, covered by the record's signature, and believed only as a
+  rotation from the record's own key that verifies. A record without it has the bytes it had. A
+  directory service verifies records carrying it only from this release on.
+- **`@cosys/prismql`:** `deletionRequest` states its type.
+
 ## 1.0.0
 
 - **Levels as values** (`levels`). `concept`, `metatype`, `archetype`, `one` and `many` declare them;

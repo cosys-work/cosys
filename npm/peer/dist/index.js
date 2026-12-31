@@ -71,6 +71,10 @@ export { activeEndpoints, foldRoster, onRosterAtAll, signRosterRow, verifyRoster
 // installs, each with a key of its own on a list the account key signs, and the link that adds one.
 export { actsForAccount, foldInstalls, signInstallRow, verifyInstallRow } from './account/installs.js';
 export { foldRotations, signedInChain, signRotation, verifyRotation } from './account/rotation.js';
+// Her guardians vouch for a new key when the old one is lost (the patient app's ADR-03 S11b): her
+// guardian list, a recovery with the guardians' vouches, a refusal by the lost key, and her chain
+// with rotations and the recoveries that stand.
+export { DEFAULT_WAIT_DAYS, foldChain, listInForce, MAX_GUARDIANS, MIN_WAIT_DAYS, recoveryStanding, signGuardianList, signRecovery, signRefusal, signVouch, verifyGuardianList, verifyRecoveryClaim, verifyRefusal, verifyVouch, withVouch, } from './account/guardians.js';
 // PLAN M61-10 (ADR-37 §12 T1 as corrected): which nep authors write the account's rows on topics,
 // a join per device and a retire with a cutoff per log, folded the same in any order.
 export { foldNepAuthors, nepCutoff, nepRowStanding, signNepAuthorRow, verifyNepAuthorRow, } from './account/nep-authors.js';

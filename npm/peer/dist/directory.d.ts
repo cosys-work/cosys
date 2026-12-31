@@ -1,5 +1,6 @@
 import { type DeviceIdentity } from './identity.js';
 import { type SignedOperatorEntry } from './operator-directory.js';
+import { type RotationRow } from './account/rotation.js';
 /**
  * The directory: where a peer is, signed by the peer.
  *
@@ -76,6 +77,15 @@ export interface DirectoryRecord {
      * while it has not moved, and then the record's bytes are what they were.
      */
     readonly onTopics?: true;
+    /**
+     * **She has moved to another key** (the patient app's ADR-03 S11b): the rotation record her old key
+     * and her new key both signed, on the old key's record, which she publishes once more after she
+     * makes the new key. A peer that looks her old key up learns where she went from it, as it would
+     * from the record arriving beside her rows. It is believed only as a rotation **from this record's
+     * key** that verifies, so neither the directory nor anyone without both keys can point her old key
+     * anywhere. Absent until she moves, and then the record's bytes are what they were.
+     */
+    readonly movedTo?: RotationRow;
     /** ISO 8601. A record older than the client's tolerance is refused as stale. */
     readonly updatedAt: string;
 }

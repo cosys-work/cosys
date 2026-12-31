@@ -9,7 +9,7 @@ body:
     id: package
     attributes:
       label: Package and version
-      placeholder: '@cosys/peer 1.0.0'
+      placeholder: '@cosys/peer 1.1.0'
     validations:
       required: true
   - type: input

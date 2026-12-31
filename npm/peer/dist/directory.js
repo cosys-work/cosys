@@ -2,6 +2,7 @@ import { bytesToHex, ed25519, fromBase64, toBase64, utf8 } from './deps.js';
 import { verifyTransportCertificate } from './identity.js';
 import { environment } from './environment.js';
 import { OPERATOR_ID } from './operator-directory.js';
+import { verifyRotation } from './account/rotation.js';
 /**
  * Fields a record signed before 2026-10-30 may carry, which nothing reads any more (see the note
  * in `DirectoryRecord`). Kept in the signed bytes when present so such a record still verifies.
@@ -44,10 +45,34 @@ function recordBytes(record) {
         // In her order, not sorted: the first is where she listens.
         ...(record.operators === undefined ? {} : { operators: [...record.operators] }),
         ...(record.onTopics === true ? { onTopics: true } : {}),
+        ...(record.movedTo === undefined
+            ? {}
+            : {
+                movedTo: {
+                    id: record.movedTo.id,
+                    from: record.movedTo.from,
+                    to: record.movedTo.to,
+                    at: record.movedTo.at,
+                    fromSignature: record.movedTo.fromSignature,
+                    toSignature: record.movedTo.toSignature,
+                },
+            }),
         ...(legacy.nostr === undefined ? {} : { nostr: legacy.nostr }),
         ...(legacy.nostrProof === undefined ? {} : { nostrProof: legacy.nostrProof }),
         updatedAt: record.updatedAt,
     }));
+}
+/** A record's `movedTo`: a rotation that verifies, from the record's own key. */
+function movedFrom(row, identity) {
+    if (typeof row !== 'object' || row === null)
+        return false;
+    const rotation = row;
+    try {
+        return rotation.from === identity && verifyRotation(rotation);
+    }
+    catch {
+        return false;
+    }
 }
 /** A record's `operators`: one to eight distinct entry ids. */
 function operatorIdsOk(ids) {
@@ -87,6 +112,8 @@ export function verifyDirectoryRecord(signed) {
     if (record.operators !== undefined && !operatorIdsOk(record.operators))
         return false;
     if (record.onTopics !== undefined && record.onTopics !== true)
+        return false;
+    if (record.movedTo !== undefined && !movedFrom(record.movedTo, record.identity))
         return false;
     let identityKey;
     let mailboxKey;
