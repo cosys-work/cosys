@@ -11,6 +11,7 @@ import {
   type PilotKey,
 } from './provisioning.ts';
 import { environment } from '../environment.ts';
+import { withoutTrailingSlashes } from '../server-url.ts';
 
 /**
  * The pilot mailbox, from the device's side (ADR-12 §M1, §M2, §M5).
@@ -76,7 +77,7 @@ const MAX_FRAME_BASE64 = 131_072;
  */
 export function createPilotClient(options: PilotClientOptions): PilotClient {
   const provisioning = createProvisioningClient({ ...options, server: options.service });
-  const mailboxServer = options.mailbox.replace(/\/+$/, '');
+  const mailboxServer = withoutTrailingSlashes(options.mailbox);
 
   return {
     consent: (key) => provisioning.pilotConsent(key),

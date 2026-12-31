@@ -5,6 +5,7 @@ import type { MailboxReceipt } from '../mailbox.ts';
 import type { TokenSource } from './client.ts';
 import { MAX_DEPOSIT_BYTES, mailboxDatabaseName, type MailboxScope } from './mailbox.ts';
 import { environment } from '../environment.ts';
+import { withoutTrailingSlashes } from '../server-url.ts';
 
 /**
  * The client half of the provisioning service (ADR-15 §2).
@@ -221,7 +222,7 @@ export interface ProvisioningClient {
  * `timeoutMs` (default 15 seconds), and a refusal throws `ProvisioningError`.
  */
 export function createProvisioningClient(options: ProvisioningOptions): ProvisioningClient {
-  const server = options.server.replace(/\/+$/, '');
+  const server = withoutTrailingSlashes(options.server);
   const doFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
   const now = options.now ?? (() => environment().now());

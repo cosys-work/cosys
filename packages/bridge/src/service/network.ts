@@ -62,10 +62,17 @@ export interface BridgeNetworkOptions {
   readonly now?: () => number;
 }
 
+/** A server's address without the slashes at its end. A loop, as `/\/+$/` is slow on a long run of them. */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === '/') end -= 1;
+  return url.slice(0, end);
+}
+
 /** Creates a bridge's network over the two URLs; a trailing slash on either is ignored. */
 export function createBridgeNetwork(options: BridgeNetworkOptions): BridgeNetwork {
-  const serviceUrl = options.serviceUrl.replace(/\/+$/, '');
-  const mailboxUrl = options.mailboxUrl.replace(/\/+$/, '');
+  const serviceUrl = withoutTrailingSlashes(options.serviceUrl);
+  const mailboxUrl = withoutTrailingSlashes(options.mailboxUrl);
   const now = options.now ?? Date.now;
   const fetchOption = options.fetch === undefined ? {} : { fetch: options.fetch };
   const provisioning = createProvisioningClient({ server: serviceUrl, ...fetchOption });

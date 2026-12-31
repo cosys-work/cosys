@@ -3,6 +3,7 @@ import { verifyTransportCertificate, type DeviceIdentity } from './identity';
 import { environment } from './environment';
 import { OPERATOR_ID, type SignedOperatorEntry } from './operator-directory';
 import { verifyRotation, type RotationRow } from './account/rotation';
+import { withoutTrailingSlashes } from './server-url';
 /**
  * The directory: where a peer is, signed by the peer.
  *
@@ -340,7 +341,7 @@ export interface DirectoryClient {
 
 /** A client for the directory server: looks peers' records up and publishes this device's own. */
 export function createDirectoryClient(options: DirectoryClientOptions): DirectoryClient {
-  const server = options.server.replace(/\/+$/, '');
+  const server = withoutTrailingSlashes(options.server);
   const doFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
   const maxAgeMs = options.maxAgeMs ?? 7 * 24 * 60 * 60 * 1000;

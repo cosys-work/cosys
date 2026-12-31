@@ -1,6 +1,7 @@
 import { CouchClient } from './client.js';
 import { bytesToHex, fromBase64, toBase64 } from '../deps.js';
 import { environment } from '../environment.js';
+import { withoutTrailingSlashes } from '../server-url.js';
 /**
  * A mailbox database's name.
  *
@@ -35,7 +36,7 @@ function isNotFound(error) {
  * over `MAX_DEPOSIT_BYTES`, or when the server refuses it.
  */
 export function createCouchMailbox(options) {
-    const database = `${options.server.replace(/\/+$/, '')}/${mailboxDatabaseName(options.recipientKey, options.scope)}`;
+    const database = `${withoutTrailingSlashes(options.server)}/${mailboxDatabaseName(options.recipientKey, options.scope)}`;
     const client = new CouchClient({ ...options, database });
     const from = options.fromKey === undefined ? undefined : bytesToHex(options.fromKey);
     const readFrames = (rows) => {

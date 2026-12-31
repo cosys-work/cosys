@@ -4,6 +4,7 @@ import { MESSAGE_TYPE, ProtocolError } from '../messages.js';
 import { CouchClient } from './client.js';
 import { createProvisioningClient, pilotMailboxName, } from './provisioning.js';
 import { environment } from '../environment.js';
+import { withoutTrailingSlashes } from '../server-url.js';
 /** A document id is ours to choose, within what CouchDB and the design document accept. */
 const PILOT_DOC_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_FRAME_BASE64 = 131_072;
@@ -13,7 +14,7 @@ const MAX_FRAME_BASE64 = 131_072;
  */
 export function createPilotClient(options) {
     const provisioning = createProvisioningClient({ ...options, server: options.service });
-    const mailboxServer = options.mailbox.replace(/\/+$/, '');
+    const mailboxServer = withoutTrailingSlashes(options.mailbox);
     return {
         consent: (key) => provisioning.pilotConsent(key),
         revoke: (key) => provisioning.pilotRevoke(key),
