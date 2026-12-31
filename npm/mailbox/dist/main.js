@@ -20,6 +20,13 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { readTrustedProxies } from "./address.js";
 import { createMailboxService } from "./service.js";
+/** A server's address without the slashes at its end. A loop, as `/\/+$/` is slow on a long run of them. */
+function withoutTrailingSlashes(url) {
+    let end = url.length;
+    while (end > 0 && url[end - 1] === '/')
+        end -= 1;
+    return url.slice(0, end);
+}
 /** Reads the settings, or throws an error that names every one that is missing or wrong. */
 export function readConfig(env) {
     const problems = [];
@@ -44,7 +51,7 @@ export function readConfig(env) {
             return fallback;
         }
     };
-    const couchUrl = need('MAILBOX_COUCH_URL').replace(/\/+$/, '');
+    const couchUrl = withoutTrailingSlashes(need('MAILBOX_COUCH_URL'));
     const couchAuth = need('MAILBOX_COUCH_AUTH');
     const keyFile = need('MAILBOX_SIGNING_KEY');
     const signingKeyPem = keyFile === '' ? '' : read(() => readFileSync(keyFile, 'utf8'), '');
