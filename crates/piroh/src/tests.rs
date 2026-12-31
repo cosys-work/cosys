@@ -515,6 +515,7 @@ async fn relays_are_added_and_removed_while_the_endpoint_runs() {
         device.add_relay(format!("{a}?relay_token=x")).await.expect("adds");
         assert_eq!(device.relays(), vec![a.to_string()], "the token is not shown");
         assert_eq!(home(device, None).await, a);
+        assert_eq!(device.home_relay(), Some(a.to_string()));
     }
 
     // The new one is there before the old one goes, so they are never without.

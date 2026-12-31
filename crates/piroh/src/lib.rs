@@ -357,6 +357,13 @@ impl PeerEndpoint {
         self.relays.urls().iter().map(ToString::to_string).collect()
     }
 
+    /// The relay this endpoint is connected to now and can be reached at, or none.
+    pub fn home_relay(&self) -> Option<String> {
+        use iroh::Watcher;
+        let status = self.endpoint.home_relay_status().get();
+        status.iter().find(|relay| relay.is_connected()).map(|relay| relay.url().to_string())
+    }
+
     /// Takes up a relay while the endpoint runs, with its `relay_token` if it needs one. One it
     /// has already is taken up afresh, with the token given now. Open connections carry on.
     pub async fn add_relay(&self, relay_url: String) -> Result<(), PeerError> {

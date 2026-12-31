@@ -68,6 +68,7 @@ All of it is in the crate root.
 | `PeerEndpoint::bound_addresses()`                            | Where a device on the same network can reach this endpoint, as `ip:port`. Empty for a moment after `bind`. |
 | `PeerEndpoint::add_relay(url)` / `remove_relay(url)` | Changes the relays while the endpoint runs. |
 | `PeerEndpoint::relays()` | The relays it may use now, without their tokens. |
+| `PeerEndpoint::home_relay()` | The relay it is connected to now, or none. |
 | `PeerEndpoint::accept()`                                     | Waits for one incoming connection. Fails once the endpoint is closed.                                                                                    |
 | `PeerEndpoint::close()`                                      | Closes the endpoint.                                                                                                                                     |
 | `PeerConnection::path()`                                     | `"direct"` or `"relay"`: the path iroh has selected right now, sampled on each call.                                                                     |
