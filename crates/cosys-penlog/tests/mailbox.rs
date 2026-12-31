@@ -204,6 +204,58 @@ impl Keeper for Cut<'_> {
     }
 }
 
+/// The desktop left a sheet of keys and stopped before the records. The phone, which had to take a redacted key out of that
+/// sheet, once counted the smaller one as read, and never had the key that was left in it.
+#[test]
+fn a_key_that_came_before_its_record_is_taken_from_a_sheet_that_was_made_smaller() {
+    // The desktop's sync stops at each request in turn.
+    for stop in 0..12 {
+        let (keeper, mut desktop, mut phone) = (MemoryKeeper::default(), Device::new(), Device::new());
+        let first = desktop.save(1);
+        desktop.sync(&keeper).unwrap();
+        phone.sync(&keeper).unwrap();
+        desktop.save(2);
+        desktop.log.cut("note@1").unwrap();
+        phone.log.redact(&[first], 3).unwrap();
+        let _ = desktop.sync(&Cut(&keeper, AtomicIsize::new(stop)));
+        for _ in 0..2 {
+            phone.sync(&keeper).unwrap();
+            desktop.sync(&keeper).unwrap();
+        }
+        assert_eq!((stop, phone.open_rows().len(), desktop.open_rows().len()), (stop, 1, 1));
+        let quiet = phone.sync(&keeper).unwrap();
+        assert_eq!((quiet.pulled.taken, quiet.keys, quiet.sent), (0, 0, 0));
+    }
+}
+
+/// 0.3.0 could count a sheet as read with a key in it that it never took. A device that is left so gets the key when it syncs once
+/// without what it had kept of the mailbox.
+#[test]
+fn a_device_that_missed_a_key_gets_it_by_reading_the_mailbox_from_the_start() {
+    let (keeper, mut desktop, mut phone) = (MemoryKeeper::default(), Device::new(), Device::new());
+    let first = desktop.save(1);
+    desktop.sync(&keeper).unwrap();
+    phone.sync(&keeper).unwrap();
+    desktop.save(2);
+    desktop.log.cut("note@1").unwrap();
+    phone.log.redact(&[first], 3).unwrap();
+    // It leaves the keys and stops before the tile.
+    assert!(desktop.sync(&Cut(&keeper, AtomicIsize::new(3))).is_err());
+    phone.sync(&keeper).unwrap();
+    let mut as_before = phone.reached.take().unwrap();
+    assert!(!as_before.sheets.is_empty());
+    as_before.known.append(&mut as_before.sheets);
+    phone.reached = Some(as_before);
+    for _ in 0..2 {
+        desktop.sync(&keeper).unwrap();
+        phone.sync(&keeper).unwrap();
+    }
+    assert_eq!((phone.open_rows().len(), desktop.open_rows().len()), (0, 1));
+    phone.reached = None;
+    phone.sync(&keeper).unwrap();
+    assert_eq!(phone.open_rows(), desktop.open_rows());
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 40, ..ProptestConfig::default() })]
 

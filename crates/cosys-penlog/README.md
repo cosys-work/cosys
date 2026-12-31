@@ -31,6 +31,12 @@ The index learns of each record as it is saved, so the first question on the dev
 | `postgres`  | A Postgres on the same computer, under that layer too.                |
 | `typeql`    | Questions in TypeQL over a log, without TypeDB.                       |
 
+## From 0.3.0 to 0.3.1
+
+If your devices sync through a `Mailbox`, move them to 0.3.1. In 0.1.0 to 0.3.0, a sync that was cut short on one device and a redaction on another could leave a device without a record's key, so the record stayed sealed there with no error. A device where that happened gets the key by syncing once without its saved `Reached`: `log.sync(&mailbox, None)`.
+
+The first read after a sync of 100,000 records goes from 1,343 to 285 ms, on a laptop's disk with SQLite. The log is stored as before.
+
 ## From 0.2 to 0.3
 
 If you wrote an `Index` of your own, it has three more methods to answer, and two take a further argument. The log itself is stored as before.
