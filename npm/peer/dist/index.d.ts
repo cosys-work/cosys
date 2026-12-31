@@ -102,6 +102,8 @@ export type { RosterContext, RosterFields, RosterKind, RosterMember, RosterRow, 
 export { actsForAccount, foldInstalls, signInstallRow, verifyInstallRow } from './account/installs.js';
 export { foldRotations, signedInChain, signRotation, verifyRotation } from './account/rotation.js';
 export type { RotationChain, RotationFields, RotationRow } from './account/rotation.js';
+export { DEFAULT_WAIT_DAYS, foldChain, listInForce, MAX_GUARDIANS, MIN_WAIT_DAYS, recoveryStanding, signGuardianList, signRecovery, signRefusal, signVouch, verifyGuardianList, verifyRecoveryClaim, verifyRefusal, verifyVouch, withVouch, } from './account/guardians.js';
+export type { GuardianList, GuardianListFields, Recovery, RecoveryFields, RecoveryStanding, Refusal, Vouch, } from './account/guardians.js';
 export type { Install, InstallKind, InstallRow } from './account/installs.js';
 export { foldNepAuthors, nepCutoff, nepRowStanding, signNepAuthorRow, verifyNepAuthorRow, } from './account/nep-authors.js';
 export type { NepAuthor, NepAuthorFields, NepAuthorRow, NepCutoff } from './account/nep-authors.js';

@@ -1,0 +1,55 @@
+{
+  "context": {
+    "list": "cosys-account/guardians/v1",
+    "recovery": "cosys-account/recovery/v1",
+    "refusal": "cosys-account/recovery-refusal/v1"
+  },
+  "seeds": {
+    "lost": 1,
+    "new": 2,
+    "guardians": [
+      3,
+      4,
+      5
+    ]
+  },
+  "list": {
+    "kind": "guardians",
+    "id": "01KGUARD000000000000000001",
+    "account": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+    "guardians": [
+      "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+      "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+      "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+    ],
+    "threshold": 2,
+    "waitDays": 7,
+    "at": "2026-12-01T00:00:00.000Z",
+    "signature": "93afe7169e6ee56b0032cc509d890500868fcb113b95d1ae63cc51b7959f2cb6f2753660ff3f6ce3f452988c796fab47332868a6c41b9c34d3e087558dce280b"
+  },
+  "recovery": {
+    "kind": "recovery",
+    "id": "01KRECOV000000000000000001",
+    "from": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+    "to": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+    "at": "2026-12-11T00:00:00.000Z",
+    "toSignature": "4c702c905cb678c28b636ec8eaf90c38e4af2a0650d18a27033f09ede266b190642080260b784a5adac9fbd116dcf0f3a2e1920837e931ab1c91815c935ca70b",
+    "vouches": [
+      {
+        "guardian": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "signature": "2ae4066dcfdb1ba56600e0d1f2a6bf3b728a48b47f6946eceb16e2bcab663572a3d5169cee4153092534cd0d09f1d5c82c2ebaf166fbbd5509c1b4523f30fa0c"
+      },
+      {
+        "guardian": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "signature": "20d50342d133e69c0aded701e50dbba3b80476e58c5fab035651c41fda1bfa2a45701ae9d3caac404cdbd2bea19e5500a78ef8ae8be9eea1de526c50914ff50e"
+      }
+    ]
+  },
+  "refusal": {
+    "kind": "recovery-refusal",
+    "recovery": "01KRECOV000000000000000001",
+    "from": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+    "at": "2026-12-12T00:00:00.000Z",
+    "signature": "42ec6061fb99f4a8b3b330eaa1f9693ae97779d6f46a46d26d6465e28fbb91170c3ef2c476f3fb67c18f81967bb7d55f3f6253b079f9fd8c302509ccb02bf603"
+  }
+}
