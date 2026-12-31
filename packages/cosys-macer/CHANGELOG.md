@@ -3,6 +3,12 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 1.2.0
+
+- **`ConceptRecord` gains `marks`**: `plain` for records that are signed and not encrypted, `agentic` for records whose
+  text a model reads or wrote, or `plainAgentic` for both. It is absent when nothing is marked, which means encrypted, so
+  a record without it keeps its bytes. Versions before this one refuse a record that has it.
+
 ## 1.0.0: breaking
 
 - **Only the general records are here.** The health records left the package: their types, their codecs
