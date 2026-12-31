@@ -9,9 +9,12 @@
 //! loader that reads the same TOML keys the stock binary does (`config`), minus the ones the operator
 //! does not use.
 //!
-//! Server-side only: nothing in this crate is linked into the app.
+//! The app-only check is server-side only. `paired` is the exception: a relay an app runs itself,
+//! for its person's paired devices. `room` refuses devices when the relay is full.
 
 pub mod access;
 pub mod config;
 pub mod http;
 pub mod integrity;
+pub mod paired;
+pub mod room;

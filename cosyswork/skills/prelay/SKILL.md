@@ -35,8 +35,12 @@ keys_file = "/etc/relay-access.keys"
 
 Open TCP 443 and UDP 7842, and TCP 80 for the certificate.
 
+An app can be the relay for its paired devices while it runs: `prelay::paired::PairedRelay::start(addr, ids)`.
+
 ## Rules
 
+- Several relays need no knowledge of each other: the devices hold the list. Set `[limits] full_at`, so a full
+  one sends devices to the next. Never put a load balancer in front: two devices at different relays cannot meet.
 - Add a release's key to the relay before that release ships. Remove an old one when few installs use
   it; those installs lose the direct path.
 - The key is inside every build, so it keeps strangers out and proves nothing about a modified app.
