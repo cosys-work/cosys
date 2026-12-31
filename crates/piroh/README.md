@@ -48,8 +48,8 @@ In each pair, a device with its own token gets through the relay to another devi
 The relay it is given and the paired peer's own addresses once the relay has introduced the two devices. Each part of the endpoint's configuration exists to keep that list short:
 
 - It uses `presets::Minimal`, which installs a crypto provider and nothing else: no public n0 relays, no pkarr, no DNS address lookup.
-- `RelayMode::Custom` holds exactly one relay, the one passed to `bind`. There is no default relay, and no public one is ever used in its place. An empty relay URL turns relays off (`RelayMode::Disabled`).
-- The DNS resolver knows one name. It resolves the relay's hostname through the platform's `getaddrinfo` and refuses every other name and every TXT lookup. iroh's default resolver reads the system's DNS servers and falls back to public resolvers over UDP and DNS-over-HTTPS when it cannot, which on Android, without a JNI context installed, it cannot.
+- `RelayMode::Custom` holds the relays you give it, and no other. There is no default relay, and no public one is ever used in its place. With an empty relay URL it holds none.
+- The DNS resolver knows the relays' names only. It resolves a relay's hostname through the platform's `getaddrinfo` and refuses every other name and every TXT lookup. iroh's default resolver reads the system's DNS servers and falls back to public resolvers over UDP and DNS-over-HTTPS when it cannot, which on Android, without a JNI context installed, it cannot.
 - The captive-portal probe is off. It is a plain-HTTP request to the relay. The HTTPS latency probe stays, because on a network that blocks QUIC it is the only way to find the relay.
 - Port mapping is off. `portmapper` would speak UPnP, NAT-PMP and PCP to the local gateway, which is a router nobody chose to talk to.
 - With no relay, the resolver refuses every name, and the endpoint reaches only the addresses a dial names.
@@ -62,10 +62,12 @@ All of it is in the crate root.
 
 | Item                                                         | What it does                                                                                                                                             |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PeerEndpoint::bind(secret_key: Vec<u8>, relay_url: String)` | Binds this device's endpoint with a 32-byte secret key and the one relay. An empty `relay_url` is no relay. Async; returns `Arc<PeerEndpoint>`. |
+| `PeerEndpoint::bind(secret_key: Vec<u8>, relay_url: String)` | Binds this device's endpoint with a 32-byte secret key and the one relay. An empty `relay_url` is no relay, and several are separated by spaces. Async; returns `Arc<PeerEndpoint>`. |
 | `PeerEndpoint::endpoint_id()`                                | This endpoint's public key, lowercase hex.                                                                                                               |
 | `PeerEndpoint::connect(node_id: String)`                     | Dials a peer by endpoint id through the relay, and at any addresses given with it: `<id>/<ip:port>,<ip:port>`. iroh moves to a direct path when the two devices can see each other. |
 | `PeerEndpoint::bound_addresses()`                            | Where a device on the same network can reach this endpoint, as `ip:port`. Empty for a moment after `bind`. |
+| `PeerEndpoint::add_relay(url)` / `remove_relay(url)` | Changes the relays while the endpoint runs. |
+| `PeerEndpoint::relays()` | The relays it may use now, without their tokens. |
 | `PeerEndpoint::accept()`                                     | Waits for one incoming connection. Fails once the endpoint is closed.                                                                                    |
 | `PeerEndpoint::close()`                                      | Closes the endpoint.                                                                                                                                     |
 | `PeerConnection::path()`                                     | `"direct"` or `"relay"`: the path iroh has selected right now, sampled on each call.                                                                     |
@@ -124,6 +126,14 @@ async fn dial(secret: [u8; 32], peer_id: String) -> Result<(), PeerError> {
 
 Before a session starts, check `remote_endpoint_id()` against the peers you have paired with, and call `close()` on a stranger. The crate leaves that decision to you, since it keeps no list of peers.
 
+### Several relays
+
+Pass them to `bind` separated by spaces, each with its own `relay_token` if it needs one. `add_relay` and `remove_relay` change them later, with no restart. The endpoint homes on whichever answers best. When that relay refuses it, as a full one does, the endpoint leaves it for half an hour; when it is gone, for a minute. Either way it homes on another in the meantime. A session that was running through a relay that stops is lost, and has to be dialled again.
+
+Relays do not talk to each other, so two devices meet only at a relay both can use. Tell paired devices when your list changes. A dial goes through all of it, or through the ones named after the target: `<id> <relay> <relay>`. A target cannot add a relay the endpoint does not have.
+
+There is one gap. A device that a full relay refuses cannot dial a peer that is connected only there, though the peer can still dial it.
+
 ### On one network, with no relay
 
 Bind with an empty relay URL, and give the other device your id and addresses. The crate announces them to nobody, so how they travel is up to you: a QR code, or a record your devices already sync.
@@ -143,7 +153,7 @@ async fn dial_nearby(secret: [u8; 32], target: String) -> Result<Arc<PeerConnect
 }
 ```
 
-An endpoint id with no address is refused when there is no relay. With a relay, the addresses are dialled beside it, so two devices on one network still connect when the relay is down. To take up a relay later, close the endpoint and bind again with the same key: the endpoint id does not change.
+An endpoint id with no address is refused when there is no relay. With a relay, the addresses are dialled beside it, so two devices on one network still connect when the relay is down. `add_relay` takes one up later.
 
 ## From React Native
 
@@ -153,7 +163,7 @@ On arm64-v8a the stripped release library is about 7.5 MB.
 
 ## Tests
 
-The crate's tests need no network. Two endpoints open a stream through an in-process relay and half-close it in both directions. A refused connection ends the dialler's read instead of hanging it. Two endpoints with no relay do the same at the addresses named, and so do two whose relay is down. The resolver refuses every name but the relay's, the access token comes off the URL as described above, and a relay that checks tokens admits the right one and refuses the rest. One more test runs the round trip through a real relay when `TAPP_DEV_RELAY_URL` is set and prints `SKIPPED` when it is not.
+The crate's tests need no network. Two endpoints open a stream through an in-process relay and half-close it in both directions. A refused connection ends the dialler's read instead of hanging it. Two endpoints with no relay do the same at the addresses named, and so do two whose relay is down. When one of two relays stops, both devices move to the other and meet there, and a device that a full relay refuses homes on the other. The resolver refuses every name but the relay's, the access token comes off the URL as described above, and a relay that checks tokens admits the right one and refuses the rest. One more test runs the round trip through a real relay when `TAPP_DEV_RELAY_URL` is set and prints `SKIPPED` when it is not.
 
 ## The other packages
 

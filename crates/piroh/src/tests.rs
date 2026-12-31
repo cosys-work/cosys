@@ -16,7 +16,15 @@ use iroh::dns::Resolver;
 use iroh::tls::CaTlsConfig;
 use iroh::{RelayMap, RelayUrl, SecretKey};
 
-use super::{dial_target, endpoint_builder, relay_access, relay_map, PeerBiStream, PeerEndpoint, RelayOnlyResolver};
+use super::{dial_target, endpoint_builder, relay_access, relay_config, relay_list, rest, Relays, PeerBiStream, PeerEndpoint, RelayOnlyResolver};
+
+fn some(urls: &[RelayUrl]) -> Relays {
+    Relays::new(urls.iter().map(|url| (url.clone(), None)).collect())
+}
+
+fn relay_map(url: &RelayUrl, token: Option<String>) -> RelayMap {
+    RelayMap::from(relay_config(url, token))
+}
 
 fn relay(url: &str) -> RelayUrl {
     url.parse().expect("a relay url")
@@ -24,7 +32,7 @@ fn relay(url: &str) -> RelayUrl {
 
 #[tokio::test]
 async fn the_resolver_answers_for_the_relay_and_refuses_every_other_name() {
-    let resolver = RelayOnlyResolver::for_relay(&relay("http://localhost:3340"));
+    let resolver = RelayOnlyResolver { relays: some(&[relay("http://localhost:3340")]) };
 
     let found: Vec<_> = resolver.lookup_ipv4("localhost".into()).await.expect("the relay resolves").collect();
     assert!(!found.is_empty(), "localhost should resolve to something");
@@ -40,7 +48,7 @@ async fn the_resolver_answers_for_the_relay_and_refuses_every_other_name() {
 
 #[tokio::test]
 async fn an_ip_literal_relay_resolves_nothing() {
-    let resolver = RelayOnlyResolver::for_relay(&relay("http://127.0.0.1:3340"));
+    let resolver = RelayOnlyResolver { relays: some(&[relay("http://127.0.0.1:3340")]) };
     assert!(resolver.lookup_ipv4("localhost".into()).await.is_err());
 }
 
@@ -51,13 +59,15 @@ async fn bind_refuses_a_key_that_is_not_32_bytes() {
 }
 
 async fn bound(secret: [u8; 32], url: &RelayUrl, map: RelayMap, trust_any_cert: bool) -> Arc<PeerEndpoint> {
-    let mut builder = endpoint_builder(SecretKey::from_bytes(&secret), url, map);
+    let relays = some(&[url.clone()]);
+    let mut builder = endpoint_builder(SecretKey::from_bytes(&secret), &relays, map);
     if trust_any_cert {
         // The in-process relay's certificate is self-signed. Test-only, and only reachable here.
         builder = builder.ca_tls_config(CaTlsConfig::insecure_skip_verify());
     }
     let endpoint = builder.bind().await.expect("the endpoint binds");
-    Arc::new(PeerEndpoint { endpoint, relay: Some(url.clone()) })
+    let _resting = rest::watch(&endpoint, relays.clone(), rest::REST);
+    Arc::new(PeerEndpoint { endpoint, relays, _resting })
 }
 
 async fn drain(stream: &PeerBiStream) -> Vec<u8> {
@@ -378,7 +388,7 @@ async fn an_address_that_answers_with_another_key_is_not_the_peer() {
 
 #[tokio::test]
 async fn with_no_relay_no_name_is_resolved() {
-    let resolver = RelayOnlyResolver::refusing_all();
+    let resolver = RelayOnlyResolver { relays: some(&[]) };
     for name in ["localhost", "", "dns.google"] {
         assert!(resolver.lookup_ipv4(name.into()).await.is_err(), "{name} must not resolve");
     }
@@ -388,10 +398,133 @@ async fn with_no_relay_no_name_is_resolved() {
 fn a_dial_target_carries_its_addresses_and_a_bad_one_is_refused() {
     let id = SecretKey::from_bytes(&[21u8; 32]).public().to_string();
     assert!(dial_target(&id).expect("an id alone").1.is_empty());
-    let (read, addresses) = dial_target(&format!("{id}/192.168.1.20:4000, [fe80::1]:4000")).expect("parses");
+    let (read, addresses, relays) = dial_target(&format!("{id}/192.168.1.20:4000, [fe80::1]:4000")).expect("parses");
     assert_eq!(read.to_string(), id);
-    assert_eq!(addresses.len(), 2);
+    assert_eq!((addresses.len(), relays.len()), (2, 0));
+    let (_, addresses, relays) = dial_target(&format!("{id}/10.0.0.2:1 https://a.test https://b.test?relay_token=x")).expect("parses");
+    assert_eq!((addresses.len(), relays), (1, vec![relay("https://a.test"), relay("https://b.test")]));
+    assert!(dial_target(&format!("{id} https://")).is_err());
     for bad in [format!("{id}/192.168.1.20"), format!("{id}/mac-mini.local:4000"), "nobody/192.168.1.20:1".into()] {
         assert!(matches!(dial_target(&bad), Err(super::PeerError::BadKey { .. })), "{bad}");
     }
+}
+
+// ── Several relays ───────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn several_relays_are_read_each_with_its_token_and_a_bad_one_is_an_error() {
+    let list = relay_list("https://a.test?relay_token=one  https://b.test https://A.test/").expect("parses");
+    assert_eq!(list, vec![(relay("https://a.test"), Some("one".into())), (relay("https://b.test"), None)]);
+    assert!(relay_list("https://a.test nonsense").is_err());
+}
+
+/// Binds to in-process relays as `bind` does, trusting their certificates.
+async fn bound_to(secret: [u8; 32], urls: &[&RelayUrl], rest: Duration) -> Arc<PeerEndpoint> {
+    let relays = some(&urls.iter().map(|url| (*url).clone()).collect::<Vec<_>>());
+    let endpoint = endpoint_builder(SecretKey::from_bytes(&secret), &relays, relays.list().into_iter().collect())
+        .ca_tls_config(CaTlsConfig::insecure_skip_verify())
+        .bind()
+        .await
+        .expect("the endpoint binds");
+    let _resting = rest::watch(&endpoint, relays.clone(), rest);
+    Arc::new(PeerEndpoint { endpoint, relays, _resting })
+}
+
+/// Waits until it is connected to its home, and gives the home.
+async fn home(endpoint: &PeerEndpoint, not: Option<&RelayUrl>) -> RelayUrl {
+    use iroh::Watcher;
+    tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            let status = endpoint.endpoint.home_relay_status().get();
+            if let Some(relay) = status.iter().find(|relay| relay.is_connected() && Some(relay.url()) != not) {
+                return relay.url().clone();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("it finds a home")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn when_the_relay_they_use_goes_away_two_devices_meet_at_the_other() {
+    let (_, a, first) = iroh::test_utils::run_relay_server().await.expect("starts");
+    let (_, b, second) = iroh::test_utils::run_relay_server().await.expect("starts");
+    let dialler = bound_to([30u8; 32], &[&a, &b], rest::REST).await;
+    let listener = bound_to([31u8; 32], &[&b, &a], rest::REST).await;
+    home(&dialler, None).await;
+    let gone = home(&listener, None).await;
+    let (stops, _stays) = if gone == a { (first, second) } else { (second, first) };
+    stops.shutdown().await.expect("the relay stops");
+
+    let begun = std::time::Instant::now();
+    assert_ne!(home(&listener, Some(&gone)).await, gone);
+    home(&dialler, Some(&gone)).await;
+    eprintln!("both moved after {:?}", begun.elapsed());
+    tokio::time::timeout(Duration::from_secs(30), round_trip(dialler, listener)).await.expect("they meet");
+}
+
+/// Refuses everyone while it is full.
+#[derive(Debug)]
+struct Fills(std::sync::atomic::AtomicBool);
+
+impl iroh_relay::server::AccessControl for Fills {
+    async fn on_connect(&self, _: &iroh_relay::server::ClientRequest) -> iroh_relay::server::Access {
+        if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+            iroh_relay::server::Access::Deny { reason: Some("full".into()) }
+        } else {
+            iroh_relay::server::Access::Allow
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_refused_by_a_full_relay_homes_on_another_and_may_come_back() {
+    let full = Arc::new(Fills(true.into()));
+    let (_, a, _first) = iroh::test_utils::run_relay_server_with_access(true, full.clone()).await.expect("starts");
+    let open = Arc::new(Fills(false.into()));
+    let (_, b, _second) = iroh::test_utils::run_relay_server_with_access(true, open.clone()).await.expect("starts");
+    let device = bound_to([32u8; 32], &[&a, &b], Duration::from_secs(3)).await;
+    assert_eq!(home(&device, None).await, b);
+    // The full one has room again after its rest, and is taken up when the other goes away.
+    full.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    _second.shutdown().await.expect("stops");
+    assert_eq!(home(&device, Some(&b)).await, a);
+    device.close().await;
+}
+
+#[tokio::test]
+async fn a_target_cannot_add_a_relay() {
+    let endpoint = PeerEndpoint::bind(vec![33u8; 32], "http://127.0.0.1:9 http://127.0.0.1:10".into()).await.expect("binds");
+    let peer = SecretKey::from_bytes(&[34u8; 32]).public().to_string();
+    let refused = tokio::time::timeout(Duration::from_secs(1), endpoint.connect(format!("{peer} http://127.0.0.1:11"))).await;
+    assert!(matches!(refused, Ok(Err(super::PeerError::Connect { .. }))), "refused at once, and not sent elsewhere");
+    endpoint.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn relays_are_added_and_removed_while_the_endpoint_runs() {
+    let (_, a, first) = iroh::test_utils::run_relay_server().await.expect("starts");
+    let (_, b, _second) = iroh::test_utils::run_relay_server().await.expect("starts");
+    // Bound with none at all.
+    let dialler = bound_to([35u8; 32], &[], rest::REST).await;
+    let listener = bound_to([36u8; 32], &[], rest::REST).await;
+    assert!(dialler.connect(listener.endpoint_id()).await.is_err(), "no relay and no address");
+    for device in [&dialler, &listener] {
+        device.add_relay(format!("{a}?relay_token=x")).await.expect("adds");
+        assert_eq!(device.relays(), vec![a.to_string()], "the token is not shown");
+        assert_eq!(home(device, None).await, a);
+    }
+
+    // The new one is there before the old one goes, so they are never without.
+    for device in [&dialler, &listener] {
+        device.add_relay(b.to_string()).await.expect("adds");
+        device.remove_relay(a.to_string()).await.expect("removes");
+        assert_eq!(home(device, Some(&a)).await, b);
+        assert_eq!(device.relays(), vec![b.to_string()]);
+    }
+    first.shutdown().await.expect("stops");
+    assert!(dialler.add_relay("nonsense".into()).await.is_err());
+    tokio::time::timeout(Duration::from_secs(30), round_trip(dialler, listener)).await.expect("they meet at the new one");
 }

@@ -34,6 +34,8 @@ The other device calls `accept()`, then `accept_bi()`, and reads until `receive`
 
 - Pass a transport key, never the identity key. `@cosys/peer` derives one with `deriveTransportSeed`.
 - There is no default relay. Name one: run `prelay`. An empty relay URL means none.
+- Several relays go in the same string, separated by spaces. `add_relay` and `remove_relay` change them
+  while it runs. Paired devices need one in common, because relays do not talk to each other. After a relay stops, dial again: the session through it is lost.
 - With no relay, dial `<id>/<ip:port>,<ip:port>`: an id alone is refused. The other device's app gets the
   addresses from `bound_addresses()` and passes them on. With a relay, name them too when you have them.
 - Check `remote_endpoint_id()` against the paired peers on both sides. The crate keeps no list.
