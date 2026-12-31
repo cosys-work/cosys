@@ -27,10 +27,21 @@ describe('the bisimulation with the crate', () => {
 
   it('takes every kind of step, and refuses some', () => {
     const kinds = new Set(runs.flatMap((run) => run.steps.map((step) => step.do)));
-    expect([...kinds].sort()).toEqual(['append', 'cut', 'pull', 'push', 'redact', 'share']);
+    expect([...kinds].sort()).toEqual(['append', 'cut', 'hand', 'handed', 'move', 'pull', 'push', 'redact', 'share']);
     const said = runs.flatMap((run) => run.seen.map((seen) => seen.said));
     expect(said.filter((s) => s === 'refused').length).toBeGreaterThan(5);
     expect(said.filter((s) => s !== 'refused').length).toBeGreaterThan(said.length / 2);
+  });
+
+  it('moves keys to the other device, which opens what they open, and to an owner that neither holds', () => {
+    const steps = runs.flatMap((run) => run.steps.map((step, n) => ({ step, seen: run.seen[n] })));
+    const moved = steps.filter(({ step, seen }) => step.do === 'move' && seen?.said !== 'refused');
+    expect(moved.some(({ step }) => step.do === 'move' && step.to === 'c')).toBe(true);
+    expect(moved.some(({ step }) => step.do === 'move' && step.to !== 'c')).toBe(true);
+    const handed = steps.filter(({ step, seen }) => step.do === 'hand' && (seen?.said as { taken?: number }).taken);
+    expect(handed.length).toBeGreaterThan(2);
+    const closed = steps.flatMap(({ seen }) => [...(seen?.a.rows ?? []), ...(seen?.b.rows ?? [])].map((row) => row.content));
+    expect(closed.some((c) => typeof c === 'object' && 'moved' in c)).toBe(true);
   });
 
   it.each(SEEDS)('shows what is written after every step of run %i', async (seed) => {

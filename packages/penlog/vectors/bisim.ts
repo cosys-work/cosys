@@ -1,6 +1,7 @@
 /**
  * The bisimulation between `@cosys/penlog` and the `cosys-penlog` crate. Two devices, `a` and `b`, each hold a
- * sealed log, and share one remote. A run is a list of steps drawn from a seed; after each step, what each
+ * sealed log, and share one remote. A third owner, `c`, is a key that neither device holds, so a record whose key
+ * moves to `c` is closed on both. A run is a list of steps drawn from a seed; after each step, what each
  * device shows is put in a normal form. `bisim.json` holds the runs with what this package showed, and the
  * crate's `tests/bisim.rs` takes the same steps and must show the same, step by step. When a step or what is shown
  * changes, write the file again:
@@ -25,9 +26,13 @@ import { memoryVault } from '../src/kernel/vault.ts';
 
 export type Device = 'a' | 'b';
 export const DEVICES: readonly Device[] = ['a', 'b'];
+/** Who a key can be moved to: either device, or `c`, whom neither device holds a key for. */
+export type Owner = Device | 'c';
+export const OWNERS: readonly Owner[] = ['a', 'b', 'c'];
 
-/** Each device's signing secret: 32 bytes of `0x0a` for `a` and of `0x0b` for `b`. */
-export const secretOf = (device: Device): Uint8Array => new Uint8Array(32).fill(device === 'a' ? 0x0a : 0x0b);
+/** Each owner's signing secret: 32 bytes of `0x0a` for `a`, of `0x0b` for `b` and of `0x0c` for `c`. */
+export const secretOf = (owner: Owner): Uint8Array =>
+  new Uint8Array(32).fill(owner === 'a' ? 0x0a : owner === 'b' ? 0x0b : 0x0c);
 
 /** A draft as a step gives it: a ref names its target by the step that wrote it. */
 export interface StepDraft {
@@ -42,6 +47,12 @@ export type Step =
   | { readonly do: 'append'; readonly on: Device; readonly drafts: readonly StepDraft[] }
   | { readonly do: 'redact'; readonly on: Device; readonly records: readonly string[]; readonly stamp: number }
   | { readonly do: 'share'; readonly on: Device; readonly to: Device; readonly records: readonly string[] }
+  /** Moves the records' keys to another owner. They close here until the keys are handed back. */
+  | { readonly do: 'move'; readonly on: Device; readonly records: readonly string[]; readonly to: Owner; readonly stamp: number }
+  /** Gives the keys that wait here for the records' new owner to that owner's device, which takes them. */
+  | { readonly do: 'hand'; readonly on: Device; readonly to: Device; readonly records: readonly string[] }
+  /** Destroys the keys that waited here for the records' new owner, once they have them. */
+  | { readonly do: 'handed'; readonly on: Device; readonly records: readonly string[] }
   | { readonly do: 'push'; readonly on: Device }
   | { readonly do: 'pull'; readonly on: Device }
   | { readonly do: 'cut'; readonly on: Device; readonly concept: string };
@@ -111,14 +122,15 @@ const ENTITIES = ['thing:1', 'thing:2', 'वस्तु:१'];
 const TEXTS = ['a note', 'नमस्ते', '', 'two\nlines'];
 
 /** The steps of one run. Most can be taken; some are refused, on purpose, and must be refused alike. */
-export function stepsOf(seed: number, count = 14): Step[] {
+export function stepsOf(seed: number, count = 16): Step[] {
   const r = mulberry32(seed);
   const chance = (p: number) => r() < p;
   const device = () => gen.pick(DEVICES)(r);
   const names: string[] = [];
+  // The records each device may own, as far as the draw can tell: those it wrote, and those moved to it.
   const mine: Record<Device, string[]> = { a: [], b: [] };
   let stamp = 0;
-  // Mostly the device's own records, which it can redact and share; now and then any record.
+  // Mostly the device's own records, which it can redact, share and move; now and then any record.
   const some = (on: Device): string[] => {
     const from = mine[on].length > 0 && chance(0.8) ? mine[on] : names;
     return [...new Set(Array.from({ length: gen.int(1, 2)(r) }, () => gen.pick(from)(r)))];
@@ -149,14 +161,34 @@ export function stepsOf(seed: number, count = 14): Step[] {
       const n = steps.length;
       steps.push({ do: 'append', on, drafts });
       drafts.forEach((_, i) => names.push(`${n}.${i}`));
-      drafts.forEach((_, i) => mine[on].push(`${n}.${i}`));
-    } else if (pick < 0.52) steps.push({ do: 'redact', on, records: some(on), stamp: ++stamp });
-    else if (pick < 0.66) {
+      // A secret, or a body that does not read, refuses the whole append; otherwise the device owns what it wrote.
+      const taken = drafts.every((d) => d.concept !== 'secret@1' && (d.concept === 'task@1' || 'text' in (d.body as object)));
+      if (taken) drafts.forEach((_, i) => mine[on].push(`${n}.${i}`));
+    } else if (pick < 0.46) {
+      const records = some(on);
+      steps.push({ do: 'redact', on, records, stamp: ++stamp });
+      mine[on] = mine[on].filter((name) => !records.includes(name));
+    }
+    else if (pick < 0.56) {
       // Keys open only what is held, so most shares follow the sync that brings the records over.
       if (chance(0.7)) steps.push({ do: 'push', on }, { do: 'pull', on: other });
       steps.push({ do: 'share', on, to: other, records: some(on) });
+    } else if (pick < 0.68) {
+      // A device that has written something moves it, mostly; now and then any record, to be refused.
+      const by: Device = mine[on].length > 0 ? on : other;
+      const records = mine[by].length > 0 && chance(0.85) ? [gen.pick(mine[by])(r)] : some(by);
+      const to: Owner = chance(0.25) ? 'c' : by === 'a' ? 'b' : 'a';
+      steps.push({ do: 'move', on: by, records, to, stamp: ++stamp });
+      mine[by] = mine[by].filter((name) => !records.includes(name));
+      if (to !== 'c') mine[to].push(...records);
+      // The new owner takes the keys only once it holds the move, so most moves are followed by that sync, and
+      // the hand over; then, now and then, the keys that waited for it are destroyed.
+      if (to !== 'c' && chance(0.75)) {
+        steps.push({ do: 'push', on: by }, { do: 'pull', on: to }, { do: 'hand', on: by, to, records });
+        if (chance(0.5)) steps.push({ do: 'handed', on: by, records });
+      }
     } else if (pick < 0.79) steps.push({ do: 'push', on });
-    else if (pick < 0.93) steps.push({ do: 'pull', on });
+    else if (pick < 0.92) steps.push({ do: 'pull', on });
     else steps.push({ do: 'cut', on, concept: gen.pick(CONCEPTS)(r) });
   }
   return steps.slice(0, count);
@@ -200,7 +232,7 @@ export class Names {
 /** Sorted, by the order of the code points of each name. */
 export const sorted = (names: readonly string[]): string[] => [...names].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
 
-const authors = new Map(DEVICES.map((d) => [signerOf(secretOf(d)).author, d] as const));
+const authors = new Map(OWNERS.map((o) => [signerOf(secretOf(o)).author, o] as const));
 const authorName = (hex: string): string => authors.get(hex) ?? hex;
 
 function rowOf(names: Names, r: Rec): Row {
@@ -267,6 +299,19 @@ export class TwoDevices {
           const { taken, refused } = await this.logs[step.to].accept(keys);
           return { given: keys.size, taken, refused: sorted(refused.map((id) => this.names.name(id))) };
         }
+        case 'move': {
+          const to = signerOf(secretOf(step.to)).author;
+          const { moved, left } = await log.move(ids(step.records), { stamp: step.stamp, to });
+          return { moved: sorted(moved.map((id) => this.names.name(id))), left: sorted(left.map((id) => this.names.name(id))) };
+        }
+        case 'hand': {
+          const keys = await log.handover(ids(step.records));
+          const { taken, refused } = await this.logs[step.to].accept(keys);
+          return { given: sorted([...keys.keys()].map((id) => this.names.name(id))), taken, refused: sorted(refused.map((id) => this.names.name(id))) };
+        }
+        case 'handed':
+          await log.handed(ids(step.records));
+          return 'handed';
         case 'push':
           return { sent: (await log.push(this.remote)).sent };
         case 'pull': {
@@ -306,7 +351,7 @@ export async function runOf(seed: number): Promise<Run> {
 }
 
 /** The seeds of `bisim.json`. */
-export const SEEDS: readonly number[] = Array.from({ length: 16 }, (_, i) => i + 1);
+export const SEEDS: readonly number[] = Array.from({ length: 24 }, (_, i) => i + 1);
 
 /** `bisim.json`'s text: each step, and what was seen after it, on a line of its own, so a change shows as the lines it touches. */
 export const fileOf = (runs: readonly Run[]): string =>

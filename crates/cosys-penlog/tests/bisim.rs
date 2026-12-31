@@ -1,6 +1,7 @@
 //! The crate's side of the bisimulation with `@cosys/penlog` (`packages/penlog/vectors/bisim.ts`). Two devices, `a`
-//! and `b`, each hold a log, and share one remote. Each run of `bisim.json` is taken here step by step, and after
-//! every step both devices must show what `@cosys/penlog` showed, in the same normal form.
+//! and `b`, each hold a log, and share one remote; a third owner, `c`, is a key that neither device holds. Each run of
+//! `bisim.json` is taken here step by step, and after every step both devices must show what `@cosys/penlog`
+//! showed, in the same normal form.
 //!
 //! Each side makes its own random keys, so the same record has a different id on each. A record is named by the
 //! step that wrote it (`3.1` is the second record of step 3), and a key move by what it moves and the step it
@@ -41,21 +42,28 @@ impl Door for App {
 }
 
 const DEVICES: [&str; 2] = ["a", "b"];
+/// Who a key can be moved to: either device, or `c`, whom neither device holds a key for.
+const OWNERS: [&str; 3] = ["a", "b", "c"];
 
-fn secret_of(device: &str) -> [u8; 32] {
-    [if device == "a" { 0x0a } else { 0x0b }; 32]
+fn secret_of(owner: &str) -> [u8; 32] {
+    [match owner {
+        "a" => 0x0a,
+        "b" => 0x0b,
+        _ => 0x0c,
+    }; 32]
+}
+
+fn key_of(owner: &str) -> String {
+    hex(&MemorySigner::from_secret(secret_of(owner)).author())
 }
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The device whose key this is, or the key itself.
+/// The owner whose key this is, or the key itself.
 fn author_name(author: &str) -> String {
-    DEVICES
-        .iter()
-        .find(|d| hex(&MemorySigner::from_secret(secret_of(d)).author()) == author)
-        .map_or_else(|| author.to_owned(), |d| (*d).to_owned())
+    OWNERS.iter().find(|o| key_of(o) == author).map_or_else(|| author.to_owned(), |o| (*o).to_owned())
 }
 
 /// The names of records by id, and back. A run keeps one, as both devices hold the same records.
@@ -179,6 +187,21 @@ impl TwoDevices {
                 let accepted = self.logs[text("to").as_str()].accept(&keys)?;
                 json!({ "given": keys.len(), "taken": accepted.taken, "refused": self.names.names(&accepted.refused) })
             }
+            "move" => {
+                let to = key_of(&text("to"));
+                let moved = log.move_to(&ids, step["stamp"].as_i64().expect("a stamp"), Some(&to))?;
+                json!({ "moved": self.names.names(&moved.moved), "left": self.names.names(&moved.left) })
+            }
+            "hand" => {
+                let keys = log.handover(&ids)?;
+                let accepted = self.logs[text("to").as_str()].accept(&keys)?;
+                let given: Vec<String> = keys.keys().cloned().collect();
+                json!({ "given": self.names.names(&given), "taken": accepted.taken, "refused": self.names.names(&accepted.refused) })
+            }
+            "handed" => {
+                log.handed(&ids)?;
+                json!("handed")
+            }
             "push" => json!({ "sent": log.push(&self.remote)? }),
             "pull" => {
                 let pulled = log.pull(&self.remote, self.places.get(&on))?;
@@ -240,7 +263,7 @@ impl TwoDevices {
 #[test]
 fn every_run_shows_here_what_it_shows_in_typescript() {
     let runs: Vec<Value> = serde_json::from_str(include_str!("../../../packages/penlog/vectors/bisim.json")).expect("the runs are JSON");
-    assert_eq!(runs.len(), 16);
+    assert_eq!(runs.len(), 24);
     let mut steps = 0;
     for run in &runs {
         let seed = &run["seed"];
@@ -258,5 +281,5 @@ fn every_run_shows_here_what_it_shows_in_typescript() {
             steps += 1;
         }
     }
-    assert!(steps > 200);
+    assert!(steps > 300);
 }
