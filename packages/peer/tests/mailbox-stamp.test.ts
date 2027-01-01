@@ -50,7 +50,8 @@ describe('a deposit with a stamp', () => {
       fromKey: new Uint8Array(32).fill(2),
       token: async () => 'token',
       fetch,
-      stamp: createMailboxStamps({ server: 'https://mailbox.example', fetch }),
+      // A memory of its own, so one test's refusal is not the next one's.
+      stamp: createMailboxStamps({ server: 'https://mailbox.example', fetch, refusals: new Map() }),
     });
 
   it('keeps the stamp beside the frame, and the receiver reads it back', async () => {
@@ -67,5 +68,56 @@ describe('a deposit with a stamp', () => {
     await mailboxOver(fetch).deposit(frame);
     expect(docs).toHaveLength(1);
     expect('stamp' in docs[0]!).toBe(false);
+  });
+});
+
+describe('a service that stamps nothing is left unasked for an hour', () => {
+  /** A `/stamp` that answers each call with the next status, and counts the calls. */
+  const answering = (...statuses: number[]) => {
+    const asked: string[] = [];
+    const fetch = (async (input: string | URL | Request) => {
+      asked.push(String(input));
+      const status = statuses.shift() ?? 404;
+      if (status === 0) throw new Error('the network is down');
+      return status === 200
+        ? new Response(JSON.stringify({ key: stamper.key, stamps: [stamper.stamp(frameDigest(frame), '2027-01-01T10:00:00.000Z')] }), { status })
+        : new Response('{}', { status });
+    }) as typeof globalThis.fetch;
+    return { asked, fetch };
+  };
+  const HOUR = 60 * 60 * 1000;
+
+  it('after a 404, answers none without asking until the hour is out, then asks once more', async () => {
+    let clock = 0;
+    const { asked, fetch } = answering(404, 200);
+    const stamps = createMailboxStamps({ server: 'https://a.example/', fetch, now: () => clock, refusals: new Map() });
+    expect(await stamps(frameDigest(frame))).toBeNull();
+    clock = HOUR - 1;
+    expect(await stamps(frameDigest(frame))).toBeNull();
+    expect(asked).toHaveLength(1);
+    clock = HOUR;
+    expect((await stamps(frameDigest(frame)))?.digest).toBe(frameDigest(frame));
+    expect(asked).toEqual(['https://a.example/stamp', 'https://a.example/stamp']);
+  });
+
+  it('asks again at once after a 500 or a failure', async () => {
+    const { asked, fetch } = answering(500, 0, 200);
+    const stamps = createMailboxStamps({ server: 'https://a.example', fetch, now: () => 0, refusals: new Map() });
+    expect(await stamps(frameDigest(frame))).toBeNull();
+    expect(await stamps(frameDigest(frame))).toBeNull();
+    expect(await stamps(frameDigest(frame))).not.toBeNull();
+    expect(asked).toHaveLength(3);
+  });
+
+  it('remembers each service apart, and across stampers made for the same one', async () => {
+    const refusals = new Map<string, number>();
+    const first = answering(404);
+    await createMailboxStamps({ server: 'https://a.example', fetch: first.fetch, now: () => 0, refusals })(frameDigest(frame));
+    const again = answering(200);
+    expect(await createMailboxStamps({ server: 'https://a.example', fetch: again.fetch, now: () => 0, refusals })(frameDigest(frame))).toBeNull();
+    expect(again.asked).toHaveLength(0);
+    const other = answering(200);
+    expect(await createMailboxStamps({ server: 'https://b.example', fetch: other.fetch, now: () => 0, refusals })(frameDigest(frame))).not.toBeNull();
+    expect(other.asked).toHaveLength(1);
   });
 });

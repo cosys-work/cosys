@@ -50,16 +50,39 @@ export function mailboxStampTime(stamp: unknown, blob: Uint8Array, keys: readonl
   return ed25519.verify(hexToBytes(signature), mailboxStampMessage(digest, at), hexToBytes(key)) ? time : null;
 }
 
+/** How long a service that answered "no stamps here" is left unasked: an hour. */
+export const STAMP_REFUSAL_REMEMBERED_MS: number = 60 * 60 * 1000;
+
+/**
+ * The services that answered `POST /stamp` with 404, and until when each is left unasked. Shared by
+ * every `createMailboxStamps` in the process, since a caller may make one per deposit.
+ */
+const refusedUntil = new Map<string, number>();
+
 /**
  * What `createCouchMailbox`'s `stamp` option calls: `POST <server>/stamp` for one digest. A refusal
  * or a failure answers null, and the frame goes without a stamp.
+ *
+ * Until its stamping seed is set a service answers 404, and every deposit would ask again. After a
+ * 404 this answers null without a request for `rememberMs` (an hour by default), then asks once
+ * more, so a service that gains a key is picked up within the hour. Each service is remembered apart.
+ * Any other refusal, or a failure, is asked again next time. `now` and `refusals` are for a test.
  */
 export function createMailboxStamps(options: {
   readonly server: string;
   readonly fetch?: typeof globalThis.fetch;
+  readonly rememberMs?: number;
+  readonly now?: () => number;
+  readonly refusals?: Map<string, number>;
 }): (digest: string) => Promise<MailboxStamp | null> {
   const url = `${withoutTrailingSlashes(options.server)}/stamp`;
+  const rememberMs = options.rememberMs ?? STAMP_REFUSAL_REMEMBERED_MS;
+  const now = options.now ?? Date.now;
+  const refusals = options.refusals ?? refusedUntil;
   return async (digest) => {
+    const until = refusals.get(url);
+    if (until !== undefined && now() < until) return null;
+    refusals.delete(url);
     const doFetch = options.fetch ?? globalThis.fetch;
     try {
       const answer = await doFetch(url, {
@@ -67,6 +90,7 @@ export function createMailboxStamps(options: {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ digests: [digest] }),
       });
+      if (answer.status === 404) refusals.set(url, now() + rememberMs);
       if (!answer.ok) return null;
       const body = (await answer.json()) as { stamps?: unknown };
       const [stamp] = Array.isArray(body.stamps) ? body.stamps : [];
