@@ -9,30 +9,21 @@
  * @module
  */
 import { asHeld, rowsIn, standing, superseded, together, without, } from './answer.js';
+import { blockCells, isBlock } from './blocks.js';
+import { MissingPiece } from './files.js';
+import { cellsOf, placesOf, runsOf, shared, stridesOf } from './shape.js';
+import { sparseAt } from './sparse.js';
 import { only } from './table.js';
-const cellsOf = (shape) => shape.reduce((n, s) => n * s, 1);
-/** For each axis, how far apart two neighbours on it lie. */
-function stridesOf(shape) {
-    const out = new Array(shape.length);
-    for (let i = shape.length - 1, n = 1; i >= 0; n *= shape[i--])
-        out[i] = n;
-    return out;
-}
-/** The place of every cell of `shape`, in order, in an array where the axes lie `strides` apart. */
-function placesOf(shape, strides) {
-    const out = new Int32Array(cellsOf(shape));
-    let filled = 1;
-    for (let i = shape.length - 1; i >= 0; i--) {
-        // What is filled so far is repeated for each step along this axis.
-        for (let k = 1; k < shape[i]; k++)
-            for (let j = 0; j < filled; j++)
-                out[k * filled + j] = out[j] + k * strides[i];
-        filled *= shape[i];
+/** A block lies in pieces that no place given has, and the answer has nowhere to say so. */
+export class AbsentBlock extends Error {
+    record;
+    constructor(record) {
+        super(`the pieces of the block of ${record} are not here`);
+        this.record = record;
     }
-    return out;
 }
 /** The blocks to leave out. An operation finds them once, and not again for each share it reads. */
-const oldOf = async (log, { concept, current, asOf }) => current ? superseded(log, concept, asOf) : new Set();
+export const oldOf = async (log, { concept, current, asOf }) => current ? superseded(log, concept, asOf) : new Set();
 const upTo = (p, asOf) => only(p, (at) => p.tile.stamps[at] <= asOf);
 /** Every block of the version, whether or not it touches the box. */
 async function allOf(log, grid, old) {
@@ -41,7 +32,7 @@ async function allOf(log, grid, old) {
     return without(asOf === undefined ? parts : parts.map((p) => upTo(p, asOf)), old);
 }
 /** The blocks that touch a box, by id, so every device that holds the same records reads them alike. */
-async function blocksIn(log, { concept, axes, cells: path, asOf }, box, old) {
+export async function blocksIn(log, { concept, axes, cells: path, asOf, pieces, keep = false }, box, old) {
     if (axes.length === 0 || box.length !== axes.length || box.some(([a, b]) => !(b > a)))
         throw new Error('a slice gives a low and a high end for each axis');
     if (!box.flat().every(Number.isSafeInteger))
@@ -51,42 +42,55 @@ async function blocksIn(log, { concept, axes, cells: path, asOf }, box, old) {
         return [x.path, [low - x.size + 1, high - 1]];
     }));
     const sizes = axes.map((x) => x.size);
-    const inBlock = stridesOf(sizes);
-    const inBox = stridesOf(box.map(([a, b]) => b - a));
-    const total = cellsOf(sizes);
     const held = await log.parts([concept], asOf === undefined ? ranges : { ...ranges, '@stamp': [null, asOf] });
     const parts = without(asOf === undefined ? held : held.map((p) => upTo(p, asOf)), old);
     const blocks = [];
+    const absent = [];
     for (const [tile, at] of rowsIn(parts)) {
         const start = axes.map((x) => tile.value(x.path, at));
         if (!start.every((x) => Number.isSafeInteger(x)))
             continue;
-        const lows = start.map((s, i) => Math.max(s, box[i][0]));
-        const spans = start.map((s, i) => Math.min(s + sizes[i], box[i][1]) - lows[i]);
-        if (spans.some((n) => n <= 0))
+        const part = shared(start, sizes, box);
+        if (!part)
             continue;
+        const id = tile.ids[at];
         const cells = tile.cells(path, at);
-        if (cells?.length !== total)
+        if (cells) {
+            if (cells.length === cellsOf(sizes))
+                blocks.push({ id, start, cells, runs: (found) => runsOf(start, sizes, box, found) });
             continue;
-        blocks.push({
-            id: tile.ids[at],
-            cells,
-            runs: (found) => {
-                const length = spans[spans.length - 1];
-                const outer = [...spans.slice(0, -1), 1];
-                const source = placesOf(outer, inBlock);
-                const target = placesOf(outer, inBox);
-                const from = lows.reduce((n, l, i) => n + (l - start[i]) * inBlock[i], 0);
-                const to = lows.reduce((n, l, i) => n + (l - box[i][0]) * inBox[i], 0);
-                for (let i = 0; i < source.length; i++)
-                    found(from + source[i], to + target[i], length);
-            },
-        });
+        }
+        const from = part.map(([a]) => a);
+        const within = part.map(([a, b]) => b - a);
+        const few = sparseAt(tile, path, at, sizes);
+        if (few) {
+            const some = few.inside(start, part);
+            blocks.push({ id, start, cells: some, runs: (found) => runsOf(from, within, box, found) });
+            continue;
+        }
+        const block = tile.value(path, at);
+        if (!isBlock(block) || block.shape.join() !== sizes.join())
+            continue;
+        const inside = part.map(([a, b], i) => [a - start[i], b - start[i]]);
+        try {
+            const some = await blockCells(pieces ?? [], block, inside, { keep });
+            blocks.push({
+                id,
+                start,
+                cells: some.data,
+                runs: (found) => runsOf(from, within, box, found),
+            });
+        }
+        catch (e) {
+            if (!(e instanceof MissingPiece))
+                throw e;
+            absent.push(id);
+        }
     }
-    return { parts, blocks: blocks.sort((a, b) => (a.id < b.id ? -1 : 1)) };
+    return { parts, blocks: blocks.sort((a, b) => (a.id < b.id ? -1 : 1)), absent: absent.sort() };
 }
 async function sliceOf(log, grid, box, old) {
-    const { parts, blocks } = await blocksIn(log, grid, box, old);
+    const { parts, blocks, absent } = await blocksIn(log, grid, box, old);
     const shape = box.map(([a, b]) => b - a);
     const data = new Float64Array(cellsOf(shape)).fill(NaN);
     /** Which block gave each cell, from 1. */
@@ -96,6 +100,9 @@ async function sliceOf(log, grid, box, old) {
     blocks.forEach(({ id, cells, runs }, n) => runs((source, target, length) => {
         for (let i = 0; i < length; i++) {
             const cell = cells[source + i];
+            // Whoever wrote the block did not know it either.
+            if (Number.isNaN(cell))
+                continue;
             const at = target + i;
             const other = from[at];
             if (other === 0) {
@@ -112,7 +119,7 @@ async function sliceOf(log, grid, box, old) {
     for (const at of disputed)
         data[at] = NaN;
     const missing = from.reduce((n, x) => n + (x === 0 ? 1 : 0), 0);
-    return { value: { shape, data, missing, contested: [...contested.values()] }, parts };
+    return { value: { shape, data, missing, contested: [...contested.values()], absent }, parts };
 }
 export async function slice(log, grid, box) {
     const { value, parts } = await sliceOf(log, grid, box, await oldOf(log, grid));
@@ -148,11 +155,16 @@ export function elementwise(f, ...given) {
     return { shape, data };
 }
 /** Ordinary arithmetic: products added up, as in multiplying matrices. */
-export const SUM_PRODUCT = { zero: 0, plus: (a, b) => a + b, times: (a, b) => a * b };
+export const SUM_PRODUCT = {
+    zero: 0,
+    one: 1,
+    plus: (a, b) => a + b,
+    times: (a, b) => a * b,
+};
 /** Shortest paths: a path's steps are added up, and the shortest one is kept. */
-export const MIN_SUM = { zero: Infinity, plus: Math.min, times: (a, b) => a + b };
+export const MIN_SUM = { zero: Infinity, one: 0, plus: Math.min, times: (a, b) => a + b };
 /** The path whose narrowest step is widest. */
-export const MAX_MIN = { zero: -Infinity, plus: Math.max, times: Math.min };
+export const MAX_MIN = { zero: -Infinity, one: Infinity, plus: Math.max, times: Math.min };
 const axesOf = (axes, rank) => {
     if (new Set(axes).size !== axes.length || !axes.every((a) => a >= 0 && a < rank && a % 1 === 0))
         throw new Error('an axis is named once, by its number from 0');
@@ -259,6 +271,7 @@ function* shares(grid, box, along, most) {
 const gapsOf = (all) => ({
     missing: all.reduce((n, x) => n + x.missing, 0),
     contested: [...new Map(all.flatMap((x) => x.contested).map((p) => [p.join('\n'), p])).values()],
+    absent: [...new Set(all.flatMap((x) => x.absent))].sort(),
 });
 /**
  * The sum along some axes of an array in the log, without holding all of it. As held, since a block
@@ -284,7 +297,9 @@ export async function sums(log, grid, box, axes) {
     return asHeld({ shape, data, ...gapsOf(gaps) }, await allOf(log, grid, old));
 }
 export async function extremes(log, grid, box) {
-    const { parts, blocks } = await blocksIn(log, grid, box, await oldOf(log, grid));
+    const { parts, blocks, absent } = await blocksIn(log, grid, box, await oldOf(log, grid));
+    if (absent.length > 0)
+        throw new AbsentBlock(absent[0]);
     let [least, greatest] = [Infinity, -Infinity];
     for (const { cells, runs } of blocks)
         runs((source, _, length) => {

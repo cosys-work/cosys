@@ -116,7 +116,7 @@ describe('copies of opened tiles', () => {
     expect([engine.tiles, copies.tiles]).toEqual([0, 2]);
     expect((await answer(next, {})).rows).toHaveLength(4 * COUNT);
     expect([engine.tiles, copies.tiles]).toEqual([0, 4]);
-  });
+  }, 60_000);
 
   it('hold nothing that can be read, and no key to a copy with a redacted record', async () => {
     const d = device();

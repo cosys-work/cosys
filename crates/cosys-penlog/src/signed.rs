@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256, Sha512};
 
 use crate::json::{canonical_json, is_deep};
 use crate::record::{Record, Relation, MOST};
-use crate::sealed::{Draft, Error, SEALED};
+use crate::sealed::{is_reserved, Draft, Error, SEALED};
 
 /// The record that moves a key: to its next owner, or to nobody, which redacts what it sealed.
 pub const KEY_MOVE: &str = "key-move@1";
@@ -56,6 +56,8 @@ impl Signer for MemorySigner {
 pub enum Kind {
     /// Its entity and body are sealed.
     Sealed,
+    /// It is signed and not sealed, so whoever has it can read it. It has no key, and can never be redacted.
+    Plain,
     /// It moves a key.
     Move(KeyMove),
     /// It signs the commitment with this id.
@@ -84,6 +86,7 @@ pub enum Refusal {
     BodyIsTooDeep,
     EntityIsOpen,
     NotSealed,
+    NotWrittenOpen,
     NotAMove,
     NotASignature,
     NotSigned,
@@ -99,6 +102,7 @@ impl std::fmt::Display for Refusal {
             Refusal::BodyIsTooDeep => "its body nests too deep",
             Refusal::EntityIsOpen => "its entity is not sealed",
             Refusal::NotSealed => "it is not sealed",
+            Refusal::NotWrittenOpen => "it was not written open in the form for that",
             Refusal::NotAMove => "a move names one record, one step and one owner",
             Refusal::NotASignature => "a signature names one record",
             Refusal::NotSigned => "it is not signed",
@@ -123,7 +127,7 @@ pub fn check(record: &Record) -> Result<Kind, Refusal> {
     if is_open(&record.concept) {
         return if record.id == open_id(record) { Ok(Kind::Open) } else { Err(Refusal::IdIsNotTheHash) };
     }
-    if !record.entity.is_empty() {
+    if !record.entity.is_empty() && !is_written_open(record) {
         return Err(Refusal::EntityIsOpen);
     }
     let (kind, carried, fields) = part(record)?;
@@ -131,9 +135,9 @@ pub fn check(record: &Record) -> Result<Kind, Refusal> {
     if body.len() != fields {
         return Err(shape(&record.concept));
     }
-    let message = message(kind_label(&record.concept), &record.concept, &author, record.stamp, &record.refs, carried);
+    let message = message(kind_label(record), &record.concept, &author, record.stamp, &record.refs, carried);
     let signature: [u8; 64] =
-        body.get("signature").and_then(bytes_of).and_then(|b| b.try_into().ok()).ok_or(Refusal::NotSigned)?;
+        body.get(signature_name(record)).and_then(bytes_of).and_then(|b| b.try_into().ok()).ok_or(Refusal::NotSigned)?;
     if record.id != signed_id(&message, &signature) {
         return Err(Refusal::IdIsNotTheHash);
     }
@@ -169,6 +173,46 @@ pub(crate) fn is_open(concept: &str) -> bool {
     concept == COMMITMENT || concept == ATTEST
 }
 
+/// Where a record that was written open has its signature.
+const SIGNED: &str = "@signed";
+/// Where such a record has a body that is not an object, so that there is a place beside it for the signature.
+const BARE: &str = "@body";
+
+/// Whether a stored record is one of a kind that is written open.
+pub(crate) fn is_written_open(record: &Record) -> bool {
+    !is_open(&record.concept) && record.concept != KEY_MOVE && record.concept != SIGNATURE && record.body.get(SIGNED).is_some()
+}
+
+/// The body that was given, of a record written open; `None` when no such record is stored in this form.
+pub(crate) fn open_body(record: &Record) -> Option<Value> {
+    let mut body = record.body.as_object().filter(|_| is_written_open(record))?.clone();
+    body.remove(SIGNED);
+    if let Some(bare) = body.remove(BARE) {
+        // An object has one form and not two, so one record never has two ids.
+        return (body.is_empty() && !bare.is_object()).then_some(bare);
+    }
+    let body = Value::Object(body);
+    (!is_reserved(&body)).then_some(body)
+}
+
+/// How the body of a record is stored that is written open, before it is signed.
+pub(crate) fn stored_open(body: &Value) -> Result<Map<String, Value>, Error> {
+    if is_reserved(body) || body.get(SIGNED).is_some() || body.get(BARE).is_some() {
+        return Err(Error::ReservedName);
+    }
+    let mut stored = body.as_object().cloned().unwrap_or_else(|| Map::from_iter([(BARE.to_owned(), body.clone())]));
+    stored.insert(SIGNED.to_owned(), "".into());
+    Ok(stored)
+}
+
+fn signature_name(record: &Record) -> &'static str {
+    if is_written_open(record) {
+        SIGNED
+    } else {
+        "signature"
+    }
+}
+
 fn shape(concept: &str) -> Refusal {
     match concept {
         KEY_MOVE => Refusal::NotAMove,
@@ -177,10 +221,12 @@ fn shape(concept: &str) -> Refusal {
     }
 }
 
-fn kind_label(concept: &str) -> &'static str {
-    match concept {
+fn kind_label(record: &Record) -> &'static str {
+    match record.concept.as_str() {
         KEY_MOVE => "penlog-move/1",
         SIGNATURE => "penlog-signature/1",
+        // Another label than a sealed record's, so that neither can pass for the other.
+        _ if is_written_open(record) => "penlog-open/1",
         _ => "penlog-record/1",
     }
 }
@@ -214,6 +260,10 @@ fn part(record: &Record) -> Result<Part, Refusal> {
             [one] if one.role == "signs" => Ok((Kind::Signature { signs: one.target.clone() }, vec![], 1)),
             _ => Err(refused),
         },
+        _ if is_written_open(record) => {
+            let open = open_body(record).ok_or(Refusal::NotWrittenOpen)?;
+            Ok((Kind::Plain, vec![Cbor::from(record.entity.clone()), Cbor::from(canonical_json(&open).into_bytes())], body.len()))
+        }
         _ => {
             let (content, key) = envelope(body).ok_or(refused)?;
             Ok((Kind::Sealed, vec![Cbor::from(content), Cbor::from(key.to_vec())], 3))
@@ -276,11 +326,12 @@ pub(crate) fn sign_unchecked(mut record: Record, signer: &dyn Signer) -> Result<
     let author = signer.author();
     record.author = hex(&author);
     let (_, carried, _) = part(&record).map_err(Error::Refused)?;
-    let message = message(kind_label(&record.concept), &record.concept, &author, record.stamp, &record.refs, carried);
+    let message = message(kind_label(&record), &record.concept, &author, record.stamp, &record.refs, carried);
     let signature = signer.sign(&message).ok_or(Error::NoSignature)?;
     record.id = signed_id(&message, &signature);
+    let name = signature_name(&record);
     let body = record.body.as_object_mut().expect("a record with a signed part has an object for its body");
-    body.insert("signature".into(), STANDARD.encode(signature).into());
+    body.insert(name.into(), STANDARD.encode(signature).into());
     Ok(record)
 }
 

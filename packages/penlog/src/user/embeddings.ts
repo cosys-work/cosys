@@ -23,6 +23,8 @@ import {
   type Now,
   type Settled,
 } from './answer.ts';
+import { searchFar, type Label, type Want } from './far.ts';
+import { only, type RowsOf } from './table.ts';
 import {
   allWithin,
   checked,
@@ -184,25 +186,57 @@ function sourceAt(tile: Tile, at: number): string {
   return all[at] as string;
 }
 
-/** The embeddings to look through: those of records that can be read here and pass the filters. */
-async function lookIn(
+/** Whose embedding a row is: by which model, of which concept, which part of it and of which record. */
+const LABEL: Label = {
+  name: 'embedding',
+  of: (tile, at) =>
+    [
+      JSON.stringify([tile.value('model', at), tile.value('of', at)]),
+      tile.value('part', at),
+      sourceAt(tile, at),
+    ].join('\n'),
+};
+
+/** The nearest embeddings, or all within a distance, among those of records that can be read here and pass the filters. */
+async function look(
   log: Readable,
   { embedder, concept, like: _, until, ...filters }: SearchQuery,
-): Promise<{ parts: Part[]; all: Part[] }> {
+  to: VectorQuery,
+  want: Want,
+): Promise<{ near: Found[]; read: RowsOf[] }> {
   const from = await amongNow(log, concept, {
     ...filters,
     ...(until !== undefined && { to: until }),
   });
   const held = new Set<string>();
   for (const [tile, at] of rowsIn(from)) held.add(tile.ids[at] as string);
-  let made = await madeBy(log, embedder, concept);
   // An embedding can be corrected too, for one, when it was made from the wrong text.
-  if (filters.current) made = without(made, await superseded(log, EMBEDDING, filters.asOf));
+  const { current, asOf } = filters;
+  const now = { ...(current && { current }), ...(asOf !== undefined && { asOf }) };
+  const by = `${JSON.stringify([embedder.model, concept])}\n`;
+  const far = await searchFar(log, { ...to, ...now }, want, LABEL, (label) => {
+    return label.startsWith(by) && held.has(label.slice(label.lastIndexOf('\n') + 1));
+  });
+  if (far) {
+    const near = far.found.map(({ distance, label }) => {
+      const [, part, id] = label.split('\n') as [string, string, string];
+      return { id, distance, part: Number(part) };
+    });
+    return { near, read: [...from, ...far.parts] };
+  }
+  let made = await madeBy(log, embedder, concept);
+  if (asOf !== undefined)
+    made = made.map((p) => only(p, (at) => (p.tile.stamps[at] as number) <= asOf));
+  if (current) made = without(made, await superseded(log, EMBEDDING, asOf));
   const parts = made.map((p) => ({
     ...p,
     rows: p.rows.filter((at) => held.has(sourceAt(p.tile, at))),
   }));
-  return { parts, all: [...from, ...parts] };
+  const near =
+    'distance' in want
+      ? allWithin(parts, to, want.distance)
+      : nearestOf(parts, to, want.k, want.measure);
+  return { near: near.map(found), read: [...from, ...parts] };
 }
 
 async function vectorOf(q: SearchQuery): Promise<VectorQuery> {
@@ -228,14 +262,16 @@ export async function similar(
   q: SearchQuery & Quick & { readonly k: number },
 ): Promise<AsHeld<Found[]>> {
   const to = await vectorOf(q);
-  const { parts, all } = await lookIn(log, q);
   // A record with several texts can take several places, so more are asked for until `k` records are named.
   for (let most = q.k; ; most *= 4) {
-    const near = nearestOf(parts, to, most, q.measure);
+    const { near, read } = await look(log, q, to, {
+      k: most,
+      ...(q.measure !== undefined && { measure: q.measure }),
+    });
     const best = new Map<string, Found>();
-    for (const x of near.map(found)) if (!best.has(x.id)) best.set(x.id, x);
+    for (const x of near) if (!best.has(x.id)) best.set(x.id, x);
     if (best.size >= q.k || near.length < most)
-      return asHeld([...best.values()].slice(0, q.k), all);
+      return asHeld([...best.values()].slice(0, q.k), read);
   }
 }
 
@@ -256,6 +292,6 @@ export async function alike(
   q: AlikeQuery,
 ): Promise<Settled<Found[]> | AsHeld<Found[]>> {
   const to = await vectorOf(q);
-  const { parts, all } = await lookIn(log, q);
-  return standing(q, allWithin(parts, to, q.distance).map(found), all);
+  const { near, read } = await look(log, q, to, { distance: q.distance });
+  return standing(q, near, read);
 }

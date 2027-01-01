@@ -88,6 +88,9 @@ export const KIND_OPERATIONS = {
     'clinic:dispensing': 'emit',
     'clinic:dispute': 'approve',
     'clinic:education': 'emit',
+    // A visit, the encounter it holds, her enrolment, a problem on her list and a request for a test add to her record.
+    'clinic:encounter': 'emit',
+    'clinic:enrolment': 'emit',
     'clinic:form': 'emit',
     'clinic:injection_map': 'emit',
     'clinic:invoice': 'pay',
@@ -99,14 +102,19 @@ export const KIND_OPERATIONS = {
     'clinic:perio_chart': 'emit',
     'clinic:plan_override': 'emit',
     'clinic:prescription': 'prescribe',
+    'clinic:problem': 'emit',
     'clinic:programme': 'emit',
     'clinic:register_entry': 'register',
+    // The appeal body's reopen of a decision is a decision too, once every member has signed (ADR-39 §5).
+    'clinic:reopen': 'approve',
     'clinic:resolution': 'approve',
     'clinic:seal': 'seal',
+    'clinic:service_request': 'emit',
     'clinic:checkpoint': 'emit',
     'clinic:slots': 'book',
     'clinic:treatment_plan': 'emit',
     'clinic:veto': 'approve',
+    'clinic:visit': 'emit',
 };
 /** The kernel operation a kind uses, or `undefined` for a kind the map does not name. */
 export const operationOf = (kind) => KIND_OPERATIONS[kind];

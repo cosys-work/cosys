@@ -12,6 +12,7 @@ import { MEMBERSHIP } from './members';
 import type { Content, Draft } from './sealed';
 import { SEAL, STAMP } from './seals';
 import type { Shape, Shapes } from './tile';
+import { parseWords } from './words';
 
 /** What Zod, Valibot, ArkType and others give alike (standardschema.dev), as far as it is used here. */
 export interface Schema<In = unknown, Out = In> {
@@ -61,6 +62,10 @@ export interface Kind<In = never, Out = unknown> {
   readonly shape?: Shape;
   /** Whether a record of it can be ended by another that has no body. */
   readonly delete?: boolean;
+  /** Whether a record of it is written open. */
+  readonly plain?: boolean;
+  /** Whether a model reads its text, or wrote it. */
+  readonly agentic?: boolean;
   /** What a build keeps of it. */
   readonly described: Described;
 }
@@ -72,6 +77,10 @@ export interface Described {
   readonly samples: readonly Sample[];
   /** There when a record of it can be ended. */
   readonly delete?: true;
+  /** There when a record of it is written open. */
+  readonly plain?: true;
+  /** There when a model reads its text, or wrote it. */
+  readonly agentic?: true;
 }
 /**
  * What a kind made of one of its samples. A build that saved it can tell when the kind begins to read the
@@ -106,6 +115,18 @@ export function kind<In, Out>(
      * otherwise, as the schema refuses it. The log itself refuses one that names no request to delete.
      */
     readonly delete?: boolean;
+    /**
+     * Writes its records open in a sealed log: signed, and not encrypted. A first read is about three times as fast over
+     * thousands of records, since nothing has to be opened. **Such a record can never be redacted**, and whoever has its tile can read it, a mailbox too. So a kind that can be
+     * about a person is best left without it. Say nothing, and its records are encrypted.
+     */
+    readonly plain?: boolean;
+    /**
+     * For a kind whose text a model will read, or a model wrote. Once the schema has read a body, and before it is encrypted,
+     * characters that nobody can see are taken out of its text, and the marks that models read as their own are broken with a
+     * space. Words that read as orders are kept, as `parseWords` tells.
+     */
+    readonly agentic?: boolean;
     /** A JSON Schema of the body, for a schema that cannot give its own. */
     readonly describes?: Readonly<Record<string, unknown>>;
   },
@@ -128,12 +149,24 @@ export function kind<In, Out>(
       throw new PenError(
         `${lost.join(' and ')} would be left out, since ${concept} does not keep ${lost.length > 1 ? 'them' : 'it'}`,
       );
-    return found.value;
+    if (!o.agentic) return found.value;
+    // Checked once more, since text of nothing but unseen characters is now empty, and would be kept and never read again.
+    const clean = validate(cleaned(found.value));
+    if (clean instanceof Promise) throw new PenError(`the schema of ${concept} answers late`);
+    if (clean.issues)
+      throw new PenError(`without what nobody can see in it, ${clean.issues.map(told).join('; ')}`);
+    return clean.value;
   };
   const described = (): Described => {
     const { $schema: _, ...schema } = o.describes ?? ownWords(concept, vendor, jsonSchema);
     const samples = o.samples.map((given) => sampled(read, given));
-    return { schema, samples, ...(o.delete && { delete: true as const }) };
+    return {
+      schema,
+      samples,
+      ...(o.delete && { delete: true as const }),
+      ...(o.plain && { plain: true as const }),
+      ...(o.agentic && { agentic: true as const }),
+    };
   };
   return {
     concept,
@@ -147,6 +180,8 @@ export function kind<In, Out>(
     }),
     ...(o.shape && { shape: o.shape }),
     ...(o.delete && { delete: true }),
+    ...(o.plain && { plain: true }),
+    ...(o.agentic && { agentic: true }),
     get described() {
       return described();
     },
@@ -154,6 +189,20 @@ export function kind<In, Out>(
 }
 
 type Fields = Readonly<Record<string, unknown>>;
+
+/** The same value, with each text in it as a model may read it. A name of a field is its kind's own, and stays. */
+function cleaned<T>(x: T): T {
+  if (typeof x === 'string') return parseWords(x).text as T;
+  if (Array.isArray(x)) return x.map(cleaned) as T;
+  // Something with a text of its own, such as a date, has no words in it.
+  if (
+    typeof x !== 'object' ||
+    x === null ||
+    typeof (x as { toJSON?: unknown }).toJSON === 'function'
+  )
+    return x;
+  return Object.fromEntries(Object.entries(x).map(([name, value]) => [name, cleaned(value)])) as T;
+}
 
 /** The paths of what was given and is not in what was read of it. */
 function dropped(given: unknown, read: unknown, path = ''): string[] {
@@ -218,12 +267,13 @@ const isEmpty = (body: unknown): boolean =>
   (typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0);
 
 /**
- * For `PenLog.open`, sealed or not: the reader of these kinds and no others, and the columns of each. Changes of
+ * For `PenLog.open`, sealed or not: the reader of these kinds and no others, the columns of each, and which are written open. Changes of
  * membership, seals and stamps are known without a kind, with an empty body.
  */
 export function kindsOf(kinds: readonly Kind[]): {
   readonly content: (concept: string, given: Content) => Content | null;
   readonly shapes: Shapes;
+  readonly plain: ReadonlySet<string>;
 } {
   const byName = named(kinds);
   return {
@@ -235,6 +285,7 @@ export function kindsOf(kinds: readonly Kind[]): {
       return { entity, body };
     },
     shapes: Object.fromEntries(kinds.flatMap((k) => (k.shape ? [[k.concept, k.shape]] : []))),
+    plain: new Set(kinds.flatMap((k) => (k.plain ? [k.concept] : []))),
   };
 }
 
@@ -300,6 +351,18 @@ export function changedKinds(
         was.delete
           ? `${name} no longer lets a record be ended, and there may be some that were: keep its delete`
           : `${name} now lets a record be ended: save what describedKinds says of it`,
+      );
+    if ((was.plain ?? false) !== (k.plain ?? false))
+      out.push(
+        was.plain
+          ? `${name} is encrypted from now on, and what was written open stays open: save what describedKinds says of it`
+          : `${name} is now written open, so new records of it can never be redacted: save what describedKinds says of it`,
+      );
+    if (was.agentic && !k.agentic)
+      out.push(`${name} no longer has its text cleaned for a model: keep its agentic`);
+    if (!was.agentic && k.agentic)
+      out.push(
+        `${name} now has its text cleaned for a model, which reads old records otherwise: begin ${next(name)}`,
       );
     // By the old samples, whatever samples it has now.
     for (const s of was.samples) {

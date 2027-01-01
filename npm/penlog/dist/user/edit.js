@@ -9,7 +9,8 @@
 import { PenError } from '@cosys/meta';
 import { canonicalJson } from '@cosys/prismql';
 import { valueAt } from '../kernel/tile.js';
-import { rowsOf, shown } from './table.js';
+import { shown } from './table.js';
+import { rowsOf } from './views.js';
 const SUPERSEDES = 'supersedes';
 /**
  * The record to append for a change to a row, or `null` when it changes nothing. A `SealedLog` takes it as it
@@ -19,6 +20,8 @@ const SUPERSEDES = 'supersedes';
  * the table cannot show what was set or hides something that would be lost.
  */
 export async function edited(log, table, edit) {
+    if (table.each)
+        throw new PenError('a row is a part of a record, so it is not edited by itself');
     const part = await openIn(log, table, edit.id);
     const old = recordOf(part);
     const also = [...new Set(edit.also ?? [])].filter((id) => id !== edit.id).sort();

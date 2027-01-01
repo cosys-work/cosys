@@ -9,3 +9,4 @@ export { directoryRecordBytes, verifySignedRecord, } from "./record.js";
 export { DESIGN_DOCUMENT, FRAME_WINDOW_MS, VALIDATE_DOC_UPDATE } from "./rules.js";
 export { createMailboxService, DEPOSIT_QUOTA, MAILBOXES_PER_ADDRESS_PER_DAY, MAX_BODY_BYTES, pairingCodeDigest, } from "./service.js";
 export { challengeBytes, mintToken, newNonce, verifyChallenge, } from "./tokens.js";
+export { createStamper, MAX_STAMPS_PER_REQUEST, STAMP_CONTEXT, stampMessage, stampRequestDigests, verifyMailboxStamp, } from "./stamp.js";

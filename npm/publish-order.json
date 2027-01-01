@@ -3,6 +3,7 @@
   "cosys-record",
   "log",
   "qr",
+  "models",
   "peer",
   "posts",
   "bridge",

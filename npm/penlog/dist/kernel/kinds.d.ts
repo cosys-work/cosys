@@ -62,6 +62,10 @@ export interface Kind<In = never, Out = unknown> {
     readonly shape?: Shape;
     /** Whether a record of it can be ended by another that has no body. */
     readonly delete?: boolean;
+    /** Whether a record of it is written open. */
+    readonly plain?: boolean;
+    /** Whether a model reads its text, or wrote it. */
+    readonly agentic?: boolean;
     /** What a build keeps of it. */
     readonly described: Described;
 }
@@ -72,6 +76,10 @@ export interface Described {
     readonly samples: readonly Sample[];
     /** There when a record of it can be ended. */
     readonly delete?: true;
+    /** There when a record of it is written open. */
+    readonly plain?: true;
+    /** There when a model reads its text, or wrote it. */
+    readonly agentic?: true;
 }
 /**
  * What a kind made of one of its samples. A build that saved it can tell when the kind begins to read the
@@ -101,16 +109,29 @@ export declare function kind<In, Out>(concept: string, o: {
      * otherwise, as the schema refuses it. The log itself refuses one that names no request to delete.
      */
     readonly delete?: boolean;
+    /**
+     * Writes its records open in a sealed log: signed, and not encrypted. A first read is about three times as fast over
+     * thousands of records, since nothing has to be opened. **Such a record can never be redacted**, and whoever has its tile can read it, a mailbox too. So a kind that can be
+     * about a person is best left without it. Say nothing, and its records are encrypted.
+     */
+    readonly plain?: boolean;
+    /**
+     * For a kind whose text a model will read, or a model wrote. Once the schema has read a body, and before it is encrypted,
+     * characters that nobody can see are taken out of its text, and the marks that models read as their own are broken with a
+     * space. Words that read as orders are kept, as `parseWords` tells.
+     */
+    readonly agentic?: boolean;
     /** A JSON Schema of the body, for a schema that cannot give its own. */
     readonly describes?: Readonly<Record<string, unknown>>;
 }): Kind<In, Out>;
 /**
- * For `PenLog.open`, sealed or not: the reader of these kinds and no others, and the columns of each. Changes of
+ * For `PenLog.open`, sealed or not: the reader of these kinds and no others, the columns of each, and which are written open. Changes of
  * membership, seals and stamps are known without a kind, with an empty body.
  */
 export declare function kindsOf(kinds: readonly Kind[]): {
     readonly content: (concept: string, given: Content) => Content | null;
     readonly shapes: Shapes;
+    readonly plain: ReadonlySet<string>;
 };
 /** What is used of a codec of `@cosys/macer`. */
 export interface ConceptCodec {

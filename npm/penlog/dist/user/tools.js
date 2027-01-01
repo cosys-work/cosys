@@ -111,6 +111,11 @@ export function agentTools(o) {
                 : `${String(i['concept'])} has no number field`);
         return name;
     };
+    const seriesOf = (i) => {
+        const path = fieldOf(i);
+        const { step } = guideOf(i).fields[path];
+        return { path, ...(step !== undefined && { step }) };
+    };
     const momentOf = (text, last) => {
         const day = text.length === 10;
         const t = Date.parse(day ? `${text}T00:00Z` : text);
@@ -154,11 +159,13 @@ export function agentTools(o) {
     const time = (t) => Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? new Date(t).toISOString() : String(t);
     const shown = (r, more = {}) => {
         const fields = {};
-        for (const path of Object.keys(concepts[r.concept]?.fields ?? {})) {
+        for (const [path, { step }] of Object.entries(concepts[r.concept]?.fields ?? {})) {
             let v = r.body;
             for (const k of path.split('.'))
                 v =
                     typeof v === 'object' && v !== null && Object.hasOwn(v, k) ? v[k] : undefined;
+            if (step !== undefined && Array.isArray(v))
+                v = { numbers: v.length, last: v.at(-1) };
             if (v !== undefined && !/(^|\.)fileKey$/.test(path))
                 fields[path] = withoutFileKeys(v);
         }
@@ -264,7 +271,7 @@ export function agentTools(o) {
             const a = await windows(log, {
                 ...among_(i),
                 concept: i['concept'],
-                path: fieldOf(i),
+                ...seriesOf(i),
                 every: lengthOf(i['every']),
                 offset,
                 current: i['current'] !== false,
@@ -290,7 +297,7 @@ export function agentTools(o) {
             const a = await latest(log, {
                 ...among_(i),
                 concept: i['concept'],
-                path: fieldOf(i),
+                ...seriesOf(i),
                 current: i['current'] !== false,
             });
             return answer(a, a.value.map(pointShown));
@@ -299,7 +306,7 @@ export function agentTools(o) {
             const a = await changes(log, {
                 ...among_(i),
                 concept: i['concept'],
-                path: fieldOf(i),
+                ...seriesOf(i),
                 current: i['current'] !== false,
                 per: 86400e3,
             });

@@ -1,5 +1,6 @@
 import { relayAccessToken, type RelayAccessKey } from './relay-access.ts';
 import { environment } from './environment.ts';
+import { withoutTrailingSlashes } from './server-url.ts';
 
 /**
  * The relay pass: Play Integrity behind a flag, the phone's half (ADR-15 §9 step 3, second
@@ -478,7 +479,7 @@ export interface RelayAccessClientOptions {
  * request, so a step that timed out does not leave its fetch running.
  */
 export function createRelayAccessClient(options: RelayAccessClientOptions): RelayAccessRoutes {
-  const server = options.server.replace(/\/+$/, '');
+  const server = withoutTrailingSlashes(options.server);
   const doFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? RELAY_PASS_STEP_TIMEOUT_MS;
 

@@ -11,7 +11,7 @@ use zeroize::Zeroize;
 use crate::content::{content_bytes, read_content};
 use crate::json::is_deep;
 use crate::record::{Record, Relation};
-use crate::signed::{author_of, check, envelope, hex, is_open, message, on_all_cores, sign, unsigned, Kind, Refusal, Signer, KEY_MOVE, SIGNATURE};
+use crate::signed::{author_of, check, envelope, hex, is_open, message, on_all_cores, open_body, sign, stored_open, unsigned, Kind, Refusal, Signer, KEY_MOVE, SIGNATURE};
 
 /// Where a sealed body holds its content.
 pub const SEALED: &str = "@sealed";
@@ -22,7 +22,7 @@ pub const MOVED: &str = "@moved";
 /// What PenLog in TypeScript shows in place of a body that its concept does not hold. No body may use the name.
 pub const INVALID: &str = "@invalid";
 
-fn is_reserved(body: &Value) -> bool {
+pub(crate) fn is_reserved(body: &Value) -> bool {
     [SEALED, REDACTED, MOVED, INVALID].iter().any(|name| body.get(name).is_some())
 }
 
@@ -112,7 +112,7 @@ impl std::fmt::Display for Error {
             Error::NoRandomness => f.write_str("the system gave no random bytes"),
             Error::ConceptIsNotSealed => f.write_str("records of this concept are not sealed"),
             Error::ConceptIsSealed => f.write_str("records of this concept are sealed"),
-            Error::ReservedName => f.write_str("@sealed, @redacted, @moved and @invalid are not names for a field"),
+            Error::ReservedName => f.write_str("@sealed, @redacted, @moved and @invalid are not names for a field, nor @signed and @body where it is written open"),
             Error::WrongKey => f.write_str("the key is another record's"),
             Error::Unreadable => f.write_str("what was sealed is not a record's content"),
         }
@@ -142,9 +142,10 @@ pub fn seal(draft: &Draft, signer: &dyn Signer, key: &Key) -> Result<Record, Err
     sign(sealed(draft, signer, key)?, signer)
 }
 
-/// Seals many, each under its key, on as many cores as there are.
-pub(crate) fn seal_all(drafts: &[(Draft, Key)], signer: &(dyn Signer + Sync)) -> Result<Vec<Record>, Error> {
-    on_all_cores(drafts, |(draft, key)| seal(draft, signer, key)).into_iter().collect()
+/// Seals many, each under its key, on as many cores as there are. One that is given no key is signed and written open.
+pub(crate) fn seal_all(drafts: &[(Draft, Option<Key>)], signer: &(dyn Signer + Sync)) -> Result<Vec<Record>, Error> {
+    let one = |(draft, key): &(Draft, Option<Key>)| key.as_ref().map_or_else(|| sign_open(draft, signer), |key| seal(draft, signer, key));
+    on_all_cores(drafts, one).into_iter().collect()
 }
 
 /// The record that is still to be signed.
@@ -166,6 +167,30 @@ fn sealed(draft: &Draft, signer: &dyn Signer, key: &Key) -> Result<Record, Error
         ("key".to_owned(), Value::from(hex(&key.hash()))),
     ]);
     Ok(unsigned(&draft.concept, draft.stamp, draft.refs.clone(), body))
+}
+
+/// Signs a draft and does not seal it, for a kind that is written open. **It can never be redacted**, since it has no key to
+/// destroy, and whoever has the record can read it. The same draft signed twice is one record.
+pub fn sign_open(draft: &Draft, signer: &dyn Signer) -> Result<Record, Error> {
+    if is_open(&draft.concept) || draft.concept == KEY_MOVE || draft.concept == SIGNATURE {
+        return Err(Error::ConceptIsNotSealed);
+    }
+    let body = stored_open(&draft.body)?;
+    let record = unsigned(&draft.concept, draft.stamp, draft.refs.clone(), body);
+    sign(Record { entity: draft.entity.clone(), ..record }, signer)
+}
+
+/// Checks a record that was written open and reads it.
+pub fn read_open(record: &Record) -> Result<Opened, Error> {
+    if check(record).map_err(Error::Refused)? != Kind::Plain {
+        return Err(Error::Refused(Refusal::NotWrittenOpen));
+    }
+    read_stored(record).ok_or(Error::Refused(Refusal::NotWrittenOpen))
+}
+
+/// What is in a record that was written open and was checked when it came in; `None` for any other.
+pub(crate) fn read_stored(record: &Record) -> Option<Opened> {
+    open_body(record).map(|body| Opened { entity: record.entity.clone(), body })
 }
 
 /// Checks a record and opens it.

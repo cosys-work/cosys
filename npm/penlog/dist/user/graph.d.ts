@@ -44,7 +44,7 @@ export interface Graph {
     /** Every record some steps away, with one of `ids` among them only when a link leads back to it. */
     reach(q: GraphQuery): Promise<string[]>;
 }
-/** A `Log` or a `SealedLog`, which gives its tiles closed. */
+/** A `Log` or a `SealedLog`, which gives its tiles closed, or what `asOf` gives of either. */
 export interface Followed {
     unread(seen: ReadonlySet<string>, concepts?: readonly string[]): AsyncIterable<Part>;
 }
@@ -52,7 +52,10 @@ export interface Followed {
 export declare function inOrder(links: readonly GraphLink[]): GraphLink[];
 /** A graph in memory, for a log whose links fit there, and to hold another engine to. */
 export declare function memoryGraph(): Graph;
-/** Asks a graph engine about a log, after giving it what the log has and it lacks. */
+/**
+ * Asks a graph engine about a log, after giving it what the log has and it lacks. To ask about an earlier point,
+ * give it `await log.asOf(point)` and an empty graph.
+ */
 export declare class LogGraph {
     private readonly log;
     private readonly graph;

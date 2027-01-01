@@ -13,7 +13,8 @@ import { canonicalJson } from '@cosys/prismql';
 import type { Part, Readable } from '../kernel/log';
 import type { Draft } from '../kernel/sealed';
 import { valueAt } from '../kernel/tile';
-import { rowsOf, shown, type Cell, type Table } from './table';
+import { shown, type Cell, type Table } from './table';
+import { rowsOf } from './views';
 
 /**
  * A change to one row of a table, for `edited` to make into a record. A column that is not named in `set`
@@ -39,6 +40,7 @@ const SUPERSEDES = 'supersedes';
  * the table cannot show what was set or hides something that would be lost.
  */
 export async function edited(log: Readable, table: Table, edit: Edit): Promise<Draft | null> {
+  if (table.each) throw new PenError('a row is a part of a record, so it is not edited by itself');
   const part = await openIn(log, table, edit.id);
   const old = recordOf(part);
   const also = [...new Set(edit.also ?? [])].filter((id) => id !== edit.id).sort();

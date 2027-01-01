@@ -66,6 +66,7 @@ const daily = { concept: 'reading@1', path: 'degrees', every: 10 };
 await buckets(log, daily);
 // => { standing: 'settled', value: [{ at: 0, count: 3, least: 95, greatest: 190 }] }
 (await means(log, daily)).standing; // => 'as-held'
+// A record may hold a list, one number each `step`, up to its stamp. Say `step` (a path or a number) to read it.
 
 const passage = (id: string, v: number[]) => ({
   ...reading(id, 4, 0),
@@ -85,9 +86,8 @@ await log.append([{ ...reading('d', 5, 112), refs: [{ role: 'supersedes', target
 ```
 
 Series, vectors, arrays and searches by meaning read every version. `current: true` leaves out what another record
-supersedes, as held, and `asOf` answers as of a stamp. A search by value, list item or entity looks only at rows that can
-match, by lists made in memory the first time, so that one is slower. A log larger than memory also keeps a small filter
-on disk beside each tile. `filters: false` saves faster without them.
+supersedes, as held, and `asOf` answers as of a stamp. The first search by value, list item or entity is slow, since the
+lists it goes by are made in memory then. `filters: false` saves faster, without small filters on disk for a large log.
 
 ## Reports
 
@@ -136,9 +136,9 @@ await log.append([
 ```
 
 `way: 'in'` asks what a record affects. `links` goes one step, and `lineage` gives every link on the way. The answers are
-settled. For TypeDB 3.15 or later, pass `typedbGraph({ url, database, user, password, fetch })` after its `create()`.
-Its own queries then work on `pen_record` and `pen_link`. It does not encrypt its files, and reports usage to its
-makers unless `diagnostics.reporting` is off.
+settled. For an earlier point, pass `await log.asOf(point)` as `log`, with an empty graph. `typedbGraph` keeps the graph in
+TypeDB, which does not encrypt its files and reports usage to its makers unless `diagnostics.reporting` is off.
+`paths(log, { from, along, worth })` follows links with a weight: the `SHORTEST`, the `ROUTE` itself, or `WHY`.
 
 ## Arrays
 
@@ -173,11 +173,11 @@ const all = { grid: heat, box: area };
 await product(log, all, all, [[1, 0]]); // => { standing: 'as-held', value: { shape: [2, 2] } }
 ```
 
-`elementwise`, `reduced` and `contracted` work on arrays in memory. `sums`, `extremes` and `product` read the log a
-share at a time, so an array need not fit in memory, though the answer must. Give `MIN_SUM` in place of the usual sum
-of products to get shortest paths, `MAX_MIN` for widest ones, or a `Ring` of your own.
+`elementwise`, `reduced` and `contracted` work in memory. `sums`, `extremes` and `product` read the log a share at a time. In
+place of the usual sum of products, `MIN_SUM` gives shortest paths, `MAX_MIN` widest ones, and a `Ring` whatever you say.
 
-A cell that no record gives, or that two records give differently, is `NaN`, and so is what is worked out from it.
+A cell that no record gives, or that two records give differently, is `NaN`, and so is what is worked out from it. Blocks of
+32 KiB or more go beside the log with `putBlock`, and `smaller` makes copies to zoom out to. `sparse` lists a block's few cells.
 
 ## Search by meaning
 
@@ -212,17 +212,14 @@ await similar(log, { ...like, k: 1 });
 
 Both take `entity`, `from`, `until` and `where`, which filter the records and not the embeddings. A long
 record can give several texts, and `part` says which was near. Call `embeddingsFor` again until it gives
-none. Spread `embeddingShapes(embedder)` into the log's `shapes`, or a search is slow. Raise
-`memory` too when the vectors and their records do not fit in its 64 MB.
+none. Spread `embeddingShapes(embedder)` into the log's `shapes`, or a search is slow.
 
 `nearest` and `similar` measure every vector unless told how many: `measure: 500` first guesses by one bit
-for each number, then measures the likeliest 500. On 100,000 clustered vectors of 128 numbers that took
-5 to 9 ms in place of 45 to 73, and found all of the nearest 10 in 30 searches. On 50,000 random ones, the
-hardest kind, it found 84 to 91 of 100. The first quick search after opening the log also makes the guesses,
-which took 0.4 s. Two devices may miss different ones. `within` and `alike` always
-measure all. For vectors larger than memory, `new PgVectors({ log, run, table })` keeps those of one path in a Postgres
-with pgvector, after the statements of `pgVectorSql(table)`. Its `nearest({ to, k })` may miss one. It takes no
-sealed log, since the table is open.
+for each number, then measures the likeliest 500, and may miss some. On 100,000 clustered vectors of 128 numbers that took
+5 to 9 ms in place of 45 to 73, and found all of the nearest 10 in 30 searches. `within` and `alike` always measure all.
+A concept larger than the log's `memory` (64 MB) is searched by notes kept beside its tiles, with the same answers, unless
+`entity` or `where` is given. A sealed log needs `copies` for that. On a server with Postgres and an open log,
+`new PgVectors({ log, run, table })` uses pgvector, after the statements of `pgVectorSql(table)`, and may miss one.
 
 ## Tools for an agent
 
@@ -477,13 +474,13 @@ await sql.ask('select avg(degrees) a from reading', { under: 'december' }); // e
   it for every row. To answer only from people a reader trusts, read `writtenBy(log, authors)`.
 - To write and read through a schema with access rules, [give the log to PrismQL](../../README.md#create-and-ask-with-prismql).
 - Never turn a deferral into an empty result. Show that it waits, or ask with `asHeld`.
-- `text` columns take any value as JSON. Read a number with a fraction as `cast(x as double)`.
+- `text` columns take any value as JSON. A number with a fraction is `real`, from `@cosys/datafusion` 0.3.
 - Give a sealed log a second store as `copies`, so that a start does not open every record again. Never give it the log's own.
 - Give `PenLog.open` a `vault` for anything a person may ask to have erased: that makes it a sealed log. A plain log cannot redact.
 - Show `redacted` and `moved` with an answer that has them: those records exist, and it went without them.
 - Give what is made from a record, such as an embedding or a transcript, a `made-from` ref. Look at `left` after a
   `move` or a `redact`.
-- Wait for `putFile` before you append the record that names the file. Never show or log its `fileKey`.
+- Wait for `putFile` or `putBlock` before you append the record that names it. Never show or log its `fileKey`.
 - Before an embedder sends text to a service, ask whether that text may leave the device.
 - Tie an agent's tools to one `entity` when it works for one. Never pass on a field the agent need not see.
 - After a `move`, send `handover` to the new owner over a secret channel, and call `handed` once they have it.

@@ -13,7 +13,7 @@ import type { Part } from '../kernel/log.ts';
 import type { Tile } from '../kernel/tile.ts';
 import type { Metric } from './vectors.ts';
 
-interface Sketch {
+export interface Sketch {
   /** Numbers in a turned vector: a power of two, and at least 8. */
   readonly wide: number;
   /** The tile's middle, and its square. */
@@ -60,9 +60,9 @@ function turn(x: Float64Array): void {
   for (let i = 0; i < n; i++) x[i] = (x[i] as number) / n;
 }
 
-const widthOf = (size: number): number => Math.max(8, 2 ** Math.ceil(Math.log2(size)));
+export const widthOf = (size: number): number => Math.max(8, 2 ** Math.ceil(Math.log2(size)));
 
-function sketchOf(data: ArrayLike<number>, size: number): Sketch {
+export function sketchOf(data: ArrayLike<number>, size: number): Sketch {
   const wide = widthOf(size);
   const count = data.length / size;
   const turned = new Float64Array(count * wide);
@@ -109,6 +109,87 @@ function sketchOf(data: ArrayLike<number>, size: number): Sketch {
   return out;
 }
 
+/** A question as sketches take it. */
+interface Asked {
+  readonly size: number;
+  readonly metric: Metric;
+  /** The vector, turned, and its square. */
+  readonly to: Float64Array;
+  readonly square: number;
+  /** For each byte of a sketch, the sum of the question's numbers under every pattern of signs. */
+  readonly sums: Float64Array;
+}
+
+export function askedOf(q: { readonly to: ArrayLike<number>; readonly metric?: Metric }): Asked {
+  const size = q.to.length;
+  const to = new Float64Array(widthOf(size));
+  for (let j = 0; j < size; j++) to[j] = q.to[j] as number;
+  turn(to);
+  const sums = new Float64Array((to.length / 8) * 256);
+  for (let b = 0; b < to.length / 8; b++)
+    for (let pattern = 0; pattern < 256; pattern++) {
+      let sum = 0;
+      for (let j = 0; j < 8; j++)
+        sum += (pattern >> j) & 1 ? (to[b * 8 + j] as number) : -(to[b * 8 + j] as number);
+      sums[b * 256 + pattern] = sum;
+    }
+  return { size, metric: q.metric ?? 'l2', to, square: to.reduce((t, x) => t + x * x, 0), sums };
+}
+
+/** Rounding moves a bound by far less than this share of the numbers it is made of. */
+const SLACK = 1e-9;
+
+/** How far the vectors of a sketch are, without the vectors. One of only zeros has no cosine, and gives `NaN`. */
+export function measuredBy(
+  s: Sketch,
+  { metric, to, square, sums }: Asked,
+): {
+  /** About how far. It orders the vectors of all tiles alike, and is no distance. */
+  readonly guess: (i: number) => number;
+  /** A distance that it is not nearer than. */
+  readonly least: (i: number) => number;
+} {
+  const { wide, middle, bits } = s;
+  const bytes = wide / 8;
+  let across = 0;
+  for (let j = 0; j < wide; j++) across += (to[j] as number) * (middle[j] as number);
+  const far = Math.max(0, square + s.square - 2 * across);
+  const long = Math.sqrt(square);
+  /** The product of the vector's signs with the way from the middle to the question. */
+  const signed = (i: number): number => {
+    let sum = 0;
+    for (let b = 0, p = i * bytes; b < bytes; b++, p++)
+      sum += sums[b * 256 + (bits[p] as number)] as number;
+    return sum - (s.signs[i] as number);
+  };
+  return {
+    guess: (i) => {
+      const length = s.length[i] as number;
+      if (metric === 'cosine' && length === 0) return NaN;
+      const product = signed(i) * (s.scale[i] as number);
+      if (metric === 'l2') return (s.away[i] as number) + far - 2 * product;
+      const guess = -(product + (s.along[i] as number) + across - s.square);
+      return metric === 'cosine' ? guess / length : guess;
+    },
+    least: (i) => {
+      const length = s.length[i] as number;
+      if (metric === 'cosine' && (length === 0 || long === 0)) return NaN;
+      const away = s.away[i] as number;
+      const scale = s.scale[i] as number;
+      // Along the signs both ways are known. Across them only their lengths are, and at most they agree.
+      const sum = signed(i);
+      const known = scale > 0 ? away / scale : 0;
+      const rest = Math.max(0, away - (known * known) / wide);
+      const other = Math.max(0, far - (sum * sum) / wide);
+      const most = (known * sum) / wide + Math.sqrt(rest * other);
+      const slack = SLACK * (away + far + square + s.square + length * length);
+      if (metric === 'l2') return Math.sqrt(Math.max(0, away + far - 2 * most - slack));
+      const product = most + (s.along[i] as number) + across - s.square + slack;
+      return metric === 'cosine' ? 1 - product / (length * long) : -product;
+    },
+  };
+}
+
 const kept = new WeakMap<ArrayLike<number>, Sketch>();
 
 /**
@@ -121,23 +202,8 @@ export function likely(
   most: number,
 ): Part[] {
   if (parts.reduce((n, p) => n + p.rows.length, 0) <= most) return [...parts];
-  const size = q.to.length;
-  const metric = q.metric ?? 'l2';
-  const to = new Float64Array(widthOf(size));
-  for (let j = 0; j < size; j++) to[j] = q.to[j] as number;
-  turn(to);
-  const square = to.reduce((t, x) => t + x * x, 0);
-
-  // For each byte of a sketch, the sum of the question's numbers under every pattern of signs.
-  const sums = new Float64Array((to.length / 8) * 256);
-  for (let b = 0; b < to.length / 8; b++)
-    for (let pattern = 0; pattern < 256; pattern++) {
-      let sum = 0;
-      for (let j = 0; j < 8; j++)
-        sum += (pattern >> j) & 1 ? (to[b * 8 + j] as number) : -(to[b * 8 + j] as number);
-      sums[b * 256 + pattern] = sum;
-    }
-
+  const asked = askedOf(q);
+  const { size } = asked;
   const always: [Tile, number][] = [];
   let near: { tile: Tile; at: number; guess: number }[] = [];
   let worst = Infinity;
@@ -150,29 +216,14 @@ export function likely(
     }
     let s = kept.get(block.data);
     if (!s) kept.set(block.data, (s = sketchOf(block.data, size)));
-    const { wide, middle, bits } = s;
-    const bytes = wide / 8;
-    let across = 0;
-    for (let j = 0; j < wide; j++) across += (to[j] as number) * (middle[j] as number);
-    const far = square + s.square - 2 * across;
+    const guessOf = measuredBy(s, asked).guess;
     for (const at of rows) {
       const i = block.places[at] as number;
       if (i < 0) {
         always.push([tile, at]);
         continue;
       }
-      // One of only zeros has no cosine.
-      if (metric === 'cosine' && s.length[i] === 0) continue;
-      let sum = 0;
-      for (let b = 0, p = i * bytes; b < bytes; b++, p++)
-        sum += sums[b * 256 + (bits[p] as number)] as number;
-      const product = (sum - (s.signs[i] as number)) * (s.scale[i] as number);
-      let guess: number;
-      if (metric === 'l2') guess = (s.away[i] as number) + far - 2 * product;
-      else {
-        guess = -(product + (s.along[i] as number) + across - s.square);
-        if (metric === 'cosine') guess /= s.length[i] as number;
-      }
+      const guess = guessOf(i);
       if (!(guess <= worst)) continue;
       near.push({ tile, at, guess });
       if (near.length < 2 * most + 256) continue;

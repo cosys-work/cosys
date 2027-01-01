@@ -18,10 +18,10 @@ import { slice } from '../../src/user/arrays.ts';
 import { containing, heads, versions } from '../../src/user/modes.ts';
 import { parquetFiles, parquetOf } from '../../src/user/parquet.ts';
 import { judge, type Way } from '../../src/user/plan.ts';
-import plans from './plans.json' with { type: 'json' };
+import plans from './plans.json';
 import { CLOCKED, FREE, GIVEN, NOT_FREE, TABLES } from '../../src/user/queries.ts';
 import { buckets, changes, latest, matched, means, moving, points, windows } from '../../src/user/series.ts';
-import { Sql, type PlanEngine, type SqlRow } from '../../src/user/sql.ts';
+import { Sql, type PlanEngine, type SqlAnswer, type SqlRow } from '../../src/user/sql.ts';
 import type { Came, Following } from '../../src/user/follow.ts';
 import type { Table } from '../../src/user/table.ts';
 import { nearest, within } from '../../src/user/vectors.ts';
@@ -35,10 +35,11 @@ const planOf = (sql: string): Uint8Array => {
 };
 
 /** DataFusion's plans, answered by SQLite from the SQL they came from. `npm run live` runs DataFusion. */
-function stand(): PlanEngine & { runs: number } {
+function stand(): PlanEngine & { runs: number; read: number } {
   const byPlan = new Map(Object.entries(plans).map(([sql, p]) => [p, sql]));
   const engine = {
     runs: 0,
+    read: 0,
     produceSubstrait: async (_: unknown, sql: string) => planOf(sql),
     runSubstrait: async (tables, plan) => {
       engine.runs++;
@@ -46,13 +47,14 @@ function stand(): PlanEngine & { runs: number } {
       for (const [name, { columns, rows }] of Object.entries(tables)) {
         db.exec(`create table ${name} (${columns.map(([c]) => c).join(', ')})`);
         const put = db.prepare(`insert into ${name} values (${columns.map(() => '?').join(', ')})`);
+        engine.read += rows.length;
         for (const row of rows)
           put.run(...row.map((c) => (typeof c === 'boolean' ? Number(c) : c)));
       }
       const sql = byPlan.get(Buffer.from(plan).toString('base64')) as string;
       return db.prepare(sql).all() as SqlRow[];
     },
-  } satisfies PlanEngine & { runs: number };
+  } satisfies PlanEngine & { runs: number; read: number };
   return engine;
 }
 
@@ -81,6 +83,7 @@ const logOf = async (records: readonly Rec[], shapes_: Shapes = {}, size = 4): P
   for (let i = 0; i < records.length; i += size) await log.append(records.slice(i, i + size));
   return log;
 };
+const rowsGiven = (a: SqlAnswer): readonly SqlRow[] => (a.kind === 'response' ? a.rows : []);
 const text = (rows: readonly SqlRow[]): string[] => rows.map((r) => JSON.stringify(r)).sort();
 const draw = (r: () => number): Rec[] => {
   const ids = Array.from({ length: gen.int(0, 25)(r) }, () => gen.int(0, 40)(r));
@@ -317,24 +320,28 @@ describe('SQL over a log', () => {
     const sql = new Sql({ log, engine, tables: TABLES });
     const q = 'select id, cast(x as double) d from r where cast(x as double) > 0.5';
     await sql.ask(q);
-    const first = engine.runs;
-    expect(first).toBe(Math.ceil(rising.length / 4));
+    expect(engine).toMatchObject({ runs: 1, read: rising.length });
     await sql.ask(q);
-    expect(engine.runs).toBe(first);
+    expect(engine.runs).toBe(1);
     await log.append([{ ...rising[0], id: 'late' } as Rec]);
     const answer = await sql.ask(q);
-    expect(engine.runs).toBe(first + 1);
+    expect(engine).toMatchObject({ runs: 2, read: rising.length + 1 });
     expect(answer).toMatchObject({ standing: 'settled', ways: { id: 'fixed', d: 'fixed' } });
 
-    engine.runs = 0;
+    engine.read = 0;
     const few = await sql.ask("select id from r where 2 <= n and n < 5 and e = 'p1'");
-    expect(engine.runs).toBe(2);
+    expect(engine.read).toBe(8);
     const want = rising
       .slice(2, 5)
       .filter((r) => r.entity === 'p1')
       .map((r) => ({ id: r.id }));
     if (few.kind !== 'response') throw new Error('expected an answer');
     expect(text(few.rows)).toEqual(want.map((x) => JSON.stringify(x)).sort());
+
+    // A cut puts the same records in other tiles, and none is counted twice.
+    await log.cut('reading@1');
+    const cut = await sql.ask(q);
+    expect(text(rowsGiven(cut))).toEqual(text(rowsGiven(answer)));
   });
 
   it('joins the totals of tiles, and makes ready before the first question', async () => {

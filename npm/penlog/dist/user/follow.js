@@ -81,6 +81,51 @@ export class Following {
         return { rows: all, all: linear || !(fixed || totals) ? [] : all, anew: true };
     }
 }
+/**
+ * Follows a settled reader of one concept, such as a series that is being recorded: it is given a log that
+ * holds only the records it was not given before. `streamed(log, (fresh) => points(fresh, q))` gives the new
+ * points each time.
+ */
+export function streamed(log, read) {
+    let ids = new Set();
+    let epoch = 0;
+    let begun = -1;
+    let last = Promise.resolve();
+    log.onLost?.(() => void epoch++);
+    const step = async () => {
+        for (;;) {
+            const now = epoch;
+            const anew = begun !== now;
+            const before = anew ? new Set() : ids;
+            const given = new Set();
+            const fresh = (parts) => parts
+                .map((p) => only(p, (at) => !before.has(p.tile.ids[at])))
+                .filter((p) => {
+                for (const at of p.rows)
+                    given.add(p.tile.ids[at]);
+                return p.rows.length > 0 || p.closed !== undefined;
+            });
+            const found = await read({
+                parts: async (...asked) => fresh(await log.parts(...asked)),
+                partsOf: async (asked) => fresh(await log.partsOf(asked)),
+                scan: async (s) => (await log.scan(s)).filter((r) => !before.has(r.id)),
+            });
+            if (epoch !== now)
+                continue;
+            for (const id of given)
+                before.add(id);
+            [ids, begun] = [before, now];
+            return { ...found, anew };
+        }
+    };
+    return {
+        next: () => {
+            const mine = last.then(step);
+            last = mine.catch(() => undefined);
+            return mine;
+        },
+    };
+}
 function unseen(name, parts, seen) {
     const [ids, tiles] = [seen?.ids.get(name), seen?.tiles.get(name)];
     if (!ids)

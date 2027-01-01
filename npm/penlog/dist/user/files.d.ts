@@ -23,6 +23,8 @@ export type FileRef = {
  * would take a piece for a tile and refuse it.
  */
 export type Pieces = Pick<Remote, 'nameOf' | 'get' | 'put'>;
+/** Bytes in a piece. A part of a file is read without the pieces around it. */
+export declare const PIECE: number;
 /** Pieces in the store a log is in, or in another. An engine only adds, so a piece kept here stays. */
 export declare const enginePieces: (engine: Engine) => Pieces;
 /** The bytes of a file: all at once, or in runs of any length, so that a large one need not fit in memory. */

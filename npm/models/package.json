@@ -1,0 +1,37 @@
+{
+  "name": "@cosys/models",
+  "version": "1.3.2",
+  "description": "Models that run on a person's own device: which files to download, their sizes and digests, and the rules of the download. It names no host, opens no connection and runs no model.",
+  "ring": [
+    "surface"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "react-native": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@cosys/crypto": "1.3.2"
+  },
+  "license": "Apache-2.0",
+  "files": [
+    "dist",
+    "src",
+    "skills",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://cosys.work",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cosys-work/cosys.git",
+    "directory": "npm/models"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts"
+}

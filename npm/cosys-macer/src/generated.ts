@@ -1111,6 +1111,72 @@ export const KindCodec: Codec<Kind> = {
   },
 };
 
+/** Macer.Marked. */
+export type Marked =
+  | { readonly $: 'plain' }
+  | { readonly $: 'agentic' }
+  | { readonly $: 'plainAgentic' };
+
+/** The codec of `Marked`: its CBOR, its validity and its JSON. */
+export const MarkedCodec: Codec<Marked> = {
+  toItem: (x) => {
+    switch (x.$) {
+      case 'plain':
+        return sum(0, []);
+      case 'agentic':
+        return sum(1, []);
+      case 'plainAgentic':
+        return sum(2, []);
+    }
+  },
+  fromItem: (item) => {
+    const [index, m] = asSum(item);
+    switch (index) {
+      case 0:
+        return { $: 'plain' };
+      case 1:
+        return { $: 'agentic' };
+      case 2:
+        return { $: 'plainAgentic' };
+      default:
+        throw new MacerError(`no constructor ${index}`);
+    }
+  },
+  valid: (x) => {
+    switch (x.$) {
+      case 'plain':
+        return true;
+      case 'agentic':
+        return true;
+      case 'plainAgentic':
+        return true;
+    }
+  },
+  toJson: (x) => {
+    switch (x.$) {
+      case 'plain':
+        return { $: 'plain' };
+      case 'agentic':
+        return { $: 'agentic' };
+      case 'plainAgentic':
+        return { $: 'plainAgentic' };
+    }
+  },
+  fromJson: (j) => {
+    const o = asObject(j);
+    switch (o['$']) {
+      case 'plain':
+        return { $: 'plain' };
+      case 'agentic':
+        return { $: 'agentic' };
+      case 'plainAgentic':
+        return { $: 'plainAgentic' };
+      default:
+        throw new MacerError(`no constructor ${String(o['$'])}`);
+    }
+  },
+};
+
 /** `concept` v1 (Macer.ConceptRecord). */
 export interface ConceptRecord {
   readonly name: string;
@@ -1122,20 +1188,21 @@ export interface ConceptRecord {
   readonly types: readonly TypeSpec[];
   readonly presentation?: Presentation;
   readonly kinds?: readonly Kind[];
+  readonly marks?: Marked;
 }
 
 /** The codec of `ConceptRecord`: its CBOR, its validity and its JSON. */
 export const ConceptRecordCodec: Codec<ConceptRecord> = {
-  toItem: (x) => product([[0, text.toItem(x.name)], [1, uint64.toItem(x.version)], [2, x.metatype === undefined ? undefined : MetatypeCodec.toItem(x.metatype)], [3, ArchetypeCodec.toItem(x.archetype)], [4, bool.toItem(x.retained)], [5, list(FieldSpecCodec).toItem(x.fields)], [6, list(TypeSpecCodec).toItem(x.types)], [7, x.presentation === undefined ? undefined : PresentationCodec.toItem(x.presentation)], [8, x.kinds === undefined ? undefined : list(KindCodec).toItem(x.kinds)]]),
+  toItem: (x) => product([[0, text.toItem(x.name)], [1, uint64.toItem(x.version)], [2, x.metatype === undefined ? undefined : MetatypeCodec.toItem(x.metatype)], [3, ArchetypeCodec.toItem(x.archetype)], [4, bool.toItem(x.retained)], [5, list(FieldSpecCodec).toItem(x.fields)], [6, list(TypeSpecCodec).toItem(x.types)], [7, x.presentation === undefined ? undefined : PresentationCodec.toItem(x.presentation)], [8, x.kinds === undefined ? undefined : list(KindCodec).toItem(x.kinds)], [9, x.marks === undefined ? undefined : MarkedCodec.toItem(x.marks)]]),
   fromItem: (item) => {
     const m = asProduct(item);
-    return { name: field(m, 0, text), version: field(m, 1, uint64), ...optField(m, 2, 'metatype', MetatypeCodec), archetype: field(m, 3, ArchetypeCodec), retained: field(m, 4, bool), fields: field(m, 5, list(FieldSpecCodec)), types: field(m, 6, list(TypeSpecCodec)), ...optField(m, 7, 'presentation', PresentationCodec), ...optField(m, 8, 'kinds', list(KindCodec)) };
+    return { name: field(m, 0, text), version: field(m, 1, uint64), ...optField(m, 2, 'metatype', MetatypeCodec), archetype: field(m, 3, ArchetypeCodec), retained: field(m, 4, bool), fields: field(m, 5, list(FieldSpecCodec)), types: field(m, 6, list(TypeSpecCodec)), ...optField(m, 7, 'presentation', PresentationCodec), ...optField(m, 8, 'kinds', list(KindCodec)), ...optField(m, 9, 'marks', MarkedCodec) };
   },
-  valid: (x) => ((x.metatype) === undefined || ((e) => MetatypeCodec.valid(e))(x.metatype)) && ((e) => ArchetypeCodec.valid(e))(x.archetype) && ((e) => e.every((e) => FieldSpecCodec.valid(e)))(x.fields) && ((e) => e.every((e) => TypeSpecCodec.valid(e)))(x.types) && ((x.presentation) === undefined || ((e) => PresentationCodec.valid(e))(x.presentation)) && ((x.kinds) === undefined || ((e) => e.every((e) => KindCodec.valid(e)))(x.kinds)),
-  toJson: (x) => ({ name: text.toJson(x.name), version: uint64.toJson(x.version), ...(x.metatype === undefined ? {} : { metatype: MetatypeCodec.toJson(x.metatype) }), archetype: ArchetypeCodec.toJson(x.archetype), retained: bool.toJson(x.retained), fields: list(FieldSpecCodec).toJson(x.fields), types: list(TypeSpecCodec).toJson(x.types), ...(x.presentation === undefined ? {} : { presentation: PresentationCodec.toJson(x.presentation) }), ...(x.kinds === undefined ? {} : { kinds: list(KindCodec).toJson(x.kinds) }) }),
+  valid: (x) => ((x.metatype) === undefined || ((e) => MetatypeCodec.valid(e))(x.metatype)) && ((e) => ArchetypeCodec.valid(e))(x.archetype) && ((e) => e.every((e) => FieldSpecCodec.valid(e)))(x.fields) && ((e) => e.every((e) => TypeSpecCodec.valid(e)))(x.types) && ((x.presentation) === undefined || ((e) => PresentationCodec.valid(e))(x.presentation)) && ((x.kinds) === undefined || ((e) => e.every((e) => KindCodec.valid(e)))(x.kinds)) && ((x.marks) === undefined || ((e) => MarkedCodec.valid(e))(x.marks)),
+  toJson: (x) => ({ name: text.toJson(x.name), version: uint64.toJson(x.version), ...(x.metatype === undefined ? {} : { metatype: MetatypeCodec.toJson(x.metatype) }), archetype: ArchetypeCodec.toJson(x.archetype), retained: bool.toJson(x.retained), fields: list(FieldSpecCodec).toJson(x.fields), types: list(TypeSpecCodec).toJson(x.types), ...(x.presentation === undefined ? {} : { presentation: PresentationCodec.toJson(x.presentation) }), ...(x.kinds === undefined ? {} : { kinds: list(KindCodec).toJson(x.kinds) }), ...(x.marks === undefined ? {} : { marks: MarkedCodec.toJson(x.marks) }) }),
   fromJson: (j) => {
     const o = asObject(j);
-    return { name: text.fromJson(o['name']), version: uint64.fromJson(o['version']), ...(o['metatype'] === undefined ? {} : { metatype: MetatypeCodec.fromJson(o['metatype']) }), archetype: ArchetypeCodec.fromJson(o['archetype']), retained: bool.fromJson(o['retained']), fields: list(FieldSpecCodec).fromJson(o['fields']), types: list(TypeSpecCodec).fromJson(o['types']), ...(o['presentation'] === undefined ? {} : { presentation: PresentationCodec.fromJson(o['presentation']) }), ...(o['kinds'] === undefined ? {} : { kinds: list(KindCodec).fromJson(o['kinds']) }) };
+    return { name: text.fromJson(o['name']), version: uint64.fromJson(o['version']), ...(o['metatype'] === undefined ? {} : { metatype: MetatypeCodec.fromJson(o['metatype']) }), archetype: ArchetypeCodec.fromJson(o['archetype']), retained: bool.fromJson(o['retained']), fields: list(FieldSpecCodec).fromJson(o['fields']), types: list(TypeSpecCodec).fromJson(o['types']), ...(o['presentation'] === undefined ? {} : { presentation: PresentationCodec.fromJson(o['presentation']) }), ...(o['kinds'] === undefined ? {} : { kinds: list(KindCodec).fromJson(o['kinds']) }), ...(o['marks'] === undefined ? {} : { marks: MarkedCodec.fromJson(o['marks']) }) };
   },
 };
 
@@ -2930,6 +2997,7 @@ export const TYPES: Readonly<Record<string, Codec<unknown>>> = {
   'decimal': DecimalCodec as Codec<unknown>,
   'kind_rule': KindRuleCodec as Codec<unknown>,
   'kind': KindCodec as Codec<unknown>,
+  'marked': MarkedCodec as Codec<unknown>,
   'concept': ConceptRecordCodec as Codec<unknown>,
   'record_id': RecordIdCodec as Codec<unknown>,
   'target': TargetCodec as Codec<unknown>,

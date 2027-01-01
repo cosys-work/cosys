@@ -6,6 +6,7 @@
  * @module
  */
 import { amongNow, asHeld, standing, } from './answer.js';
+import { searchFar } from './far.js';
 import { likely } from './sketch.js';
 /** Lengths of a tile's vectors. A tile never changes, so they are worked out once. */
 const lengths = new WeakMap();
@@ -59,19 +60,24 @@ function squares(data, start, to) {
     return a + b + c + d;
 }
 /**
- * Gives every vector of the right length with its distance. One of only zeros has no cosine and is
- * left out. The arithmetic is the same whether a vector is packed or not, so devices agree.
+ * How far the vector at a place is, among vectors that lie side by side. One of only zeros has no cosine, and gives `NaN`. The
+ * arithmetic is the same wherever a vector lies, so devices agree.
  */
-function each(parts, q, found) {
+export function distanceTo(q) {
     const metric = q.metric ?? 'l2';
     const to = Float64Array.from(q.to);
     const size = to.length;
     const long = Math.sqrt(to.reduce((n, x) => n + x * x, 0));
-    const one = (data, place) => metric === 'l2'
+    return (data, place) => metric === 'l2'
         ? Math.sqrt(squares(data, place * size, to))
         : metric === 'dot'
             ? -product(data, place * size, to)
             : 1 - product(data, place * size, to) / (lengthsOf(data, size)[place] * long);
+}
+/** Gives every vector of the right length with its distance. */
+function each(parts, q, found) {
+    const size = q.to.length;
+    const one = distanceTo(q);
     for (const { tile, rows } of parts) {
         const block = tile.blockOf(q.path);
         const packed = block?.size === size ? block : null;
@@ -91,7 +97,7 @@ function each(parts, q, found) {
         }
     }
 }
-const nearer = (a, b) => a.distance - b.distance || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+export const nearer = (a, b) => a.distance - b.distance || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 /** The rows a search reads. In a search `to` is the vector, so its last stamp is `until`. */
 export const searched = (log, { to: _, until, ...q }) => amongNow(log, q.concept, { ...q, ...(until !== undefined && { to: until }) });
 export const checked = (vector) => {
@@ -107,13 +113,16 @@ export function allWithin(parts, q, most) {
     });
     return out.sort(nearer);
 }
-/** The `k` nearest rows. */
-export function nearestOf(parts, q, k, measure) {
+export function counted(k, measure) {
     const whole = (n) => Number.isSafeInteger(n) && n > 0;
     if (!whole(k))
         throw new Error('k is a whole number above zero');
     if (measure !== undefined && !whole(measure))
         throw new Error('measure is a whole number above zero');
+}
+/** The `k` nearest rows. */
+export function nearestOf(parts, q, k, measure) {
+    counted(k, measure);
     const some = measure === undefined ? parts : likely(parts, q, Math.max(measure, k));
     let out = [];
     let worst = Infinity;
@@ -131,12 +140,18 @@ export function nearestOf(parts, q, k, measure) {
 const hits = (found) => found.map(({ id, distance }) => ({ id, distance }));
 export async function within(log, q) {
     checked(q.to);
+    const far = await searchFar(log, q, { distance: q.distance });
+    if (far)
+        return standing(q, hits(far.found), far.parts);
     const parts = await searched(log, q);
     return standing(q, hits(allWithin(parts, q, q.distance)), parts);
 }
 /** The `k` nearest here. A nearer one may still arrive, so the answer names what it was read from. */
 export async function nearest(log, q) {
     checked(q.to);
+    const far = await searchFar(log, q, q);
+    if (far)
+        return asHeld(hits(far.found), far.parts);
     const parts = await searched(log, q);
     return asHeld(hits(nearestOf(parts, q, q.k, q.measure)), parts);
 }

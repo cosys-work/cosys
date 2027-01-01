@@ -2,6 +2,7 @@ import { bytesToHex, ed25519, toBase64, utf8 } from '../deps.js';
 import { capabilityCommitment, erasureCapability } from '../holder.js';
 import { MAX_DEPOSIT_BYTES, mailboxDatabaseName } from './mailbox.js';
 import { environment } from '../environment.js';
+import { withoutTrailingSlashes } from '../server-url.js';
 /**
  * The client half of the provisioning service (ADR-15 §2).
  *
@@ -77,7 +78,7 @@ export function pilotMailboxName(telemetryKey) {
  * `timeoutMs` (default 15 seconds), and a refusal throws `ProvisioningError`.
  */
 export function createProvisioningClient(options) {
-    const server = options.server.replace(/\/+$/, '');
+    const server = withoutTrailingSlashes(options.server);
     const doFetch = options.fetch ?? globalThis.fetch;
     const timeoutMs = options.timeoutMs ?? 15_000;
     const now = options.now ?? (() => environment().now());

@@ -2,6 +2,7 @@
 //! are those of `@cosys/penlog`'s `Log`. Nothing is judged in this file;
 //! `Log` does that before anything reaches it.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -119,11 +120,16 @@ impl Store {
 
     /// Takes tiles that `Log` has judged, in one write, since each write waits for the disk. Gives for each
     /// how many of its records were not held before, or the record that is held as another.
-    pub(crate) fn take(&self, tiles: &[(String, Tile)]) -> Result<Vec<Result<usize, LogError>>, LogError> {
+    pub(crate) fn take(&self, tiles: &[(String, Tile)], held: HashMap<String, Record>) -> Result<Vec<Result<usize, LogError>>, LogError> {
+        // Good for the first try: a record that another program wrote since makes the engine refuse the write.
+        let held = Cell::new(Some(held));
         self.exclusive(|| {
             let marks: Vec<String> = tiles.iter().map(|(_, tile)| key(&["x", &tile.id])).collect();
             let seen = self.engine.read(&marks)?;
-            let mut held = self.held(tiles.iter().flat_map(|(_, t)| &t.records).map(|r| r.id.as_str()))?;
+            let mut held = match held.take() {
+                Some(held) => held,
+                None => self.held(tiles.iter().flat_map(|(_, t)| &t.records).map(|r| r.id.as_str()))?,
+            };
             let mut written = HashSet::new();
             let mut entries: Vec<Entry> = Vec::new();
             let mut names = Vec::new();
@@ -353,12 +359,24 @@ impl Store {
         Ok(self.engine.read(&[key(&["t", tile])])?.pop().flatten())
     }
 
+    /// Which records of each of these tiles came with it. The others another tile had brought.
+    pub(crate) fn brought_by(&self, tiles: &[String]) -> Result<Vec<Part>, LogError> {
+        let mut out = Vec::with_capacity(tiles.len());
+        for some in tiles.chunks(READ as usize) {
+            let tiles = self.load(some)?;
+            let names: Vec<String> = tiles.iter().map(|tile| key(&["m", &tile.records[0].concept, &tile.id])).collect();
+            for (tile, meta) in tiles.into_iter().zip(self.engine.read(&names)?) {
+                let rows = rows_of(&tile, &read_meta(&meta.ok_or(LogError::Damaged)?)?);
+                out.push((tile, rows));
+            }
+        }
+        Ok(out)
+    }
+
     /// The records a tile brought when it came.
     pub(crate) fn brought(&self, tile: &str) -> Result<Vec<Record>, LogError> {
-        let tile = self.load(&[tile.to_owned()])?.remove(0);
-        let name = key(&["m", &tile.records[0].concept, &tile.id]);
-        let meta = read_meta(&self.engine.read(&[name])?.pop().flatten().ok_or(LogError::Damaged)?)?;
-        Ok(rows_of(&tile, &meta).into_iter().map(|at| tile.records[at].clone()).collect())
+        let (tile, rows) = self.brought_by(&[tile.to_owned()])?.remove(0);
+        Ok(rows.into_iter().map(|at| tile.records[at].clone()).collect())
     }
 
     // Reading.
@@ -699,5 +717,28 @@ mod tests {
             assert_eq!(store.number_of(Some(&point)).unwrap(), Some(n + 1));
             assert_eq!(store.number_of(Some(&format!("{point}0"))).unwrap(), None);
         }
+    }
+
+    #[test]
+    fn a_record_that_came_since_it_was_looked_for_is_kept_once() {
+        let store = Store::new(Box::new(MemoryEngine::default()));
+        let record = |n: i64| Record {
+            id: format!("r{n}"),
+            concept: "note@1".into(),
+            author: "a".into(),
+            stamp: n,
+            entity: String::new(),
+            refs: vec![],
+            body: json!(n),
+        };
+        let tile = |of: &[i64]| {
+            let tile = Tile::pack(of.iter().map(|n| record(*n)).collect()).unwrap();
+            (tile.id.clone(), tile)
+        };
+        assert_eq!(store.take(&[tile(&[1])], HashMap::new()), Ok(vec![Ok(1)]));
+        // It was looked for before the first write, and not found.
+        assert_eq!(store.take(&[tile(&[1, 2])], HashMap::new()), Ok(vec![Ok(1)]));
+        assert_eq!(store.take(&[tile(&[1]), tile(&[1, 2])], HashMap::new()), Ok(vec![Ok(0), Ok(0)]));
+        assert_eq!(store.held(["r1", "r2"].into_iter()).unwrap().len(), 2);
     }
 }

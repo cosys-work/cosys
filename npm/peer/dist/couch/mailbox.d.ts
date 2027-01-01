@@ -70,6 +70,12 @@ export interface CouchMailboxOptions extends Omit<CouchClientOptions, 'database'
      * credential legitimately exists: the clinic node, an operator's console, a test.
      */
     readonly purge?: (receipts: readonly MailboxReceipt[]) => Promise<void>;
+    /**
+     * Asks the mailbox service for a receipt stamp over a frame's digest before it is deposited
+     * (`createMailboxStamps`), kept beside the frame. One that fails, or answers null, deposits the
+     * frame without a stamp: a stamp never holds mail back.
+     */
+    readonly stamp?: (digest: string) => Promise<unknown>;
 }
 /** The largest sealed blob `deposit` accepts, in raw bytes: what base64 of the cap decodes to. */
 export declare const MAX_DEPOSIT_BYTES: number;

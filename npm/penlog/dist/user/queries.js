@@ -21,6 +21,52 @@ export const TABLES = {
         },
     },
 };
+/** Tables whose rows are parts of a record. */
+export const VIEWS = {
+    points: {
+        concept: 'level@1',
+        each: { kind: 'points', path: 'v', step: 'step' },
+        columns: {
+            at: { path: '@at', type: 'int' },
+            level: { path: '@value', type: 'real' },
+            unit: { path: 'unit', type: 'text' },
+        },
+    },
+    cells: {
+        concept: 'heat@1',
+        each: {
+            kind: 'cells',
+            cells: 'v',
+            axes: [
+                { path: 'y', size: 2 },
+                { path: 'x', size: 3 },
+            ],
+        },
+        columns: {
+            y: { path: '@at.y', type: 'int' },
+            x: { path: '@at.x', type: 'int' },
+            heat: { path: '@value', type: 'real' },
+            block: { path: '@id', type: 'text' },
+        },
+    },
+    links: {
+        concept: 'level@1',
+        each: { kind: 'links' },
+        columns: {
+            record: { path: '@id', type: 'text' },
+            role: { path: '@role', type: 'text' },
+            target: { path: '@target', type: 'text' },
+        },
+    },
+};
+/** Asked of those, and all free. */
+export const VIEWED = [
+    'select at, level from points where at >= 6 and at <= 10',
+    'select unit, count(*) c, max(level) high from points group by unit',
+    'select x, max(heat) high from cells where y = 3 and x < 5 group by x',
+    "select target from links where role = 'about'",
+    'select count(*) c from points',
+];
 export const FREE = [
     'select id, n from r where n >= 2',
     "select id from r where 2 <= n and n < 5 and e = 'p1'",

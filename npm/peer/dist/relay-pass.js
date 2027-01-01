@@ -1,5 +1,6 @@
 import { relayAccessToken } from './relay-access.js';
 import { environment } from './environment.js';
+import { withoutTrailingSlashes } from './server-url.js';
 /** Every mode there is; `parseRelayAccessMode` reads anything outside it as the default. */
 export const RELAY_ACCESS_MODES = [
     'derived-token',
@@ -287,7 +288,7 @@ export class RelayAccessError extends Error {
  * request, so a step that timed out does not leave its fetch running.
  */
 export function createRelayAccessClient(options) {
-    const server = options.server.replace(/\/+$/, '');
+    const server = withoutTrailingSlashes(options.server);
     const doFetch = options.fetch ?? globalThis.fetch;
     const timeoutMs = options.timeoutMs ?? RELAY_PASS_STEP_TIMEOUT_MS;
     async function post(path, body, signal) {

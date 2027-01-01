@@ -223,6 +223,16 @@ export interface Kind {
 }
 /** The codec of `Kind`: its CBOR, its validity and its JSON. */
 export declare const KindCodec: Codec<Kind>;
+/** Macer.Marked. */
+export type Marked = {
+    readonly $: 'plain';
+} | {
+    readonly $: 'agentic';
+} | {
+    readonly $: 'plainAgentic';
+};
+/** The codec of `Marked`: its CBOR, its validity and its JSON. */
+export declare const MarkedCodec: Codec<Marked>;
 /** `concept` v1 (Macer.ConceptRecord). */
 export interface ConceptRecord {
     readonly name: string;
@@ -234,6 +244,7 @@ export interface ConceptRecord {
     readonly types: readonly TypeSpec[];
     readonly presentation?: Presentation;
     readonly kinds?: readonly Kind[];
+    readonly marks?: Marked;
 }
 /** The codec of `ConceptRecord`: its CBOR, its validity and its JSON. */
 export declare const ConceptRecordCodec: Codec<ConceptRecord>;

@@ -8,6 +8,7 @@ import { PenError } from '@cosys/meta';
 import { canonicalJson } from '@cosys/prismql';
 import { MEMBERSHIP } from './members.js';
 import { SEAL, STAMP } from './seals.js';
+import { parseWords } from './words.js';
 const VERSIONED = /^[^\s@]+@[1-9]\d*$/;
 /**
  * Defines a kind. Give samples of what it takes and of what it refuses. A rule that a schema cannot describe, such as
@@ -31,12 +32,26 @@ export function kind(concept, o) {
         const lost = o.dropsUnknown ? [] : dropped(body, found.value);
         if (lost.length > 0)
             throw new PenError(`${lost.join(' and ')} would be left out, since ${concept} does not keep ${lost.length > 1 ? 'them' : 'it'}`);
-        return found.value;
+        if (!o.agentic)
+            return found.value;
+        // Checked once more, since text of nothing but unseen characters is now empty, and would be kept and never read again.
+        const clean = validate(cleaned(found.value));
+        if (clean instanceof Promise)
+            throw new PenError(`the schema of ${concept} answers late`);
+        if (clean.issues)
+            throw new PenError(`without what nobody can see in it, ${clean.issues.map(told).join('; ')}`);
+        return clean.value;
     };
     const described = () => {
         const { $schema: _, ...schema } = o.describes ?? ownWords(concept, vendor, jsonSchema);
         const samples = o.samples.map((given) => sampled(read, given));
-        return { schema, samples, ...(o.delete && { delete: true }) };
+        return {
+            schema,
+            samples,
+            ...(o.delete && { delete: true }),
+            ...(o.plain && { plain: true }),
+            ...(o.agentic && { agentic: true }),
+        };
     };
     return {
         concept,
@@ -50,10 +65,25 @@ export function kind(concept, o) {
         }),
         ...(o.shape && { shape: o.shape }),
         ...(o.delete && { delete: true }),
+        ...(o.plain && { plain: true }),
+        ...(o.agentic && { agentic: true }),
         get described() {
             return described();
         },
     };
+}
+/** The same value, with each text in it as a model may read it. A name of a field is its kind's own, and stays. */
+function cleaned(x) {
+    if (typeof x === 'string')
+        return parseWords(x).text;
+    if (Array.isArray(x))
+        return x.map(cleaned);
+    // Something with a text of its own, such as a date, has no words in it.
+    if (typeof x !== 'object' ||
+        x === null ||
+        typeof x.toJSON === 'function')
+        return x;
+    return Object.fromEntries(Object.entries(x).map(([name, value]) => [name, cleaned(value)]));
 }
 /** The paths of what was given and is not in what was read of it. */
 function dropped(given, read, path = '') {
@@ -105,7 +135,7 @@ const IN_REFS = new Set([MEMBERSHIP, SEAL, STAMP]);
 const isEmpty = (body) => body === null ||
     (typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0);
 /**
- * For `PenLog.open`, sealed or not: the reader of these kinds and no others, and the columns of each. Changes of
+ * For `PenLog.open`, sealed or not: the reader of these kinds and no others, the columns of each, and which are written open. Changes of
  * membership, seals and stamps are known without a kind, with an empty body.
  */
 export function kindsOf(kinds) {
@@ -122,6 +152,7 @@ export function kindsOf(kinds) {
             return { entity, body };
         },
         shapes: Object.fromEntries(kinds.flatMap((k) => (k.shape ? [[k.concept, k.shape]] : []))),
+        plain: new Set(kinds.flatMap((k) => (k.plain ? [k.concept] : []))),
     };
 }
 /**
@@ -173,6 +204,14 @@ export function changedKinds(kinds, saved) {
             out.push(was.delete
                 ? `${name} no longer lets a record be ended, and there may be some that were: keep its delete`
                 : `${name} now lets a record be ended: save what describedKinds says of it`);
+        if ((was.plain ?? false) !== (k.plain ?? false))
+            out.push(was.plain
+                ? `${name} is encrypted from now on, and what was written open stays open: save what describedKinds says of it`
+                : `${name} is now written open, so new records of it can never be redacted: save what describedKinds says of it`);
+        if (was.agentic && !k.agentic)
+            out.push(`${name} no longer has its text cleaned for a model: keep its agentic`);
+        if (!was.agentic && k.agentic)
+            out.push(`${name} now has its text cleaned for a model, which reads old records otherwise: begin ${next(name)}`);
         // By the old samples, whatever samples it has now.
         for (const s of was.samples) {
             const reads = sampled(k.read, s.given);

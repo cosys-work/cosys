@@ -19,7 +19,7 @@ import { toBase64 } from '@cosys/crypto/base64';
 import { PenError } from '@cosys/meta';
 import { canonicalJson, inScan } from '@cosys/prismql';
 import { Cache } from './cache.js';
-import { Copies } from './copies.js';
+import { Copies, joined, lockOf, split } from './copies.js';
 import { closedRows, inRanges, mayScan, Log, MADE_FROM, OPEN, } from './log.js';
 import { contentBytes, readContent } from './content.js';
 import { HEX, isSigned, isText, messageOf, signedId, } from './signed.js';
@@ -34,6 +34,10 @@ const SEALED = '@sealed';
 const REDACTED = '@redacted';
 const MOVED = '@moved';
 const INVALID = '@invalid';
+/** Where a record that was written open has its signature. */
+const SIGNED = '@signed';
+/** Where such a record has a body that is not an object, so that there is a place beside it for the signature. */
+const BARE = '@body';
 const RESERVED = [SEALED, REDACTED, MOVED, INVALID];
 const UNREADABLE = "what was sealed is not a record's content";
 /** The vault's name for a key that waits to be handed to the owner this step names. */
@@ -54,6 +58,7 @@ const SPARES = 64;
 /** How many tiles are gone through at once, at most. */
 const READ_AT_ONCE = 64;
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 /** Bound into the seal, so that the sealed content cannot be passed off as another record's. */
 const about = (r) => messageOf('penlog-seal/1', r);
 function envelopeOf(body) {
@@ -82,10 +87,31 @@ function moveOf(r) {
         ? { id: r.id, author: r.author, record: a.target, under: b.target, to }
         : null;
 }
-/** What the author of a sealed record, a move or a signature signs; `null` when it is none of them. */
+/** Whether a stored body is one that was written open. */
+const isWrittenOpen = (body) => isObj(body) && Object.hasOwn(body, SIGNED);
+/** The body that was given, of a record written open; `null` when no such record is stored in this form. */
+function openBody(stored) {
+    const { [SIGNED]: _, ...fields } = stored;
+    if (Object.hasOwn(fields, BARE)) {
+        const { [BARE]: body, ...more } = fields;
+        // An object has one form and not two, so one record never has two ids.
+        return isObj(body) || Object.keys(more).length > 0 ? null : { body };
+    }
+    return RESERVED.some((f) => Object.hasOwn(fields, f)) ? null : { body: fields };
+}
+/** How the body of a record is stored that is written open, before it is signed. */
+function storedOpen(body) {
+    // Only here: a sealed record may have a field with one of these names, and some were written before there were open ones.
+    const taken = [SIGNED, BARE].find((f) => isObj(body) && Object.hasOwn(body, f));
+    if (taken)
+        throw new PenError(`${taken} is not a name for a field of a record that is written open`);
+    return isObj(body) ? { ...body, [SIGNED]: '' } : { [BARE]: body, [SIGNED]: '' };
+}
+/** What the author of a record, a move or a signature signs; `null` when it is none of them. */
 function signedPart(r) {
     if (![r.concept, ...r.refs.flatMap((x) => [x.role, x.target])].every(isText))
         return null;
+    const at = 'signature';
     if (r.concept === KEY_MOVE) {
         const move = moveOf({ ...r, id: '' });
         if (!move)
@@ -93,16 +119,26 @@ function signedPart(r) {
         const to = CBOR.Array();
         if (move.to !== null)
             to.add(CBOR.String(move.to));
-        return { message: messageOf('penlog-move/1', r, to), fields: 'signature,to' };
+        return { message: messageOf('penlog-move/1', r, to), fields: 'signature,to', at };
     }
     if (r.concept === SIGNATURE)
         return r.refs.length === 1 && r.refs[0]?.role === 'signs'
-            ? { message: messageOf('penlog-signature/1', r), fields: 'signature' }
+            ? { message: messageOf('penlog-signature/1', r), fields: 'signature', at }
             : null;
+    if (isWrittenOpen(r.body)) {
+        const open = openBody(r.body);
+        if (!open || !isText(r.entity) || !hasWholeText(open.body))
+            return null;
+        const text = CBOR.Bytes(encoder.encode(canonicalJson(open.body)));
+        // Another label than a sealed record's, so that neither can pass for the other.
+        const message = messageOf('penlog-open/1', r, CBOR.String(r.entity), text);
+        return { message, fields: null, at: SIGNED };
+    }
     const envelope = envelopeOf(r.body);
     return (envelope && {
         message: messageOf('penlog-record/1', r, CBOR.Bytes(envelope.content), CBOR.Bytes(hexToBytes(envelope.key))),
         fields: `${SEALED},key,signature`,
+        at,
     });
 }
 const NOT_SEALED = new Set([...OPEN, KEY_MOVE, SIGNATURE]);
@@ -112,7 +148,7 @@ export function isSealed(tile) {
         return null;
     if (NOT_SEALED.has(tile.concept))
         return true;
-    return envelopeIn(tile, 0) !== null;
+    return envelopeIn(tile, 0) !== null || isWrittenOpen(tile.record(0).body);
 }
 const ownToo = (x) => ({
     ...x,
@@ -135,24 +171,45 @@ function malformed(r, native) {
         const text = canonicalJson({ concept, author, stamp, entity, refs, body });
         return id === sha256Hex(encoder.encode(text)) ? null : 'its id is not the hash of its content';
     }
-    if (r.entity !== '')
+    const written = isWrittenOpen(r.body);
+    if (r.entity !== '' && (NOT_SEALED.has(r.concept) || !written))
         return 'its entity is not sealed';
     const part = signedPart(r);
-    if (!part || !isObj(r.body) || Object.keys(r.body).sort().join() !== part.fields)
+    if (!part && written && !NOT_SEALED.has(r.concept))
+        return 'it was not written open in the form for that';
+    const named = isObj(r.body) ? Object.keys(r.body).sort().join() : null;
+    if (!part || !isObj(r.body) || (part.fields !== null && named !== part.fields))
         return r.concept === KEY_MOVE
             ? 'a move names one record, one step and one owner'
             : r.concept === SIGNATURE
                 ? 'a signature names one record'
                 : 'it is not sealed';
-    const signature = bytesOfBase64(r.body['signature']);
+    const signature = bytesOfBase64(r.body[part.at]);
     if (signature?.length !== 64)
         return 'it is not signed';
     if (r.id !== signedId(part.message, signature))
         return 'its id is not the hash of its content';
     return isSigned(r.author, part.message, signature, native) ? null : FORGED;
 }
+/** The tiles that hold sealed records, without the log's own of keys, signatures and commitments. */
+async function* asStored(parts) {
+    for await (const part of parts)
+        if (!NOT_SEALED.has(part.tile.concept))
+            yield part;
+}
 /** How many records that were turned away are remembered. */
 const TURNED = 1000;
+/** The first note of a copy, led by the rows that were redacted. The same bytes give the same note. */
+const partedNotes = new WeakMap();
+function parted(first) {
+    let out = partedNotes.get(first);
+    if (!out) {
+        const [rows, note] = split(first);
+        out = { redacted: new Set(JSON.parse(decoder.decode(rows))), note };
+        partedNotes.set(first, out);
+    }
+    return out;
+}
 /**
  * A log whose records are each encrypted under a key of their own and signed, so that one can be redacted and
  * the log still holds together. `PenLog.open` makes one when it is given a vault.
@@ -166,6 +223,7 @@ export class SealedLog {
     signer;
     nativeCheck;
     content;
+    plain;
     /** Ids signed here a moment ago, whose signatures need no second look. */
     mine = new Set();
     /** The commitments that their authors signed, each as `<author> <id>`. */
@@ -181,6 +239,9 @@ export class SealedLog {
     /** The number of the last write that all of this was worked out from. */
     at = 0;
     opened;
+    /** Notes of tiles that have no copy, as they are until something is closed or a key comes. */
+    loose;
+    memory;
     copies;
     /** Records closed since the copies were last gone through. While there are any, no copy is read. */
     doubt = new Set();
@@ -223,11 +284,17 @@ export class SealedLog {
             ...(o.memory !== undefined && { memory: o.memory }),
             ...(o.interest && { interest: ownToo(o.interest) }),
         });
-        this.opened = new Cache(o.memory ?? OPENED);
-        this.copies = o.copies && new Copies(o.copies, o.vault, (o.memory ?? OPENED) / 8);
+        this.memory = o.memory ?? OPENED;
+        this.opened = new Cache(this.memory);
+        this.loose = new Cache(this.memory / 8);
+        this.copies = o.copies && new Copies(o.copies, o.vault, this.memory / 8);
         this.signer = o.signer;
         this.nativeCheck = o.nativeCheck;
         this.content = o.content;
+        this.plain = o.plain ?? new Set();
+        const own = [...this.plain].find((concept) => NOT_SEALED.has(concept));
+        if (own)
+            throw new PenError(`${own} is the log's own, and is stored in one way`);
         this.vault = o.vault;
         this.shapes = o.shapes ?? {};
         this.member = o.member ?? ((who, owner) => who === owner);
@@ -240,8 +307,9 @@ export class SealedLog {
     }
     // Writing.
     /**
-     * Reads, seals, signs and adds records, all or none, and gives their ids. The same draft given twice is two
-     * records, since each has a key of its own. A ref's role and target stay readable, so a target is an
+     * Reads, seals, signs and adds records, all or none, and gives their ids. One of a concept in `plain` is signed and not
+     * sealed. The same draft given twice is two records, since each has a key of its own, and one record when it is not
+     * sealed. A ref's role and target stay readable, so a target is an
      * id and never a name.
      */
     async append(drafts) {
@@ -251,21 +319,28 @@ export class SealedLog {
             if (NOT_SEALED.has(open.concept))
                 throw new PenError(`${open.concept} is not a concept to seal`);
             const read = this.admitted(open.concept, { entity, body });
-            return { open, plain: contentBytes(read.entity, read.body) };
+            return this.plain.has(open.concept)
+                ? { open, read, bytes: null }
+                : { open, read, bytes: contentBytes(read.entity, read.body) };
         });
         // A key without its record opens nothing. A record without its key could never be read. So the keys are in the
         // vault first, most often since an earlier save.
-        const keys = await this.newKeys(ready.length, author);
-        const sealed = ready.map(({ open, plain }, i) => {
-            const key = keys[i];
+        const keys = await this.newKeys(ready.filter((r) => r.bytes !== null).length, author);
+        let next = 0;
+        const stored = ready.map((r) => {
+            const { open, read, bytes } = r;
+            if (bytes === null)
+                return { ...open, entity: read.entity, body: storedOpen(read.body) };
+            const key = keys[next++];
             return {
                 ...open,
                 entity: '',
-                body: { [SEALED]: toBase64(seal(key, NONCE, plain, about(open))), key: sha256Hex(key) },
+                body: { [SEALED]: toBase64(seal(key, NONCE, bytes, about(open))), key: sha256Hex(key) },
             };
         });
-        const records = await this.sign(sealed);
-        await this.write(records);
+        const records = await this.sign(stored);
+        // One that is written open twice, word for word, is one record.
+        await this.write([...new Map(records.map((r) => [r.id, r])).values()]);
         return records.map((r) => r.id);
     }
     /** Keys that the vault holds. When the ones made ahead run out it is given more, in one write. */
@@ -344,7 +419,7 @@ export class SealedLog {
             if (!part)
                 throw new PenError(`a ${draft.concept} record cannot be signed`);
             const signature = await sign(part.message);
-            const body = { ...draft.body, signature: toBase64(signature) };
+            const body = { ...draft.body, [part.at]: toBase64(signature) };
             const r = { ...draft, body, id: signedId(part.message, signature) };
             // Every one is looked at: other devices refuse a tile for one bad signature in it, so a fault in
             // the signer would cost them the good records too, and nobody here would know.
@@ -439,21 +514,32 @@ export class SealedLog {
      * the new owner, and `handed` destroys them here once the new owner has them.
      *
      * What was made from these records and says so in a `made-from` ref goes with them, where this signer
-     * owns it. What someone else owns is named in `left`, and is theirs to move or redact.
+     * owns it. What someone else owns is named in `left`, and is theirs to move or redact. So is what was written open, which
+     * has no key: it stays readable, and to ask for one by its id is an error.
      */
     move(ids, by) {
         return this.inTurn(async () => {
             const { author } = this.writer();
             const asked = new Set(ids);
             const made = await this.madeFrom(asked);
-            const custody = await this.custodyOf([...asked, ...made]);
+            const all = [...asked, ...made];
+            const custody = await this.custodyOf(all);
+            const keyless = all.filter((id) => !custody.has(id));
+            const open = new Set((await this.log.scan({ ids: keyless })).flatMap((r) => !NOT_SEALED.has(r.concept) && isWrittenOpen(r.body) ? [r.id] : []));
             const moves = [];
             const left = [];
             for (const id of [...asked, ...made]) {
                 const now = custody.get(id);
                 if (!now) {
-                    if (made.has(id))
+                    if (made.has(id)) {
+                        if (open.has(id))
+                            left.push(id);
                         continue;
+                    }
+                    if (open.has(id))
+                        throw new PenError(by.to === null
+                            ? `${id} was written open, so it cannot be redacted: it has no key to destroy`
+                            : `${id} was written open, so it has no key to move`);
                     throw new PenError(`${id} is not a sealed record held here`);
                 }
                 if (now.redactions.length > 0) {
@@ -656,10 +742,8 @@ export class SealedLog {
      * The tiles not yet `seen`, as they are stored: ids, concepts, authors, stamps and links can be read,
      * and the rest is closed. The log's own records of keys, signatures and commitments are left out.
      */
-    async *unread(seen, concepts) {
-        for await (const part of this.log.unread(seen, concepts))
-            if (!NOT_SEALED.has(part.tile.concept))
-                yield part;
+    unread(seen, concepts) {
+        return asStored(this.log.unread(seen, concepts));
     }
     partsOf(ids) {
         return this.over(this.log).partsOf(ids);
@@ -681,7 +765,11 @@ export class SealedLog {
      */
     async asOf(point) {
         const past = await this.log.asOf(point);
-        return { ...this.over(past), ids: () => past.ids() };
+        return {
+            ...this.over(past),
+            ids: () => past.ids(),
+            unread: (seen, concepts) => asStored(past.unread(seen, concepts)),
+        };
     }
     /**
      * The records that match, opened. One that cannot be opened has no entity to match, and stands with
@@ -846,6 +934,94 @@ export class SealedLog {
             return o ? [this.partOf(o, rows)] : [];
         });
     }
+    /** As a log's own, of what the tiles hold opened. Notes are kept with the copy of a tile, so without `copies` there are none. */
+    async notes(concept, kind, ranges) {
+        const { copies } = this;
+        if (!copies || NOT_SEALED.has(concept))
+            return null;
+        for (;;) {
+            const { epoch } = this;
+            const found = await this.log.found([concept], ranges);
+            if (this.doubt.size > 0 || found.reduce((n, x) => n + x.size, 0) <= this.memory)
+                return null;
+            const shape = this.shapeOf(concept);
+            const locks = new Map();
+            const lock = async (ids) => {
+                for (const [id, key] of await copies.keys(ids, shape))
+                    locks.set(id, lockOf(key));
+            };
+            await lock(found.map((x) => x.id));
+            const having = found.filter((x) => locks.has(x.id)).map((x) => x.id);
+            const firsts = await copies.notebook.first(having.map((id) => locks.get(id)), kind.name);
+            const kept = new Map(having.map((id, i) => [id, firsts[i]]));
+            // Of tiles with a record whose key may still come there is no copy, so their notes are only held here.
+            const loose = new Map();
+            const tiles = [];
+            for (const named of found) {
+                const { id, rows } = named;
+                const first = kept.get(id);
+                if (first) {
+                    const { redacted, note } = parted(first);
+                    const gone = rows.filter((at) => redacted.has(at));
+                    tiles.push({
+                        id,
+                        rows: gone.length === 0 ? rows : rows.filter((at) => !redacted.has(at)),
+                        ...(gone.length > 0 && {
+                            closed: { sealed: [], redacted: gone, moved: [], invalid: [] },
+                        }),
+                        first: note,
+                    });
+                    continue;
+                }
+                const had = this.loose.get(`${id} ${kind.name}`);
+                if (had && had.asked.length === rows.length && had.asked.every((at, i) => at === rows[i])) {
+                    loose.set(id, had);
+                    tiles.push(had.noted);
+                    continue;
+                }
+                const [part] = await this.openFound([named], {});
+                const { tile, closed, rows: open } = part;
+                const notes = kind.make(tile);
+                const noted = {
+                    id,
+                    rows: open,
+                    ...(closed && { closed }),
+                    first: notes[0],
+                };
+                tiles.push(noted);
+                if (!locks.has(id))
+                    await lock([id]);
+                const by = locks.get(id);
+                const every = tile.ids.flatMap((x, at) => (this.redacted.has(x) ? [at] : []));
+                if (by)
+                    await copies.notebook.write(by, kind.name, [
+                        joined([encoder.encode(JSON.stringify(every)), notes[0]]),
+                        ...notes.slice(1),
+                    ]);
+                else {
+                    const held = { asked: rows, noted, notes };
+                    loose.set(id, held);
+                    if (epoch === this.epoch)
+                        this.loose.set(`${id} ${kind.name}`, held, notes.reduce((n, x) => n + x.length, 0));
+                }
+            }
+            if (epoch !== this.epoch)
+                continue;
+            return {
+                tiles,
+                read: async (asked) => {
+                    const far = asked.filter(([id]) => !loose.has(id));
+                    const read = await copies.notebook.read(far.map(([id, at]) => [locks.get(id), at]), kind.name);
+                    if (epoch !== this.epoch)
+                        return null;
+                    if (read.some((x) => !x))
+                        throw new PenError('a note is named and not held');
+                    let next = 0;
+                    return asked.map(([id, at]) => (loose.get(id)?.notes[at] ?? read[next++]));
+                },
+            };
+        }
+    }
     /** What the copies give of these tiles, with `null` for one that cannot hold what is sought. */
     async fromCopies(copies, found, sought) {
         const byConcept = new Map();
@@ -972,8 +1148,18 @@ export class SealedLog {
             const invalid = new Set();
             const records = stored.map((r, at) => {
                 const envelope = envelopes[at];
-                if (!envelope)
-                    return r;
+                if (!envelope) {
+                    if (NOT_SEALED.has(r.concept) || !isWrittenOpen(r.body))
+                        return r;
+                    const given = openBody(r.body);
+                    const read = given
+                        ? this.read(r.concept, { entity: r.entity, body: given.body })
+                        : { why: UNREADABLE };
+                    if (!('why' in read))
+                        return { ...r, ...read };
+                    invalid.add(at);
+                    return { ...r, entity: '', body: { [INVALID]: read.why } };
+                }
                 const by = this.redacted.get(r.id);
                 if (by) {
                     redacted.add(at);
@@ -1171,6 +1357,7 @@ export class SealedLog {
     changed(ids) {
         this.epoch++;
         this.copies?.forget();
+        this.loose.drop(() => true);
         this.opened.drop(({ tile }) => tile.ids.some((id) => ids.has(id)));
         for (const forget of this.listeners)
             forget();

@@ -1,6 +1,8 @@
 import { CouchClient } from './client.js';
 import { bytesToHex, fromBase64, toBase64 } from '../deps.js';
 import { environment } from '../environment.js';
+import { frameDigest } from '../mailbox-stamp.js';
+import { withoutTrailingSlashes } from '../server-url.js';
 /**
  * A mailbox database's name.
  *
@@ -35,7 +37,7 @@ function isNotFound(error) {
  * over `MAX_DEPOSIT_BYTES`, or when the server refuses it.
  */
 export function createCouchMailbox(options) {
-    const database = `${options.server.replace(/\/+$/, '')}/${mailboxDatabaseName(options.recipientKey, options.scope)}`;
+    const database = `${withoutTrailingSlashes(options.server)}/${mailboxDatabaseName(options.recipientKey, options.scope)}`;
     const client = new CouchClient({ ...options, database });
     const from = options.fromKey === undefined ? undefined : bytesToHex(options.fromKey);
     const readFrames = (rows) => {
@@ -59,7 +61,12 @@ export function createCouchMailbox(options) {
                 // rather than purged: this client does not delete what it cannot account for.
                 continue;
             }
-            items.push({ receipt: { id: row.id, rev: row.rev }, blob, from: doc.from });
+            items.push({
+                receipt: { id: row.id, rev: row.rev },
+                blob,
+                from: doc.from,
+                ...(doc.stamp === undefined ? {} : { stamp: doc.stamp }),
+            });
         }
         return items;
     };
@@ -108,7 +115,17 @@ export function createCouchMailbox(options) {
             if (frame.length > MAX_DEPOSIT_BASE64) {
                 throw new Error(`a deposit is bounded at ${MAX_DEPOSIT_BYTES} bytes; this one is ${blob.length}`);
             }
-            const [result] = await client.bulkDocs([{ from, frame, at: new Date(environment().now()).toISOString() }]);
+            const stamp = options.stamp === undefined
+                ? null
+                : await options.stamp(frameDigest(blob)).catch(() => null);
+            const [result] = await client.bulkDocs([
+                {
+                    from,
+                    frame,
+                    at: new Date(environment().now()).toISOString(),
+                    ...(stamp === null || stamp === undefined ? {} : { stamp }),
+                },
+            ]);
             if (result?.error !== undefined) {
                 // The server is the authority on the allowlist (ADR-15 §2). A refusal here is the
                 // design working, not a bug to retry around.

@@ -21,6 +21,7 @@ export { admitAny, admitDevices, runSession } from './session.js';
 export { addressOf, createMemoryMailbox, MAILBOX_HOLD_MS, MAILBOX_ROTATION_DAYS, mailboxKey, mailboxLabel, mailboxLabelsHeld, mailboxLabelsToOpen, openFromMailbox, rememberPublished, sealForMailbox, } from './mailbox.js';
 export { CouchClient, CouchError } from './couch/client.js';
 export { createCouchMailbox, mailboxDatabaseName, MAX_DEPOSIT_BYTES } from './couch/mailbox.js';
+export { createMailboxStamps, frameDigest, MAILBOX_STAMP_CONTEXT, mailboxStampMessage, mailboxStampTime, } from './mailbox-stamp.js';
 export { createProvisioningClient, PILOT_MAILBOX_PREFIX, pilotMailboxName, ProvisioningError, } from './couch/provisioning.js';
 export { createPilotClient, openPilotFrame, sealPilotFrame } from './couch/pilot.js';
 export { createAdoption } from './adoption.js';

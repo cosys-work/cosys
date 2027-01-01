@@ -11,7 +11,7 @@
  * What a seal says of a record is never taken back, by it or by one that extends it. What it does not name is not
  * settled yet, and no answer here comes from something not being held.
  *
- * These rules are provisional, and each has a test. A library or an app adds its own as a `SealRule`.
+ * These rules are provisional. A library or an app adds its own as a `SealRule`.
  *
  * All of it is in the refs, which a sealed record leaves readable. They name ids, and never a person.
  *

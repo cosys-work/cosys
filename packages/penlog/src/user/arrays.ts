@@ -23,7 +23,13 @@ import {
   type Now,
   type Settled,
 } from './answer.ts';
+import { blockCells, isBlock } from './blocks.ts';
+import { MissingPiece, type Pieces } from './files.ts';
+import { cellsOf, placesOf, runsOf, shared, stridesOf, type Box } from './shape.ts';
+import { sparseAt } from './sparse.ts';
 import { only } from './table.ts';
+
+export type { Box } from './shape.ts';
 
 /**
  * An array kept as blocks: each record holds one, and says where its first cell lies. With `current`, a block
@@ -33,12 +39,13 @@ export interface Grid extends Current {
   readonly concept: string;
   /** For each axis, the path of the whole number where a block begins, and the block's length. */
   readonly axes: readonly { readonly path: string; readonly size: number }[];
-  /** The path of the cells, the last axis running fastest. */
+  /** The path of the cells, the last axis running fastest: a list of numbers, what `sparse` or `putBlock` gave. */
   readonly cells: string;
+  /** Where the pieces of large blocks are looked for, in this order. */
+  readonly pieces?: Pieces | readonly Pieces[];
+  /** Keeps what came from a later place in the first one. */
+  readonly keep?: boolean;
 }
-
-/** From `low` up to but not including `high`, on each axis. */
-export type Box = readonly (readonly [low: number, high: number])[];
 
 /** Numbers in memory, the last axis running fastest. */
 export interface Dense {
@@ -56,41 +63,29 @@ export interface Slice extends Dense {
   readonly missing: number;
   /** Pairs of records that give one cell two values. Which holds is a choice, and nobody has signed it. */
   readonly contested: readonly (readonly [string, string])[];
-}
-
-const cellsOf = (shape: readonly number[]): number => shape.reduce((n, s) => n * s, 1);
-
-/** For each axis, how far apart two neighbours on it lie. */
-function stridesOf(shape: readonly number[]): number[] {
-  const out = new Array<number>(shape.length);
-  for (let i = shape.length - 1, n = 1; i >= 0; n *= shape[i--] as number) out[i] = n;
-  return out;
-}
-
-/** The place of every cell of `shape`, in order, in an array where the axes lie `strides` apart. */
-function placesOf(shape: readonly number[], strides: readonly number[]): Int32Array {
-  const out = new Int32Array(cellsOf(shape));
-  let filled = 1;
-  for (let i = shape.length - 1; i >= 0; i--) {
-    // What is filled so far is repeated for each step along this axis.
-    for (let k = 1; k < (shape[i] as number); k++)
-      for (let j = 0; j < filled; j++)
-        out[k * filled + j] = (out[j] as number) + k * (strides[i] as number);
-    filled *= shape[i] as number;
-  }
-  return out;
+  /** Records whose block lies in pieces that no place given has. Their cells here are missing. */
+  readonly absent: readonly string[];
 }
 
 interface Block {
   readonly id: string;
+  /** Where it begins on each axis. */
+  readonly start: readonly number[];
   readonly cells: ArrayLike<number>;
   /** Calls back for each run of neighbouring cells inside the box. */
   runs(found: (source: number, target: number, length: number) => void): void;
 }
 
+/** A block lies in pieces that no place given has, and the answer has nowhere to say so. */
+export class AbsentBlock extends Error {
+  constructor(readonly record: string) {
+    super(`the pieces of the block of ${record} are not here`);
+  }
+}
+
 type Old = ReadonlySet<string>;
 /** The blocks to leave out. An operation finds them once, and not again for each share it reads. */
-const oldOf = async (log: Readable, { concept, current, asOf }: Grid): Promise<Old> =>
+export const oldOf = async (log: Readable, { concept, current, asOf }: Grid): Promise<Old> =>
   current ? superseded(log, concept, asOf) : new Set();
 const upTo = (p: Part, asOf: number): Part =>
   only(p, (at) => (p.tile.stamps[at] as number) <= asOf);
@@ -103,12 +98,12 @@ async function allOf(log: Readable, grid: Grid, old: Old): Promise<Part[]> {
 }
 
 /** The blocks that touch a box, by id, so every device that holds the same records reads them alike. */
-async function blocksIn(
+export async function blocksIn(
   log: Readable,
-  { concept, axes, cells: path, asOf }: Grid,
+  { concept, axes, cells: path, asOf, pieces, keep = false }: Grid,
   box: Box,
   old: Old,
-): Promise<{ parts: Part[]; blocks: Block[] }> {
+): Promise<{ parts: Part[]; blocks: Block[]; absent: string[] }> {
   if (axes.length === 0 || box.length !== axes.length || box.some(([a, b]) => !(b > a)))
     throw new Error('a slice gives a low and a high end for each axis');
   if (!box.flat().every(Number.isSafeInteger)) throw new Error('an end is a whole number');
@@ -119,48 +114,52 @@ async function blocksIn(
     }),
   );
   const sizes = axes.map((x) => x.size);
-  const inBlock = stridesOf(sizes);
-  const inBox = stridesOf(box.map(([a, b]) => b - a));
-  const total = cellsOf(sizes);
   const held = await log.parts(
     [concept],
     asOf === undefined ? ranges : { ...ranges, '@stamp': [null, asOf] },
   );
   const parts = without(asOf === undefined ? held : held.map((p) => upTo(p, asOf)), old);
   const blocks: Block[] = [];
+  const absent: string[] = [];
   for (const [tile, at] of rowsIn(parts)) {
     const start = axes.map((x) => tile.value(x.path, at));
     if (!start.every((x): x is number => Number.isSafeInteger(x))) continue;
-    const lows = start.map((s, i) => Math.max(s, (box[i] as Box[number])[0]));
-    const spans = start.map(
-      (s, i) =>
-        Math.min(s + (sizes[i] as number), (box[i] as Box[number])[1]) - (lows[i] as number),
-    );
-    if (spans.some((n) => n <= 0)) continue;
+    const part = shared(start, sizes, box);
+    if (!part) continue;
+    const id = tile.ids[at] as string;
     const cells = tile.cells(path, at);
-    if (cells?.length !== total) continue;
-    blocks.push({
-      id: tile.ids[at] as string,
-      cells,
-      runs: (found) => {
-        const length = spans[spans.length - 1] as number;
-        const outer = [...spans.slice(0, -1), 1];
-        const source = placesOf(outer, inBlock);
-        const target = placesOf(outer, inBox);
-        const from = lows.reduce(
-          (n, l, i) => n + (l - (start[i] as number)) * (inBlock[i] as number),
-          0,
-        );
-        const to = lows.reduce(
-          (n, l, i) => n + (l - (box[i] as Box[number])[0]) * (inBox[i] as number),
-          0,
-        );
-        for (let i = 0; i < source.length; i++)
-          found(from + (source[i] as number), to + (target[i] as number), length);
-      },
-    });
+    if (cells) {
+      if (cells.length === cellsOf(sizes))
+        blocks.push({ id, start, cells, runs: (found) => runsOf(start, sizes, box, found) });
+      continue;
+    }
+    const from = part.map(([a]) => a);
+    const within = part.map(([a, b]) => b - a);
+    const few = sparseAt(tile, path, at, sizes);
+    if (few) {
+      const some = few.inside(start, part);
+      blocks.push({ id, start, cells: some, runs: (found) => runsOf(from, within, box, found) });
+      continue;
+    }
+    const block = tile.value(path, at);
+    if (!isBlock(block) || block.shape.join() !== sizes.join()) continue;
+    const inside = part.map(
+      ([a, b], i) => [a - (start[i] as number), b - (start[i] as number)] as const,
+    );
+    try {
+      const some = await blockCells(pieces ?? [], block, inside, { keep });
+      blocks.push({
+        id,
+        start,
+        cells: some.data,
+        runs: (found) => runsOf(from, within, box, found),
+      });
+    } catch (e) {
+      if (!(e instanceof MissingPiece)) throw e;
+      absent.push(id);
+    }
   }
-  return { parts, blocks: blocks.sort((a, b) => (a.id < b.id ? -1 : 1)) };
+  return { parts, blocks: blocks.sort((a, b) => (a.id < b.id ? -1 : 1)), absent: absent.sort() };
 }
 
 async function sliceOf(
@@ -169,7 +168,7 @@ async function sliceOf(
   box: Box,
   old: Old,
 ): Promise<{ value: Slice; parts: Part[] }> {
-  const { parts, blocks } = await blocksIn(log, grid, box, old);
+  const { parts, blocks, absent } = await blocksIn(log, grid, box, old);
   const shape = box.map(([a, b]) => b - a);
   const data = new Float64Array(cellsOf(shape)).fill(NaN);
   /** Which block gave each cell, from 1. */
@@ -180,6 +179,8 @@ async function sliceOf(
     runs((source, target, length) => {
       for (let i = 0; i < length; i++) {
         const cell = cells[source + i] as number;
+        // Whoever wrote the block did not know it either.
+        if (Number.isNaN(cell)) continue;
         const at = target + i;
         const other = from[at] as number;
         if (other === 0) {
@@ -195,7 +196,7 @@ async function sliceOf(
   );
   for (const at of disputed) data[at] = NaN;
   const missing = from.reduce((n, x) => n + (x === 0 ? 1 : 0), 0);
-  return { value: { shape, data, missing, contested: [...contested.values()] }, parts };
+  return { value: { shape, data, missing, contested: [...contested.values()], absent }, parts };
 }
 
 /** The cells inside a box. Blocks outside it are not read. */
@@ -248,18 +249,29 @@ export function elementwise(f: (...cells: number[]) => number, ...given: Dense[]
   return { shape, data };
 }
 
-/** How numbers are joined: `plus` must not care for order, and `zero` changes nothing under it. */
-export interface Ring {
-  readonly zero: number;
-  readonly plus: (a: number, b: number) => number;
-  readonly times: (a: number, b: number) => number;
+/** How numbers are joined, or anything else: `plus` must not care for order, and `zero` changes nothing under it. */
+export interface Ring<T = number> {
+  readonly zero: T;
+  readonly plus: (a: T, b: T) => T;
+  readonly times: (a: T, b: T) => T;
+}
+/** One whose `one` changes nothing under `times`, so that it can be repeated any number of times, also none. */
+export interface Unital<T = number> extends Ring<T> {
+  readonly one: T;
+  /** Whether two are the same, where `===` cannot tell. */
+  readonly same?: (a: T, b: T) => boolean;
 }
 /** Ordinary arithmetic: products added up, as in multiplying matrices. */
-export const SUM_PRODUCT: Ring = { zero: 0, plus: (a, b) => a + b, times: (a, b) => a * b };
+export const SUM_PRODUCT: Unital = {
+  zero: 0,
+  one: 1,
+  plus: (a, b) => a + b,
+  times: (a, b) => a * b,
+};
 /** Shortest paths: a path's steps are added up, and the shortest one is kept. */
-export const MIN_SUM: Ring = { zero: Infinity, plus: Math.min, times: (a, b) => a + b };
+export const MIN_SUM: Unital = { zero: Infinity, one: 0, plus: Math.min, times: (a, b) => a + b };
 /** The path whose narrowest step is widest. */
-export const MAX_MIN: Ring = { zero: -Infinity, plus: Math.max, times: Math.min };
+export const MAX_MIN: Unital = { zero: -Infinity, one: Infinity, plus: Math.max, times: Math.min };
 
 const axesOf = (axes: readonly number[], rank: number): void => {
   if (new Set(axes).size !== axes.length || !axes.every((a) => a >= 0 && a < rank && a % 1 === 0))
@@ -386,11 +398,12 @@ function* shares(grid: Grid, box: Box, along: readonly number[], most: number): 
   }
 }
 
-/** Unknown cells, with the pairs of records that disagree. */
-type Gaps = Pick<Slice, 'missing' | 'contested'>;
+/** Unknown cells, with the pairs of records that disagree and those whose block is not here. */
+type Gaps = Pick<Slice, 'missing' | 'contested' | 'absent'>;
 const gapsOf = (all: readonly Gaps[]): Gaps => ({
   missing: all.reduce((n, x) => n + x.missing, 0),
   contested: [...new Map(all.flatMap((x) => x.contested).map((p) => [p.join('\n'), p])).values()],
+  absent: [...new Set(all.flatMap((x) => x.absent))].sort(),
 });
 
 /**
@@ -435,7 +448,7 @@ export interface Extremes {
 /**
  * The least and the greatest of the cells in a box, `null` when there is none. Settled as bounds: a
  * later block only moves them apart. So both values of a cell that two records dispute count. Of the current
- * blocks they are as held, since a correction can bring them closer.
+ * blocks they are as held, since a correction can bring them closer. It throws when the pieces of a block are not here.
  */
 export function extremes(
   log: Readable,
@@ -457,7 +470,8 @@ export async function extremes(
   grid: Grid,
   box: Box,
 ): Promise<Settled<Extremes | null> | AsHeld<Extremes | null>> {
-  const { parts, blocks } = await blocksIn(log, grid, box, await oldOf(log, grid));
+  const { parts, blocks, absent } = await blocksIn(log, grid, box, await oldOf(log, grid));
+  if (absent.length > 0) throw new AbsentBlock(absent[0] as string);
   let [least, greatest] = [Infinity, -Infinity];
   for (const { cells, runs } of blocks)
     runs((source, _, length) => {

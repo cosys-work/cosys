@@ -12,6 +12,7 @@
     "./packages/log",
     "./packages/mailbox",
     "./packages/meta",
+    "./packages/models",
     "./packages/parquet",
     "./packages/patro",
     "./packages/peer",

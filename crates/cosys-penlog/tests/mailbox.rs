@@ -204,6 +204,58 @@ impl Keeper for Cut<'_> {
     }
 }
 
+/// The desktop left a sheet of keys and stopped before the records. The phone, which had to take a redacted key out of that
+/// sheet, once counted the smaller one as read, and never had the key that was left in it.
+#[test]
+fn a_key_that_came_before_its_record_is_taken_from_a_sheet_that_was_made_smaller() {
+    // The desktop's sync stops at each request in turn.
+    for stop in 0..12 {
+        let (keeper, mut desktop, mut phone) = (MemoryKeeper::default(), Device::new(), Device::new());
+        let first = desktop.save(1);
+        desktop.sync(&keeper).unwrap();
+        phone.sync(&keeper).unwrap();
+        desktop.save(2);
+        desktop.log.cut("note@1").unwrap();
+        phone.log.redact(&[first], 3).unwrap();
+        let _ = desktop.sync(&Cut(&keeper, AtomicIsize::new(stop)));
+        for _ in 0..2 {
+            phone.sync(&keeper).unwrap();
+            desktop.sync(&keeper).unwrap();
+        }
+        assert_eq!((stop, phone.open_rows().len(), desktop.open_rows().len()), (stop, 1, 1));
+        let quiet = phone.sync(&keeper).unwrap();
+        assert_eq!((quiet.pulled.taken, quiet.keys, quiet.sent), (0, 0, 0));
+    }
+}
+
+/// 0.3.0 could count a sheet as read with a key in it that it never took. A device that is left so gets the key when it syncs once
+/// without what it had kept of the mailbox.
+#[test]
+fn a_device_that_missed_a_key_gets_it_by_reading_the_mailbox_from_the_start() {
+    let (keeper, mut desktop, mut phone) = (MemoryKeeper::default(), Device::new(), Device::new());
+    let first = desktop.save(1);
+    desktop.sync(&keeper).unwrap();
+    phone.sync(&keeper).unwrap();
+    desktop.save(2);
+    desktop.log.cut("note@1").unwrap();
+    phone.log.redact(&[first], 3).unwrap();
+    // It leaves the keys and stops before the tile.
+    assert!(desktop.sync(&Cut(&keeper, AtomicIsize::new(3))).is_err());
+    phone.sync(&keeper).unwrap();
+    let mut as_before = phone.reached.take().unwrap();
+    assert!(!as_before.sheets.is_empty());
+    as_before.known.append(&mut as_before.sheets);
+    phone.reached = Some(as_before);
+    for _ in 0..2 {
+        desktop.sync(&keeper).unwrap();
+        phone.sync(&keeper).unwrap();
+    }
+    assert_eq!((phone.open_rows().len(), desktop.open_rows().len()), (0, 1));
+    phone.reached = None;
+    phone.sync(&keeper).unwrap();
+    assert_eq!(phone.open_rows(), desktop.open_rows());
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 40, ..ProptestConfig::default() })]
 
@@ -370,6 +422,44 @@ fn a_bucket_is_a_mailbox_and_no_sheet_is_read_twice() {
     desktop.sync(&keeper).unwrap();
     phone.sync(&keeper).unwrap();
     assert_eq!((phone.open_rows().len(), found_in(&keeper, &[id])), (3, 0));
+}
+
+/// Counts the writes to a vault.
+struct Counting(Arc<MemoryVault>, Arc<AtomicIsize>);
+impl Vault for Counting {
+    fn put(&self, keys: &Keys) -> Result<(), VaultError> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.put(keys)
+    }
+    fn get(&self, ids: &[String]) -> Result<Keys, VaultError> {
+        self.0.get(ids)
+    }
+    fn destroy(&self, ids: &[String]) -> Result<(), VaultError> {
+        self.0.destroy(ids)
+    }
+}
+
+#[test]
+fn the_keys_of_a_share_wait_for_the_vault_once() {
+    let mailbox = MemoryKeeper::default();
+    let mut old = Device::new();
+    for n in 0..20 {
+        old.save(n);
+        old.sync(&mailbox).unwrap();
+    }
+    let (held, puts) = (Arc::new(MemoryVault::default()), Arc::new(AtomicIsize::new(0)));
+    let log = Log::open(Parts {
+        engine: Box::new(MemoryEngine::default()),
+        vault: Box::new(Counting(held.clone(), puts.clone())),
+        door: Box::new(Open),
+        signer: Some(Box::new(MemorySigner::from_secret([1; 32]))),
+        interest: None,
+    });
+    let mut new = Device { log: log.unwrap(), vault: held, reached: None };
+    let done = new.sync(&mailbox).unwrap();
+    // Twenty sheets, in one share.
+    assert_eq!((done.keys, puts.load(Ordering::Relaxed)), (20, 1));
+    assert_eq!(new.open_rows(), old.open_rows());
 }
 
 #[test]

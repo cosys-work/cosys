@@ -34,6 +34,7 @@ export {
   type Ranges,
   type Readable,
 } from './kernel/log.ts';
+export type { Noted, NoteKind, Notes } from './kernel/notes.ts';
 export * from './kernel/members.ts';
 export * from './kernel/order.ts';
 export * from './kernel/large-sets.ts';
@@ -60,6 +61,7 @@ export {
 } from './kernel/sealed.ts';
 export * from './kernel/seals.ts';
 export * from './kernel/kinds.ts';
+export { parseWords, type Found as FoundInWords, type Words } from './kernel/words.ts';
 export { signerOf, type NativeCheck, type Signer } from './kernel/signed.ts';
 export * from './user/plan.ts';
 export {
@@ -70,14 +72,54 @@ export {
   shown,
   type Cell,
   type Column,
+  type RowsOf,
   type Table,
 } from './user/table.ts';
 export { edited, type Edit } from './user/edit.ts';
-export { Following, type Came } from './user/follow.ts';
+export { withViews, type Each } from './user/views.ts';
+export { Following, streamed, type Came, type Newly } from './user/follow.ts';
 export * from './user/sql.ts';
 export type { Among, AsHeld, Current, Settled } from './user/answer.ts';
 export { holds, type Json } from './user/json.ts';
-export * from './user/arrays.ts';
+export {
+  AbsentBlock,
+  contracted,
+  elementwise,
+  extremes,
+  MAX_MIN,
+  MIN_SUM,
+  product,
+  reduced,
+  slice,
+  SUM_PRODUCT,
+  sums,
+  type Box,
+  type Dense,
+  type Extremes,
+  type Grid,
+  type Pairs,
+  type Placed,
+  type Ring,
+  type Slice,
+  type Unital,
+} from './user/arrays.ts';
+export {
+  paths,
+  REACHED,
+  ROUTE,
+  SHORTEST,
+  TOTAL,
+  WHY,
+  WIDEST,
+  type Link,
+  type Links,
+  type PathQuery,
+  type Route,
+  type Worth,
+} from './user/paths.ts';
+export { sparse, type SparseBlock } from './user/sparse.ts';
+export { blockCells, isBlock, putBlock, type BlockOptions, type BlockRef } from './user/blocks.ts';
+export { shrunk, smaller, type Shown, type Smaller } from './user/zoom.ts';
 export * from './user/modes.ts';
 export { records, type Latest, type Records, type Seen } from './user/records.ts';
 export * from './user/series.ts';
@@ -90,7 +132,20 @@ export {
   type VectorQuery,
 } from './user/vectors.ts';
 export * from './user/embeddings.ts';
-export * from './user/files.ts';
+export {
+  enginePieces,
+  fileBytes,
+  filesIn,
+  isFile,
+  MissingPiece,
+  putFile,
+  readFile,
+  sendFile,
+  withoutFileKeys,
+  type FileRef,
+  type Pieces,
+  type Source,
+} from './user/files.ts';
 export {
   csvOf,
   exported,

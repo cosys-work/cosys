@@ -60,6 +60,7 @@ each library has a skill of its own with the details.
 | Library | What it helps with |
 | --- | --- |
 | [`@cosys/log`](https://jsr.io/@cosys/log) | Logging with a fixed list of codes and fields, so private text cannot slip into a log line. |
+| [`@cosys/models`](https://jsr.io/@cosys/models) | The models a device can run itself: sizes, digests, and a download that is checked and carries on. |
 | [`@cosys/func`](https://jsr.io/@cosys/func) | Missing values, failures and folds as plain values, with their laws checked in code. |
 | [`@cosys/graphoidal`](https://jsr.io/@cosys/graphoidal) | Graphs and hypergraphs: ordering, shortest paths, cycles and connected groups. |
 | [`@cosys/patro`](https://jsr.io/@cosys/patro) | Bikram Sambat dates, the Nepali calendar: conversion, month lengths and fiscal years. |
@@ -155,8 +156,9 @@ A sync that makes either of these still reports `complete`.
 - `viewForState` gives `null` when nothing was granted. Pass it on as the `view`: nothing is sent, and rows
   still arrive.
 - Import `@cosys/crypto` for every hash, key and id. Never log or send a seed.
-- Install every `@cosys` package from the same registry, in the same version: npm for Node, Bun and Expo,
-  JSR for Deno. Before 0.5.0, two copies of `@cosys/record` did not share the kinds an app registered, and
-  its rows did not travel.
+- Install every `@cosys` package from the same registry: npm for Node, Bun and Expo, JSR for Deno. Their
+  versions can differ, but keep one copy of `@cosys/crypto` and one of `@cosys/record`: update all the
+  packages together when either changes, and check with `npm ls @cosys/crypto @cosys/record`. Before 0.5.0, two
+  copies of `@cosys/record` did not share the kinds an app registered, and its rows did not travel.
 - Use 0.5.1 or later on plain Node. Older npm copies are TypeScript, which Node refuses inside
   `node_modules`.

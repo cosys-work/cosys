@@ -11,7 +11,7 @@ import { bytesToHex, NONCE_BYTES, open, randomKey, seal, sha256Bytes } from '@co
 import { fromBase64, toBase64 } from '@cosys/crypto/base64';
 import { PenError } from '@cosys/meta';
 /** Bytes in a piece. A part of a file is read without the pieces around it. */
-const PIECE = 1 << 20;
+export const PIECE = 1 << 20;
 /** The last piece is filled up to a multiple of this, so that its length says less. */
 const FILL = 4096;
 const encoder = new TextEncoder();

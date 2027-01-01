@@ -9,7 +9,8 @@ import { signerOf } from '../../src/kernel/signed.ts';
 import { memoryVault } from '../../src/kernel/vault.ts';
 import { edited } from '../../src/user/edit.ts';
 import { frontierIn } from '../../src/user/frontier.ts';
-import { rowsOf, type Cell, type Table } from '../../src/user/table.ts';
+import type { Cell, Table } from '../../src/user/table.ts';
+import { rowsOf } from '../../src/user/views.ts';
 import { anything } from '../../src/testing.ts';
 
 const table: Table = {

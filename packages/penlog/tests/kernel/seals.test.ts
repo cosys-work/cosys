@@ -285,7 +285,7 @@ describe('seals', () => {
     expect(loose).not.toBeInstanceOf(Quorum);
   });
 
-  // One test for each provisional rule, by its number.
+  // One test for each provisional rule.
   describe('hold to their provisional rules', () => {
     const FOUR = ['ana', 'bo', 'cy', 'dee'];
     const setUp = (need: number, among: readonly string[] = FOUR) => {

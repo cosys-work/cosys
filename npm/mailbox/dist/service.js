@@ -10,6 +10,9 @@
  *   `groups` say who may write to them, and nobody else can change them.
  * - `POST /purge` removes frames for the person whose mailbox they are in, which CouchDB lets only a
  *   server administrator do.
+ * - `POST /stamp` signs the digests of frames a sender is about to deposit with the service's stamping
+ *   key and its clock (`stamp.ts`), and `GET /stamp` gives that key. Without a stamping key, both are
+ *   refused.
  *
  * There is no account, password or session. A key that can sign can collect its own mail.
  *
@@ -22,6 +25,7 @@ import { callerKey, UNKNOWN_ADDRESS } from "./address.js";
 import { corsHeaders } from "./cors.js";
 import { verifySignedRecord } from "./record.js";
 import { DESIGN_DOCUMENT, FRAME_WINDOW_MS } from "./rules.js";
+import { createStamper, stampRequestDigests } from "./stamp.js";
 import { mintToken, newNonce, verifyChallenge } from "./tokens.js";
 /**
  * Frames one depositor may have waiting in one mailbox, whatever their dates: the depositor writes
@@ -85,6 +89,7 @@ export function createMailboxService(options) {
     const frameTtlMs = options.frameTtlMs ?? FRAME_WINDOW_MS;
     const perDay = options.mailboxesPerAddressPerDay ?? MAILBOXES_PER_ADDRESS_PER_DAY;
     const trustedProxies = options.trustedProxies ?? new Set();
+    const stamper = options.stampingSeed === undefined ? null : createStamper(options.stampingSeed);
     const authorization = `Basic ${Buffer.from(options.couchAuth).toString('base64')}`;
     const nonces = new Map();
     /** Address key to the times a mailbox was made for a caller there. In memory: a restart forgets it. */
@@ -404,10 +409,15 @@ export function createMailboxService(options) {
             memberRoles: [membership(recipient, scope).deposit],
         });
         const at = new Date(now()).toISOString();
+        // A frame left with a code never asked for a receipt stamp: the service writes it and holds the
+        // frame's bytes, so it stamps it here, as `POST /stamp` would have, when it has a stamping key.
+        const stamp = stamper === null
+            ? undefined
+            : stamper.stamp(createHash('sha256').update(Buffer.from(frame, 'base64')).digest('hex'), at);
         const written = await couch(`/${database}/_bulk_docs`, {
             method: 'POST',
             headers: { authorization: `Bearer ${depositor}` },
-            body: JSON.stringify({ docs: [{ from: issued.identity, frame, at }] }),
+            body: JSON.stringify({ docs: [{ from: issued.identity, frame, at, ...(stamp === undefined ? {} : { stamp }) }] }),
         }).catch(() => null);
         const row = written?.ok === true && Array.isArray(written.body) ? written.body[0] : null;
         if (row !== null && row !== undefined && row.error === undefined)
@@ -506,6 +516,17 @@ export function createMailboxService(options) {
             return deposit(fields, client);
         if (request.method === 'POST' && root === 'purge')
             return purgeFrames(fields);
+        if (root === 'stamp' && request.method === 'GET')
+            return stamper === null ? refuse(404, 'this mailbox stamps nothing') : { status: 200, body: { key: stamper.key } };
+        if (root === 'stamp' && request.method === 'POST') {
+            if (stamper === null)
+                return refuse(404, 'this mailbox stamps nothing');
+            const digests = stampRequestDigests(body);
+            if (digests === null)
+                return refuse(400, 'a stamp is asked for one to 64 digests');
+            const at = new Date(now()).toISOString();
+            return { status: 200, body: { key: stamper.key, stamps: digests.map((digest) => stamper.stamp(digest, at)) } };
+        }
         if (root === 'directory' && isKey(tail)) {
             if (request.method === 'GET')
                 return getRecord(tail);

@@ -46,6 +46,7 @@
       "title": "Write the rest of the app",
       "libraries": [
         { "name": "@cosys/log", "skill": "cosys-log", "helps": "Logging with a fixed list of codes and fields, so private text cannot slip into a log line." },
+        { "name": "@cosys/models", "skill": "cosys-models", "with": ["@cosys/crypto"], "helps": "The models a device can run itself: sizes, digests, and a download that is checked and carries on." },
         { "name": "@cosys/func", "skill": "cosys-func", "helps": "Missing values, failures and folds as plain values, with their laws checked in code." },
         { "name": "@cosys/graphoidal", "skill": "cosys-graphoidal", "helps": "Graphs and hypergraphs: ordering, shortest paths, cycles and connected groups." },
         { "name": "@cosys/patro", "skill": "cosys-patro", "helps": "Bikram Sambat dates, the Nepali calendar: conversion, month lengths and fiscal years." }

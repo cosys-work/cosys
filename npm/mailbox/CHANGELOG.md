@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+
+- **Security: the signing key is not printed at startup.** When `MAILBOX_SIGNING_KEY` held the key itself
+  and not its path, the error repeated the key. A refused setting is now named, and its value is never
+  repeated. If you ever started the service that way, make a new key pair.
+
 ## 0.6.4
 
 - **Breaking: `POST /deposit` takes a pairing code, and `POST /token` no longer does.** The service writes

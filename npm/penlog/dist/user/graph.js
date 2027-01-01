@@ -60,7 +60,10 @@ const settled = (value) => ({
     redacted: [],
     moved: [],
 });
-/** Asks a graph engine about a log, after giving it what the log has and it lacks. */
+/**
+ * Asks a graph engine about a log, after giving it what the log has and it lacks. To ask about an earlier point,
+ * give it `await log.asOf(point)` and an empty graph.
+ */
 export class LogGraph {
     log;
     graph;

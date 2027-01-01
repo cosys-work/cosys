@@ -12,6 +12,7 @@
  * | `i/<tile>` | which records the tile may hold (`filter.ts`) |
  * | `c/<hash of the key>` | the copy, encrypted |
  * | `f/<hash of the key>` | which values and entities it may hold, encrypted |
+ * | `n/<hash of the key>/<kind>/<n>` | what a reader noted of it, encrypted (`notes.ts`) |
  *
  * @module
  */
@@ -29,6 +30,7 @@ import {
 import { Cache } from './cache.ts';
 import type { Engine } from './engine.ts';
 import { filterOf, mayMatch, type Clue } from './filter.ts';
+import { Notebook, type Lock } from './notes.ts';
 import type { Vault } from './vault.ts';
 
 /** An opened tile, and the rows in it whose record was redacted. */
@@ -55,7 +57,7 @@ const decoder = new TextDecoder();
 const NOTHING = new Uint8Array(0);
 
 /** Parts of bytes in one, each led by its length. */
-function joined(parts: readonly Uint8Array[]): Uint8Array {
+export function joined(parts: readonly Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + 4 + p.length, 0));
   const view = new DataView(out.buffer);
   let at = 0;
@@ -66,7 +68,7 @@ function joined(parts: readonly Uint8Array[]): Uint8Array {
   }
   return out;
 }
-function split(bytes: Uint8Array): Uint8Array[] {
+export function split(bytes: Uint8Array): Uint8Array[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const out: Uint8Array[] = [];
   for (let at = 0; at < bytes.length;) {
@@ -90,6 +92,13 @@ const closed = (key: Uint8Array, letter: string, plain: Uint8Array): Uint8Array 
 const opened = (key: Uint8Array, letter: string, bytes: Uint8Array): Uint8Array | null =>
   tryOpen(key, bytes.subarray(0, NONCE_BYTES), bytes.subarray(NONCE_BYTES), about(key, letter));
 
+/** How the notes of a copy are kept: closed with its key, so that they go when it does. */
+export const lockOf = (key: Uint8Array): Lock => ({
+  name: `n/${sha256Hex(key)}`,
+  close: (plain, name) => closed(key, name, plain),
+  open: (bytes, name) => opened(key, name, bytes),
+});
+
 const idClue = (id: string): Clue => ({ path: 'id', value: id, item: false });
 const entityClue = (entity: string): Clue => ({ path: 'entity', value: entity, item: false });
 
@@ -97,6 +106,7 @@ export class Copies {
   /** The names of the copies of each tile, `<shape>/<state>`, as far as this program knows. */
   private known: Promise<Map<string, Set<string>>> | undefined;
   private readonly contents: Cache<Contents>;
+  readonly notebook: Notebook;
 
   constructor(
     private readonly engine: Engine,
@@ -104,6 +114,7 @@ export class Copies {
     memory: number,
   ) {
     this.contents = new Cache(memory);
+    this.notebook = new Notebook(engine, 4 * memory);
   }
 
   private names(): Promise<Map<string, Set<string>>> {
@@ -242,5 +253,6 @@ export class Copies {
 
   forget(): void {
     this.contents.drop(() => true);
+    this.notebook.forget();
   }
 }

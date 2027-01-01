@@ -8,12 +8,14 @@ This crate reads and writes the same files as [`@cosys/penlog`](https://www.npmj
 
 ```toml
 [dependencies]
-cosys-penlog = { version = "0.3", features = ["sqlcipher"] }
+cosys-penlog = { version = "0.4", features = ["sqlcipher"] }
 ```
 
 ## What is in it
 
 - `Log` has one way in, and a door of yours that judges every record before it is written.
+- Every record is encrypted unless its kind says `plain()`, or your `Door` answers `is_plain`. A plain record is signed and anyone who has its tile can read it. It has no key, so it can never be redacted.
+- A kind that says `agentic()` has its text cleaned before it is encrypted: characters nobody can see are taken out, and marks that models read as their own are broken with a space. `parse_words` does this for one text.
 - `Log::in_folder` opens an encrypted log and its vault of keys in a folder.
 - `log.sync` brings one person's devices level through a CouchDB or S3 mailbox that cannot read them.
 - `log.heads` gives the latest version of a thing, now or as of an earlier point, without reading the older ones. `log.latest_since` says what changed since a write, for a subscription.
@@ -30,6 +32,24 @@ The index learns of each record as it is saved, so the first question on the dev
 | `rocksdb`   | RocksDB, under a layer that leaves only ciphertext on the disk.       |
 | `postgres`  | A Postgres on the same computer, under that layer too.                |
 | `typeql`    | Questions in TypeQL over a log, without TypeDB.                       |
+
+## From 0.4.0 to 0.4.1
+
+A pull asks again for a tile it refused, and takes it once your `Door` allows its records, for instance after the app was updated. Up to 0.4.0 a refused tile was not asked for again. A device where that happened takes it by syncing once without its saved `Reached`: `log.sync(&mailbox, None)`. The log is stored as before.
+
+## From 0.3 to 0.4
+
+Update every device before you mark a kind `plain()`. A device on 0.3 refuses a tile that holds a plain record, with everything else in that tile. If that happened, update the device and sync once without its saved `Reached`, as in `log.sync(&mailbox, None)`, and it takes the tile. `@cosys/penlog` reads plain records from 1.2.0. Encrypted records are stored as before.
+
+`LogError` has one more case, `WrittenOpen`, for a redaction or a move of a plain record.
+
+A new device's first sync of 100,000 records through a mailbox goes from 3.2 to 1.8 seconds, in memory on a laptop, medians of 3 runs. A share may now hold up to 4 MB of tiles, where it held 1 MB.
+
+## From 0.3.0 to 0.3.1
+
+If your devices sync through a `Mailbox`, move them to 0.3.1. In 0.1.0 to 0.3.0, a sync that was cut short on one device and a redaction on another could leave a device without a record's key, so the record stayed sealed there with no error. A device where that happened gets the key by syncing once without its saved `Reached`: `log.sync(&mailbox, None)`.
+
+The first read after a sync of 100,000 records goes from 1,343 to 285 ms, on a laptop's disk with SQLite. The log is stored as before.
 
 ## From 0.2 to 0.3
 
@@ -49,6 +69,7 @@ A stolen signing key can redact what it owns, and a log cannot tell by itself wh
 | `@cosys/record`       | The substrate of an append-only record: timestamps, references and tombstones, signed rows, the registries of kinds, roles and claims, and views.                                                                                              | [jsr](https://jsr.io/@cosys/record)       | [npm](https://www.npmjs.com/package/@cosys/record)       |
 | `@cosys/log`          | A typed logger: a closed code catalogue, primitive fields only, a buffered queue that never blocks, a sink the app supplies, and crash capture.                                                                                                | [jsr](https://jsr.io/@cosys/log)          | [npm](https://www.npmjs.com/package/@cosys/log)          |
 | `@cosys/qr`           | A QR code encoder with no dependencies: byte mode at level M, versions 1 to 20. It returns the matrix; drawing is yours.                                                                                                                       | [jsr](https://jsr.io/@cosys/qr)           | [npm](https://www.npmjs.com/package/@cosys/qr)           |
+| `@cosys/models`       | Models that run on a person's own device: which files to download, their sizes and digests, and the rules of the download. It names no host, opens no connection and runs no model. | [jsr](https://jsr.io/@cosys/models) | [npm](https://www.npmjs.com/package/@cosys/models) |
 | `@cosys/peer`         | Sync between devices: identity, pairing, an encrypted wire, a mailbox for delivery while offline, grants, revocation, and erasure with signed receipts.                                                                                        | [jsr](https://jsr.io/@cosys/peer)         | [npm](https://www.npmjs.com/package/@cosys/peer)         |
 | `@cosys/mailbox`      | The server side of that mailbox: signed sign-in, five-minute CouchDB tokens that open one mailbox in one direction, and the directory of signed records. It cannot read the mail. No dependencies.                                             | [jsr](https://jsr.io/@cosys/mailbox)      | [npm](https://www.npmjs.com/package/@cosys/mailbox)      |
 | `@cosys/piroh`        | Direct, encrypted connections between two devices in Node.js, Bun and Deno, for `@cosys/peer`: they meet through one relay you name and talk directly when their networks allow it. A native addon, installed for you on the common platforms. | [jsr](https://jsr.io/@cosys/piroh)        | [npm](https://www.npmjs.com/package/@cosys/piroh)        |

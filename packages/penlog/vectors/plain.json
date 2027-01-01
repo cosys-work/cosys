@@ -1,0 +1,548 @@
+{
+  "about": "Records signed and not sealed, by the Ed25519 secret key here. Each draft gives its record, id and all. Those refused are not what an author signed.",
+  "secret": "0707070707070707070707070707070707070707070707070707070707070707",
+  "good": [
+    {
+      "draft": {
+        "concept": "price@1",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "price": 10,
+          "unit": "NPR",
+          "é\"\\\n": "नेपाल",
+          "n": 1e21,
+          "m": -0.5,
+          "z": [
+            null,
+            true,
+            {
+              "b": 1,
+              "a": 2
+            }
+          ]
+        }
+      },
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg==",
+          "m": -0.5,
+          "n": 1e21,
+          "price": 10,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल"
+        }
+      }
+    },
+    {
+      "draft": {
+        "concept": "price@1",
+        "stamp": 0,
+        "entity": "",
+        "refs": [],
+        "body": {}
+      },
+      "record": {
+        "id": "56f6525b1707f4a6a93c3c3908e7c55dc2d98476ad9e9b385625fa54b398570e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": 0,
+        "entity": "",
+        "refs": [],
+        "body": {
+          "@signed": "nsoQSPQ6NjX5G0TNgvUFbP8Hz5Q8Obdo4jnqQchpvhCL8W5RqFMt6/1JGlOTHOtOGtjIX6gKr1Pw1K0qHy94Dw=="
+        }
+      }
+    },
+    {
+      "draft": {
+        "concept": "price@1",
+        "stamp": 1,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": null
+      },
+      "record": {
+        "id": "210cf6dfac5f77e2f472227bc267b9a064d3b0280a2036c90485b49fd1eb59f9",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": 1,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": {
+          "@body": null,
+          "@signed": "CNeWcnj8kAAI8uECgHxbemWN3/e/5/3HsrtwmTlm8eitwppwil4RbqmBJSxPlXSX9vWSc94G898EILdoF9IbBQ=="
+        }
+      }
+    },
+    {
+      "draft": {
+        "concept": "price@1",
+        "stamp": 2,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": [1, "a"]
+      },
+      "record": {
+        "id": "d599a10ca9f6e1bbd9b982641d1e0f2059b303b3bbd13f88bb3f20f9017c34cc",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": 2,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": {
+          "@body": [1, "a"],
+          "@signed": "s3MQX9GHAZEhaLbiUnKf1h4rXS7YyAZkREmLmFuafqqs4LHEdrPTIufJZzY30BDE3jK0BO5JimJJK2heJezxCQ=="
+        }
+      }
+    },
+    {
+      "draft": {
+        "concept": "price@1",
+        "stamp": 3,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": "text"
+      },
+      "record": {
+        "id": "df61120e756233f8e008d8d067176c1e72acd27651d71bc749428ff4223c2b51",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": 3,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": {
+          "@body": "text",
+          "@signed": "UT27oHaI8ZDbgT3jRqPETLo6xipjrGZhbyg3psl5upZNsKRVI4bPI/x1hsIZFxX9cGIE03koe1a/lDWIlcLhCg=="
+        }
+      }
+    },
+    {
+      "draft": {
+        "concept": "price@1",
+        "stamp": 4,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": 7
+      },
+      "record": {
+        "id": "14ed3dec9b188faf0088ac3fa5f7b17e7c1c8730f843f57dfe344ec99d5e4412",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": 4,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": {
+          "@body": 7,
+          "@signed": "kFodxEFdfATtOeoY1efAHQR3tmWoqw+7ACY4eq7A02RE1SQbtA4yI5QN4z1MJaesCR/0/iOsa3Ct+Qh0PGPeCQ=="
+        }
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "its entity was changed",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:2",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg==",
+          "m": -0.5,
+          "n": 1e21,
+          "price": 10,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल"
+        }
+      }
+    },
+    {
+      "why": "its stamp was changed",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": 5,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg==",
+          "m": -0.5,
+          "n": 1e21,
+          "price": 10,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल"
+        }
+      }
+    },
+    {
+      "why": "its concept was changed",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@2",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg==",
+          "m": -0.5,
+          "n": 1e21,
+          "price": 10,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल"
+        }
+      }
+    },
+    {
+      "why": "its refs were taken out",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": {
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg==",
+          "m": -0.5,
+          "n": 1e21,
+          "price": 10,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल"
+        }
+      }
+    },
+    {
+      "why": "a field was changed",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg==",
+          "m": -0.5,
+          "n": 1e21,
+          "price": 1,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल"
+        }
+      }
+    },
+    {
+      "why": "a field was added",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg==",
+          "m": -0.5,
+          "n": 1e21,
+          "price": 10,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल",
+          "more": 1
+        }
+      }
+    },
+    {
+      "why": "it has a name that says it is closed",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg==",
+          "m": -0.5,
+          "n": 1e21,
+          "price": 10,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल",
+          "@redacted": []
+        }
+      }
+    },
+    {
+      "why": "its signature is no text",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@signed": 1,
+          "m": -0.5,
+          "n": 1e21,
+          "price": 10,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल"
+        }
+      }
+    },
+    {
+      "why": "its signature has another name",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "price": 10,
+          "signature": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg=="
+        }
+      }
+    },
+    {
+      "why": "an object is where only other bodies are",
+      "record": {
+        "id": "210cf6dfac5f77e2f472227bc267b9a064d3b0280a2036c90485b49fd1eb59f9",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": 1,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": {
+          "@body": {},
+          "@signed": "CNeWcnj8kAAI8uECgHxbemWN3/e/5/3HsrtwmTlm8eitwppwil4RbqmBJSxPlXSX9vWSc94G898EILdoF9IbBQ=="
+        }
+      }
+    },
+    {
+      "why": "a field is beside a body",
+      "record": {
+        "id": "210cf6dfac5f77e2f472227bc267b9a064d3b0280a2036c90485b49fd1eb59f9",
+        "concept": "price@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": 1,
+        "entity": "shop:पसल",
+        "refs": [],
+        "body": {
+          "@body": null,
+          "@signed": "CNeWcnj8kAAI8uECgHxbemWN3/e/5/3HsrtwmTlm8eitwppwil4RbqmBJSxPlXSX9vWSc94G898EILdoF9IbBQ==",
+          "more": 1
+        }
+      }
+    },
+    {
+      "why": "it claims to be a move",
+      "record": {
+        "id": "02d5a7c7aa19239ff94af392930c705f8f2ea542a201671f99f9a0696b65e55e",
+        "concept": "key-move@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:पसल",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg==",
+          "m": -0.5,
+          "n": 1e21,
+          "price": 10,
+          "unit": "NPR",
+          "z": [
+            null,
+            true,
+            {
+              "a": 2,
+              "b": 1
+            }
+          ],
+          "é\"\\\n": "नेपाल"
+        }
+      }
+    },
+    {
+      "why": "a sealed record shows an entity",
+      "record": {
+        "id": "b254efbe9bd9244b8fafd5b082615072239ec11dbc521547fe2e32d7bb0e09a4",
+        "concept": "sealed@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "shop:1",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@sealed": "G3KvKjQkmDCqUulwvzwMrkXFSkaf8cs3oDcEKGsd6660B23Br+PRaSADq1nFH8OSpe33haYDz4MWYdmNjtt5wawv7/EkAjs31p4wZ61eOtihxe6Dcg66gSJFWFBPC8Np3PhJDPvkK0qlo//JhRjGvnNMTTwWSewME57/e0TU4N9LT7UAuceW0cf9gwPADBUC",
+          "key": "8b077d10b1be2acd929bd9adbe330652eda75dd18958d668e02d5f8526aad84d",
+          "signature": "mnBnAGf5TUJtLHQaAp1fwZU5fXDB1xp99zXM56rtEPuU0qCqVojdxpruBv4RM2i2l/HrkDYPLYc4Q/fW7EsEAA=="
+        }
+      }
+    },
+    {
+      "why": "it is sealed and open",
+      "record": {
+        "id": "b254efbe9bd9244b8fafd5b082615072239ec11dbc521547fe2e32d7bb0e09a4",
+        "concept": "sealed@1",
+        "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "stamp": -1,
+        "entity": "",
+        "refs": [
+          {
+            "role": "made-from",
+            "target": "abababababababababababababababababababababababababababababababab"
+          }
+        ],
+        "body": {
+          "@sealed": "G3KvKjQkmDCqUulwvzwMrkXFSkaf8cs3oDcEKGsd6660B23Br+PRaSADq1nFH8OSpe33haYDz4MWYdmNjtt5wawv7/EkAjs31p4wZ61eOtihxe6Dcg66gSJFWFBPC8Np3PhJDPvkK0qlo//JhRjGvnNMTTwWSewME57/e0TU4N9LT7UAuceW0cf9gwPADBUC",
+          "key": "8b077d10b1be2acd929bd9adbe330652eda75dd18958d668e02d5f8526aad84d",
+          "signature": "mnBnAGf5TUJtLHQaAp1fwZU5fXDB1xp99zXM56rtEPuU0qCqVojdxpruBv4RM2i2l/HrkDYPLYc4Q/fW7EsEAA==",
+          "@signed": "QaxTU+vROFQN1VK68BxdfqD5geHGX1nH0SMXOAKt9B6OyDRwGB3qC6ea8/fDI5pncBKszI9pUcMbkIE5OLnMDg=="
+        }
+      }
+    }
+  ]
+}

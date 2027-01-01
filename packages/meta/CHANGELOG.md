@@ -1,7 +1,59 @@
 # Changelog
 
-Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
-here is the release that carries the change.
+A version here is the release of this package that carries the change. Up to 1.3.2 every `@cosys`
+package was released at one version. Since then each has its own, and a release of `@cosys/crypto` or
+`@cosys/record` gives them all the same one.
+
+The entries up to 1.3.2 also name changes in the other packages.
+
+## 1.3.2
+
+- **`@cosys/peer`: a service that stamps nothing is left unasked for an hour** (`mailbox-stamp.ts`).
+  Until its stamping seed is set, a service answers `POST /stamp` with 404, and every deposit asked
+  again. `createMailboxStamps` now remembers a 404 for each service, across every stamper made for it
+  in the process, and answers null without a request for an hour, then asks once more, so a service
+  that gains a key is picked up within the hour. Any other refusal, or a network failure, is asked
+  again next time. `rememberMs`, `now` and `refusals` are options for a test.
+- **`@cosys/mailbox`: a frame left with a pairing code carries a receipt stamp** (`service.ts`). The
+  service writes that frame itself, so no depositor could ask `POST /stamp` for it. When the service
+  holds a stamping key, it now stamps the frame's digest with its clock as it writes it. Without a key,
+  the frame goes without a stamp, as before.
+
+## 1.3.1
+
+- **Fix, `@cosys/mailbox`: the mailbox takes a stamped frame** (`rules.ts`). In 1.3.0 the rules CouchDB
+  runs on every write refused any field beside the frame, so a deposit carrying the 1.3.0 receipt stamp
+  was refused. A stamp is now taken when it holds its four fields (digest, time, key and signature), each
+  bounded in size, and any other field is still refused. An existing mailbox takes the new rules the next
+  time the service opens it for a sender or sweeps it.
+
+## 1.3.0
+
+- **`@cosys/mailbox`: a receipt stamp** (`stamp.ts`). `POST /stamp` signs the digests of frames a
+  sender is about to deposit with the service's own Ed25519 key and its clock, and `GET /stamp` gives
+  that key. The key is a 32-byte seed, in hex, at the path `MAILBOX_STAMPING_KEY` names; without it the
+  service stamps nothing, as before. The service reads nothing of a frame: a stamp says only that
+  somebody held those bytes by then, which is what a receiver needs to date a row its writer backdated.
+- **`@cosys/peer`: frames carry the stamp** (`mailbox-stamp.ts`). `createCouchMailbox` takes a `stamp`
+  option (`createMailboxStamps`) and keeps the stamp beside the frame; a stamp that fails leaves the frame
+  to go without one. `MailboxItem.stamp` gives it back unchecked, and `mailboxStampTime` checks it
+  against the frame and the keys the receiver trusts.
+
+## 1.1.2
+
+- **Security, `@cosys/mailbox`: the signing key is not printed at startup** (`main.ts`). When
+  `MAILBOX_SIGNING_KEY` held the key itself and not its path, the error repeated the key. A refused
+  setting is now named, and its value is never repeated. If you ever started the service that way, make
+  a new key pair.
+- `@cosys/peer`, `@cosys/mailbox`, `@cosys/bridge`: trimming the slashes at the end of a server's
+  address no longer slows down on a long run of them.
+
+## 1.1.1
+
+- **`@cosys/record`: six clinic kinds in the kernel map** (`kernel-ops.ts`). `clinic:encounter`,
+  `clinic:enrolment`, `clinic:problem`, `clinic:service_request` and `clinic:visit` are each an
+  `emit`, and `clinic:reopen`, an appeal body's reopen of a decision (tda's ADR-39 §5), is an
+  `approve`, as the veto and the dispute are. No other change.
 
 ## 1.1.0
 
