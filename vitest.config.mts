@@ -51,6 +51,14 @@ export default defineConfig({
           testTimeout: 120_000,
         },
       },
+      {
+        test: {
+          name: 'scripts',
+          root: import.meta.dirname,
+          environment: 'node',
+          include: ['tests/scripts/*.test.ts'],
+        },
+      },
       ...readdirSync(packages)
         .filter((folder) => existsSync(join(packages, folder, 'tests')))
         .map((folder) => ({

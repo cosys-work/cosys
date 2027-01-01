@@ -21,8 +21,11 @@ name: Publish
 #   Settings, Trusted Publishing, on crates.io. A new crate's first version is published by hand.
 #   Every .crate the job builds is also attested: gh attestation verify <file> --repo cosys-work/cosys.
 #
-# A version already on a registry is skipped, so re-running after a partial publish resumes
-# where it stopped. Run by hand after a sync from the source repository.
+# Each package has its own version, except that a release of crypto or record moves all those in npm/
+# (CONTRIBUTING.md, scripts/lib/versions.mjs).
+#
+# A version already on a registry is skipped, so a release of one package publishes that one, and
+# re-running after a partial publish resumes where it stopped. Run by hand after a sync from the source repository.
 on:
   workflow_dispatch:
     inputs:
