@@ -71,7 +71,8 @@ const held = () =>
 
 beforeEach(() => {
   couchdb = fakeCouchDb();
-  clock = Date.parse('2027-01-01T10:00:00.000Z');
+  // The real time: the CouchDB here refuses a token that has run out by the computer's own clock.
+  clock = Date.now();
 });
 
 describe("a frame left with a code carries the service's receipt stamp", () => {
