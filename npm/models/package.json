@@ -1,6 +1,6 @@
 {
   "name": "@cosys/models",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Models that run on a person's own device: which files to download, their sizes and digests, and the rules of the download. It names no host, opens no connection and runs no model.",
   "ring": [
     "surface"
@@ -14,7 +14,7 @@
     }
   },
   "dependencies": {
-    "@cosys/crypto": "1.3.2"
+    "@cosys/crypto": "1.3.3"
   },
   "license": "Apache-2.0",
   "files": [
