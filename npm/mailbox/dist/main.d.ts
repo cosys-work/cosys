@@ -8,6 +8,7 @@
  * | `MAILBOX_COUCH_AUTH` | its administrator, `user:password` | required |
  * | `MAILBOX_SIGNING_KEY` | path to the ES256 private key, PEM | required |
  * | `MAILBOX_KEY_ID` | the name CouchDB knows that key by | `mailbox` |
+ * | `MAILBOX_STAMPING_KEY` | path to the 32-byte Ed25519 seed frames' digests are stamped with, hex | none: no stamps |
  * | `MAILBOX_PORT` | the port to listen on | 8787 |
  * | `MAILBOX_CORS_ORIGINS` | web origins a browser may call from, comma-separated | none |
  * | `MAILBOX_TRUSTED_PROXIES` | addresses or ranges whose `X-Forwarded-For` is believed | none |

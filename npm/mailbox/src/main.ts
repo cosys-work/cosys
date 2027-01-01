@@ -8,6 +8,7 @@
  * | `MAILBOX_COUCH_AUTH` | its administrator, `user:password` | required |
  * | `MAILBOX_SIGNING_KEY` | path to the ES256 private key, PEM | required |
  * | `MAILBOX_KEY_ID` | the name CouchDB knows that key by | `mailbox` |
+ * | `MAILBOX_STAMPING_KEY` | path to the 32-byte Ed25519 seed frames' digests are stamped with, hex | none: no stamps |
  * | `MAILBOX_PORT` | the port to listen on | 8787 |
  * | `MAILBOX_CORS_ORIGINS` | web origins a browser may call from, comma-separated | none |
  * | `MAILBOX_TRUSTED_PROXIES` | addresses or ranges whose `X-Forwarded-For` is believed | none |
@@ -16,6 +17,7 @@
  * @module
  */
 
+import { Buffer } from 'node:buffer';
 import { readFileSync, realpathSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +79,19 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): M
           '',
           (code) => `MAILBOX_SIGNING_KEY is not the path of a file this service can read${code}`,
         );
+  const stampingFile = env.MAILBOX_STAMPING_KEY?.trim() ?? '';
+  const stampingSeed =
+    stampingFile === ''
+      ? undefined
+      : read(
+          () => {
+            const hex = readFileSync(stampingFile, 'utf8').trim();
+            if (!/^[0-9a-f]{64}$/i.test(hex)) throw new Error('not a seed');
+            return Uint8Array.from(Buffer.from(hex, 'hex'));
+          },
+          undefined,
+          (code) => `MAILBOX_STAMPING_KEY is not the path of a file holding a 32-byte seed in hex${code}`,
+        );
   const trustedProxies = read(
     () => readTrustedProxies(env.MAILBOX_TRUSTED_PROXIES),
     new Set(),
@@ -93,6 +108,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): M
       signingKeyPem,
       keyId: env.MAILBOX_KEY_ID ?? 'mailbox',
       trustedProxies,
+      ...(stampingSeed === undefined ? {} : { stampingSeed }),
     },
     port,
     corsOrigins: (env.MAILBOX_CORS_ORIGINS ?? '')

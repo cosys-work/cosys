@@ -3,6 +3,18 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 1.3.0
+
+- **`@cosys/mailbox`: a receipt stamp** (`stamp.ts`). `POST /stamp` signs the digests of frames a
+  sender is about to deposit with the service's own Ed25519 key and its clock, and `GET /stamp` gives
+  that key. The key is a 32-byte seed, in hex, at the path `MAILBOX_STAMPING_KEY` names; without it the
+  service stamps nothing, as before. The service reads nothing of a frame: a stamp says only that
+  somebody held those bytes by then, which is what a receiver needs to date a row its writer backdated.
+- **`@cosys/peer`: frames carry the stamp** (`mailbox-stamp.ts`). `createCouchMailbox` takes a `stamp`
+  option (`createMailboxStamps`) and keeps the stamp beside the frame; a stamp that fails leaves the frame
+  to go without one. `MailboxItem.stamp` gives it back unchecked, and `mailboxStampTime` checks it
+  against the frame and the keys the receiver trusts.
+
 ## 1.1.2
 
 - **Security, `@cosys/mailbox`: the signing key is not printed at startup** (`main.ts`). When

@@ -10,6 +10,9 @@
  *   `groups` say who may write to them, and nobody else can change them.
  * - `POST /purge` removes frames for the person whose mailbox they are in, which CouchDB lets only a
  *   server administrator do.
+ * - `POST /stamp` signs the digests of frames a sender is about to deposit with the service's stamping
+ *   key and its clock (`stamp.ts`), and `GET /stamp` gives that key. Without a stamping key, both are
+ *   refused.
  *
  * There is no account, password or session. A key that can sign can collect its own mail.
  *
@@ -127,6 +130,11 @@ export interface MailboxServiceOptions {
     readonly mailboxesPerAddressPerDay?: number;
     /** The proxies whose `X-Forwarded-For` names the caller (`readTrustedProxies`). */
     readonly trustedProxies?: ReadonlySet<string>;
+    /**
+     * The 32-byte Ed25519 seed the service stamps frames' digests with (`stamp.ts`). Its public half is
+     * what a receiver checks a stamp against. Without it, the service stamps nothing.
+     */
+    readonly stampingSeed?: Uint8Array;
     readonly extend?: (tools: ServiceTools) => Extension;
 }
 /** A running service's parts: answer a request, sweep on a timer, or serve over HTTP. */
