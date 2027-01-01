@@ -55,7 +55,7 @@ The source of the `@cosys` TypeScript packages, exactly as they are published to
 | `cosys-flight-core`     | 0.1.1   | What that addon runs: the Flight SQL server over local Parquet files.                                           | [crates.io](https://crates.io/crates/cosys-flight-core)     |
 | `cosys-plugin-media`    | 0.1.1   | A WebAssembly plugin that reads the container of a sound or video file, and reports its length, size and codec. | [crates.io](https://crates.io/crates/cosys-plugin-media)    |
 | `cosys-plugin-pdf`      | 0.1.1   | A WebAssembly plugin that reads the text of each page of a PDF.                                                 | [crates.io](https://crates.io/crates/cosys-plugin-pdf)      |
-| `cosys-penlog`          | 0.4.0   | PenLog in Rust: the same records, tiles and rules as `@cosys/penlog`, on SQLite, RocksDB or Postgres. | [crates.io](https://crates.io/crates/cosys-penlog) |
+| `cosys-penlog`          | 0.4.1   | PenLog in Rust: the same records, tiles and rules as `@cosys/penlog`, on SQLite, RocksDB or Postgres. | [crates.io](https://crates.io/crates/cosys-penlog) |
 | `cosys-piroh`           | 0.1.0   | The Node addon behind `@cosys/piroh`. It reaches npm inside that package.                                       | not published                                               |
 
 Each package has its own README in `packages/<name>/` with the API and examples, and a skill for coding agents in `packages/<name>/skills/`.

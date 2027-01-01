@@ -269,6 +269,37 @@ fn a_record_that_is_not_allowed_yet_waits_and_one_never_allowed_is_refused() {
 }
 
 #[test]
+fn a_tile_that_was_refused_is_asked_for_again_and_taken_once_it_may_come_in() {
+    /// Lets nothing in until a later version of the app does.
+    struct Later(Arc<AtomicUsize>);
+    impl Door for Later {
+        fn may_write(&self, _: &Record) -> Verdict {
+            if self.0.load(Ordering::SeqCst) == 0 { Verdict::No("this version does not know it".into()) } else { Verdict::Yes }
+        }
+        fn content(&self, _: &str, content: Opened) -> Result<Opened, String> {
+            Ok(content)
+        }
+    }
+    let remote = MemoryRemote::default();
+    let bina = fresh(BINA);
+    bina.append(&[draft(1)]).unwrap();
+    bina.push(&remote).unwrap();
+    let version = Arc::new(AtomicUsize::new(0));
+    let ana = log_with(MemoryEngine::default(), MemoryVault::default(), ANA, Later(version.clone()));
+    let mut place = None;
+    for _ in 0..2 {
+        let pulled = ana.pull(&remote, place.as_ref()).unwrap();
+        let names: Vec<String> = pulled.refused.into_iter().map(|(name, _)| name).collect();
+        assert_eq!((pulled.taken, names.len(), pulled.waiting.len()), (0, 1, 0));
+        assert_eq!(pulled.place.again, names);
+        place = Some(pulled.place);
+    }
+    version.store(1, Ordering::SeqCst);
+    let pulled = ana.pull(&remote, place.as_ref()).unwrap();
+    assert_eq!((pulled.taken, pulled.refused, pulled.place.again), (1, vec![], vec![]));
+}
+
+#[test]
 fn what_arrives_together_is_taken_in_one_write_and_a_record_in_two_tiles_once() {
     let (remote, packed) = (MemoryRemote::default(), MemoryRemote::default());
     let ana = fresh(ANA);
