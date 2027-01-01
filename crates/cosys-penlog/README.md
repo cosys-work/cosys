@@ -33,6 +33,10 @@ The index learns of each record as it is saved, so the first question on the dev
 | `postgres`  | A Postgres on the same computer, under that layer too.                |
 | `typeql`    | Questions in TypeQL over a log, without TypeDB.                       |
 
+## From 0.4.0 to 0.4.1
+
+A pull asks again for a tile it refused, and takes it once your `Door` allows its records, for instance after the app was updated. Up to 0.4.0 a refused tile was not asked for again. A device where that happened takes it by syncing once without its saved `Reached`: `log.sync(&mailbox, None)`. The log is stored as before.
+
 ## From 0.3 to 0.4
 
 Update every device before you mark a kind `plain()`. A device on 0.3 refuses a tile that holds a plain record, with everything else in that tile. If that happened, update the device and sync once without its saved `Reached`, as in `log.sync(&mailbox, None)`, and it takes the tile. `@cosys/penlog` reads plain records from 1.2.0. Encrypted records are stored as before.

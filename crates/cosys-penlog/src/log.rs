@@ -221,7 +221,8 @@ pub struct Progress {
 pub struct Pulled {
     /// Records that were not held before.
     pub taken: usize,
-    /// Tiles that were turned away whole, and why.
+    /// Tiles that were turned away whole, and why. The next pull asks for them again: a later version of the app, or a door
+    /// that has learned more, may take them.
     pub refused: Vec<(String, String)>,
     /// Tiles that hold a record the door does not allow yet. The next pull asks for them again.
     pub waiting: Vec<String>,
@@ -240,7 +241,7 @@ pub struct Place {
     pub of: Option<String>,
     /// This log's own point when it had read that far.
     pub here: Option<String>,
-    /// Names to ask for again, which could not be read yet or were not allowed yet.
+    /// Names to ask for again: they could not be read yet, were not allowed yet, or were refused.
     pub again: Vec<String>,
     /// What this log took by then, or `None` for everything. The place is good for this and for any interest it
     /// contains.
@@ -857,7 +858,10 @@ impl Log {
                     match result {
                         Ok(fresh) => out.taken += fresh,
                         Err(LogError::NotYet(_)) => drop(waiting.insert(name)),
-                        Err(why) => out.refused.push((name, why.to_string())),
+                        Err(why) => {
+                            again.insert(name.clone());
+                            out.refused.push((name, why.to_string()));
+                        }
                     }
                 }
             }
