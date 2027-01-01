@@ -156,8 +156,9 @@ A sync that makes either of these still reports `complete`.
 - `viewForState` gives `null` when nothing was granted. Pass it on as the `view`: nothing is sent, and rows
   still arrive.
 - Import `@cosys/crypto` for every hash, key and id. Never log or send a seed.
-- Install every `@cosys` package from the same registry, in the same version: npm for Node, Bun and Expo,
-  JSR for Deno. Before 0.5.0, two copies of `@cosys/record` did not share the kinds an app registered, and
-  its rows did not travel.
+- Install every `@cosys` package from the same registry: npm for Node, Bun and Expo, JSR for Deno. Their
+  versions can differ, but keep one copy of `@cosys/crypto` and one of `@cosys/record`: update all the
+  packages together when either changes, and check with `npm ls @cosys/crypto @cosys/record`. Before 0.5.0, two
+  copies of `@cosys/record` did not share the kinds an app registered, and its rows did not travel.
 - Use 0.5.1 or later on plain Node. Older npm copies are TypeScript, which Node refuses inside
   `node_modules`.

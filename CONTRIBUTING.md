@@ -73,7 +73,17 @@ It is welcome under the same rules. Say in the pull request that you used one. Y
 
 A maintainer reviews the change. [GOVERNANCE.md](GOVERNANCE.md) says which changes need two reviews. Maintainers aim to give a first answer within seven days; please leave a comment if you have waited longer.
 
-Maintainers release from `main` with the workflow in `.github/workflows/publish.yml`, which publishes with provenance.
+Maintainers release from `main` with the workflow in `.github/workflows/publish.yml`, which publishes with provenance. It publishes each package whose version is not on npm or JSR yet, and skips the rest.
+
+Each package has its own version, so a change to one releases that one alone. `@cosys/crypto` and `@cosys/record` are the exception: a release of either gives every package in `npm/` the same new version, because an app must not hold two copies of them. Set the versions in the pull request:
+
+```sh
+node scripts/build-npm.mjs --version 1.3.3 --package peer   # @cosys/peer alone
+node scripts/build-npm.mjs --version 1.4.0 --package crypto # every package
+node scripts/check-readmes.mjs --write                      # the versions in the root README
+```
+
+The script prints what it gave a version. It adds a package that would otherwise refuse the new version of one it uses, such as after a new major. It stops if a package you release uses another that has changed and is not in the release. Commit your changes to the sources before you run it or together with what it writes, and not after, so that the version is of the sources it names. The packages with native addons keep their versions in their own `deno.json`.
 
 ## Conduct
 

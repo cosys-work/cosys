@@ -1,7 +1,8 @@
 # Changelog
 
-Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
-here is the release that carries the change.
+A version here is the release of this package that carries the change. Up to 1.3.2 every `@cosys`
+package was released at one version. Since then each has its own, and a release of `@cosys/crypto` or
+`@cosys/record` gives them all the same one.
 
 ## 1.2.0
 
