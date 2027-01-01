@@ -131,6 +131,14 @@ export type { CouchClientOptions, TokenSource } from './couch/client.ts';
 export { CouchClient, CouchError } from './couch/client.ts';
 export type { CouchMailboxOptions, MailboxScope } from './couch/mailbox.ts';
 export { createCouchMailbox, mailboxDatabaseName, MAX_DEPOSIT_BYTES } from './couch/mailbox.ts';
+export {
+  createMailboxStamps,
+  frameDigest,
+  MAILBOX_STAMP_CONTEXT,
+  mailboxStampMessage,
+  mailboxStampTime,
+  type MailboxStamp,
+} from './mailbox-stamp.ts';
 export type {
   ErasureAnswer,
   MailboxRole,

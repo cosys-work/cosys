@@ -346,6 +346,12 @@ export interface MailboxItem {
   readonly blob: Uint8Array;
   /** The depositor's identity key, as the server recorded it for the allowlist check. */
   readonly from: string;
+  /**
+   * The mailbox service's receipt stamp over this frame's digest, as the depositor kept it beside the
+   * frame (`mailbox-stamp.ts`). Unchecked: the receiver checks it against the service's key with
+   * `mailboxStampTime`. Absent when the depositor asked for none.
+   */
+  readonly stamp?: unknown;
 }
 
 /**

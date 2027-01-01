@@ -37,3 +37,13 @@ export {
   type ChallengeParts,
   type Role,
 } from './tokens.ts';
+export {
+  createStamper,
+  MAX_STAMPS_PER_REQUEST,
+  STAMP_CONTEXT,
+  stampMessage,
+  stampRequestDigests,
+  verifyMailboxStamp,
+  type MailboxStamp,
+  type Stamper,
+} from './stamp.ts';

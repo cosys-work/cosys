@@ -34,6 +34,7 @@ export type { CouchClientOptions, TokenSource } from './couch/client.js';
 export { CouchClient, CouchError } from './couch/client.js';
 export type { CouchMailboxOptions, MailboxScope } from './couch/mailbox.js';
 export { createCouchMailbox, mailboxDatabaseName, MAX_DEPOSIT_BYTES } from './couch/mailbox.js';
+export { createMailboxStamps, frameDigest, MAILBOX_STAMP_CONTEXT, mailboxStampMessage, mailboxStampTime, type MailboxStamp, } from './mailbox-stamp.js';
 export type { ErasureAnswer, MailboxRole, IntakeTarget, MailboxTarget, ProvisioningClient, ProvisioningOptions, RelayPassProof, IdentityKey, PilotKey, SigningKey, } from './couch/provisioning.js';
 export { createProvisioningClient, PILOT_MAILBOX_PREFIX, pilotMailboxName, ProvisioningError, } from './couch/provisioning.js';
 export type { PilotClient, PilotClientOptions, PilotDepositResult } from './couch/pilot.js';

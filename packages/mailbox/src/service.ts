@@ -10,6 +10,9 @@
  *   `groups` say who may write to them, and nobody else can change them.
  * - `POST /purge` removes frames for the person whose mailbox they are in, which CouchDB lets only a
  *   server administrator do.
+ * - `POST /stamp` signs the digests of frames a sender is about to deposit with the service's stamping
+ *   key and its clock (`stamp.ts`), and `GET /stamp` gives that key. Without a stamping key, both are
+ *   refused.
  *
  * There is no account, password or session. A key that can sign can collect its own mail.
  *
@@ -30,6 +33,7 @@ import { callerKey, UNKNOWN_ADDRESS } from './address.ts';
 import { corsHeaders } from './cors.ts';
 import { verifySignedRecord, type DirectoryRecord, type SignedRecord } from './record.ts';
 import { DESIGN_DOCUMENT, FRAME_WINDOW_MS } from './rules.ts';
+import { createStamper, stampRequestDigests, type Stamper } from './stamp.ts';
 import { mintToken, newNonce, verifyChallenge, type Role } from './tokens.ts';
 
 /**
@@ -164,6 +168,11 @@ export interface MailboxServiceOptions {
   readonly mailboxesPerAddressPerDay?: number;
   /** The proxies whose `X-Forwarded-For` names the caller (`readTrustedProxies`). */
   readonly trustedProxies?: ReadonlySet<string>;
+  /**
+   * The 32-byte Ed25519 seed the service stamps frames' digests with (`stamp.ts`). Its public half is
+   * what a receiver checks a stamp against. Without it, the service stamps nothing.
+   */
+  readonly stampingSeed?: Uint8Array;
   readonly extend?: (tools: ServiceTools) => Extension;
 }
 
@@ -213,6 +222,7 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
   const frameTtlMs = options.frameTtlMs ?? FRAME_WINDOW_MS;
   const perDay = options.mailboxesPerAddressPerDay ?? MAILBOXES_PER_ADDRESS_PER_DAY;
   const trustedProxies = options.trustedProxies ?? new Set<string>();
+  const stamper: Stamper | null = options.stampingSeed === undefined ? null : createStamper(options.stampingSeed);
   const authorization = `Basic ${Buffer.from(options.couchAuth).toString('base64')}`;
 
   const nonces = new Map<string, Challenge>();
@@ -649,6 +659,15 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
     if (request.method === 'POST' && root === 'token') return token(fields, client);
     if (request.method === 'POST' && root === 'deposit') return deposit(fields, client);
     if (request.method === 'POST' && root === 'purge') return purgeFrames(fields);
+    if (root === 'stamp' && request.method === 'GET')
+      return stamper === null ? refuse(404, 'this mailbox stamps nothing') : { status: 200, body: { key: stamper.key } };
+    if (root === 'stamp' && request.method === 'POST') {
+      if (stamper === null) return refuse(404, 'this mailbox stamps nothing');
+      const digests = stampRequestDigests(body);
+      if (digests === null) return refuse(400, 'a stamp is asked for one to 64 digests');
+      const at = new Date(now()).toISOString();
+      return { status: 200, body: { key: stamper.key, stamps: digests.map((digest) => stamper.stamp(digest, at)) } };
+    }
     if (root === 'directory' && isKey(tail)) {
       if (request.method === 'GET') return getRecord(tail);
       if (request.method === 'PUT') return putRecord(tail, fields);
