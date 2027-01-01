@@ -3,6 +3,19 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 1.3.2
+
+- **`@cosys/peer`: a service that stamps nothing is left unasked for an hour** (`mailbox-stamp.ts`).
+  Until its stamping seed is set, a service answers `POST /stamp` with 404, and every deposit asked
+  again. `createMailboxStamps` now remembers a 404 for each service, across every stamper made for it
+  in the process, and answers null without a request for an hour, then asks once more, so a service
+  that gains a key is picked up within the hour. Any other refusal, or a network failure, is asked
+  again next time. `rememberMs`, `now` and `refusals` are options for a test.
+- **`@cosys/mailbox`: a frame left with a pairing code carries a receipt stamp** (`service.ts`). The
+  service writes that frame itself, so no depositor could ask `POST /stamp` for it. When the service
+  holds a stamping key, it now stamps the frame's digest with its clock as it writes it. Without a key,
+  the frame goes without a stamp, as before.
+
 ## 1.3.1
 
 - **Fix, `@cosys/mailbox`: the mailbox takes a stamped frame** (`rules.ts`). In 1.3.0 the rules CouchDB

@@ -561,10 +561,16 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
       memberRoles: [membership(recipient, scope).deposit],
     });
     const at = new Date(now()).toISOString();
+    // A frame left with a code never asked for a receipt stamp: the service writes it and holds the
+    // frame's bytes, so it stamps it here, as `POST /stamp` would have, when it has a stamping key.
+    const stamp =
+      stamper === null
+        ? undefined
+        : stamper.stamp(createHash('sha256').update(Buffer.from(frame, 'base64')).digest('hex'), at);
     const written = await couch(`/${database}/_bulk_docs`, {
       method: 'POST',
       headers: { authorization: `Bearer ${depositor}` },
-      body: JSON.stringify({ docs: [{ from: issued.identity, frame, at }] }),
+      body: JSON.stringify({ docs: [{ from: issued.identity, frame, at, ...(stamp === undefined ? {} : { stamp }) }] }),
     }).catch(() => null);
     const row = written?.ok === true && Array.isArray(written.body) ? written.body[0] : null;
     if (row !== null && row !== undefined && row.error === undefined)

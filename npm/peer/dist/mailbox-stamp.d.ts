@@ -25,11 +25,21 @@ export declare function mailboxStampMessage(digest: string, at: string): Uint8Ar
  * digest under one of `keys`, the stamping keys the service's directory record names; null otherwise.
  */
 export declare function mailboxStampTime(stamp: unknown, blob: Uint8Array, keys: readonly string[]): number | null;
+/** How long a service that answered "no stamps here" is left unasked: an hour. */
+export declare const STAMP_REFUSAL_REMEMBERED_MS: number;
 /**
  * What `createCouchMailbox`'s `stamp` option calls: `POST <server>/stamp` for one digest. A refusal
  * or a failure answers null, and the frame goes without a stamp.
+ *
+ * Until its stamping seed is set a service answers 404, and every deposit would ask again. After a
+ * 404 this answers null without a request for `rememberMs` (an hour by default), then asks once
+ * more, so a service that gains a key is picked up within the hour. Each service is remembered apart.
+ * Any other refusal, or a failure, is asked again next time. `now` and `refusals` are for a test.
  */
 export declare function createMailboxStamps(options: {
     readonly server: string;
     readonly fetch?: typeof globalThis.fetch;
+    readonly rememberMs?: number;
+    readonly now?: () => number;
+    readonly refusals?: Map<string, number>;
 }): (digest: string) => Promise<MailboxStamp | null>;
