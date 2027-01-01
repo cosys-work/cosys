@@ -34,9 +34,23 @@ export const VALIDATE_DOC_UPDATE: string = `function (newDoc, oldDoc, userCtx, s
   if (oldDoc) { throw ({ forbidden: 'a frame cannot be changed once deposited' }); }
 
   // Nothing beside the frame: a field nobody bounds, or a file attached, is room without limit.
-  var known = { _id: 1, _rev: 1, _revisions: 1, from: 1, frame: 1, at: 1 };
+  var known = { _id: 1, _rev: 1, _revisions: 1, from: 1, frame: 1, at: 1, stamp: 1 };
   for (var field in newDoc) {
     if (!known.hasOwnProperty(field)) { throw ({ forbidden: 'a frame carries nothing else' }); }
+  }
+  // The service's receipt stamp (stamp.ts), bounded to its four fields and their sizes. Its
+  // signature is the receiver's to check; here it is only kept from being room without limit.
+  if (newDoc.stamp !== undefined) {
+    var stamp = newDoc.stamp;
+    if (typeof stamp !== 'object' || stamp === null || Array.isArray(stamp)) { throw ({ forbidden: 'a stamp is a digest, a time, a key and a signature' }); }
+    var parts = { digest: 1, at: 1, key: 1, signature: 1 };
+    for (var part in stamp) {
+      if (!parts.hasOwnProperty(part)) { throw ({ forbidden: 'a stamp is a digest, a time, a key and a signature' }); }
+    }
+    if (typeof stamp.digest !== 'string' || !/^[0-9a-f]{64}$/.test(stamp.digest)) { throw ({ forbidden: 'a stamp names a digest in hex' }); }
+    if (typeof stamp.key !== 'string' || !/^[0-9a-f]{64}$/.test(stamp.key)) { throw ({ forbidden: 'a stamp names its key in hex' }); }
+    if (typeof stamp.signature !== 'string' || !/^[0-9a-f]{128}$/.test(stamp.signature)) { throw ({ forbidden: 'a stamp carries a signature in hex' }); }
+    if (typeof stamp.at !== 'string' || stamp.at.length > 32) { throw ({ forbidden: 'a stamp is dated' }); }
   }
   if (String(newDoc._id).length > 128) { throw ({ forbidden: 'that name is too long' }); }
 

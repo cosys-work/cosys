@@ -3,6 +3,14 @@
 Every `@cosys` package is published at one version (`scripts/stage-packages.mjs`), so a version
 here is the release that carries the change.
 
+## 1.3.1
+
+- **Fix, `@cosys/mailbox`: the mailbox takes a stamped frame** (`rules.ts`). In 1.3.0 the rules CouchDB
+  runs on every write refused any field beside the frame, so a deposit carrying the 1.3.0 receipt stamp
+  was refused. A stamp is now taken when it holds its four fields (digest, time, key and signature), each
+  bounded in size, and any other field is still refused. An existing mailbox takes the new rules the next
+  time the service opens it for a sender or sweeps it.
+
 ## 1.3.0
 
 - **`@cosys/mailbox`: a receipt stamp** (`stamp.ts`). `POST /stamp` signs the digests of frames a

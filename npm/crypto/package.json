@@ -1,6 +1,6 @@
 {
   "name": "@cosys/crypto",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Hashing, signing, encryption, key agreement, PIN checks, base64 and ULIDs over the @noble libraries.",
   "ring": [
     "transport"
