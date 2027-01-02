@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0
+
+- **Breaking: a record no longer says who may write to its owner.** `deposits`, and the members of each
+  group, are entries that only the two people concerned can make or recognise. Anybody may read a
+  record, and until now it listed their keys.
+- **Breaking: a mailbox is named so that only its two people can work the name out.** CouchDB answers
+  differently about a database that exists, so a name made of two keys told anybody who knew them that
+  the two write to each other.
+- `POST /token` therefore takes `pass`, the secret both are made with, and for a collector `depositor`, whom the mailbox
+  is for. `@cosys/peer` 2.0.0 sends them. Use the two together: an older client gets no token, and a
+  mailbox made before is not read again. `depositorEntry` checks a pass in a route of your own.
+- A record with `movedTo`, which says that its owner has moved to another key, is stored. It was refused
+  as unsigned.
+
 ## 1.1.2
 
 - **Security: the signing key is not printed at startup.** When `MAILBOX_SIGNING_KEY` held the key itself

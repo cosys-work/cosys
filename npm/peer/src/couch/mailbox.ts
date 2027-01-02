@@ -2,6 +2,7 @@ import { CouchClient, type CouchClientOptions } from './client';
 import { bytesToHex, fromBase64, toBase64 } from '../deps';
 import type { Mailbox, MailboxItem, MailboxReceipt } from '../mailbox';
 import { environment } from '../environment';
+import { pairName } from './pair';
 import { frameDigest } from '../mailbox-stamp';
 import { withoutTrailingSlashes } from '../server-url';
 
@@ -38,7 +39,13 @@ import { withoutTrailingSlashes } from '../server-url';
  * the patient *has* allowed to see each other is the same mechanism with a wider membership.
  */
 export type MailboxScope =
-  | { readonly kind: 'peer'; readonly peerKey: Uint8Array }
+  | {
+      readonly kind: 'peer';
+      /** Who deposits into it. */
+      readonly peerKey: Uint8Array;
+      /** The secret the two share, which names the mailbox (`pairScope` makes the whole scope). */
+      readonly pass: Uint8Array;
+    }
   | { readonly kind: 'group'; readonly groupId: string };
 
 /**
@@ -57,7 +64,7 @@ export function mailboxDatabaseName(recipientKey: Uint8Array, scope: MailboxScop
     }
     return `mbx-${recipient}-g${scope.groupId}`;
   }
-  return `mbx-${recipient}-${bytesToHex(scope.peerKey)}`;
+  return `mbx-${recipient}-${pairName(scope.pass)}`;
 }
 
 /**

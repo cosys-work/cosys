@@ -63,6 +63,18 @@ export function directoryRecordBytes(record) {
             }),
         ...(record.operators === undefined ? {} : { operators: [...record.operators] }),
         ...(record.onTopics === true ? { onTopics: true } : {}),
+        ...(record.movedTo === undefined
+            ? {}
+            : {
+                movedTo: {
+                    id: record.movedTo.id,
+                    from: record.movedTo.from,
+                    to: record.movedTo.to,
+                    at: record.movedTo.at,
+                    fromSignature: record.movedTo.fromSignature,
+                    toSignature: record.movedTo.toSignature,
+                },
+            }),
         ...(record.nostr === undefined ? {} : { nostr: record.nostr }),
         ...(record.nostrProof === undefined ? {} : { nostrProof: record.nostrProof }),
         updatedAt: record.updatedAt,

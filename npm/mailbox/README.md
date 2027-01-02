@@ -72,7 +72,7 @@ const directory = createDirectoryClient({ server: service });
 
 ## What it learns
 
-It cannot read mail. It does learn who may write to whom, who writes to whom and when, how much, and each caller's address. Mail nobody collects is removed after about 30 days.
+It cannot read mail. It does learn who writes to whom and when, how much, and each caller's address. Mail nobody collects is removed after about 30 days.
 
 For a coding agent: [`skills/cosys-mailbox/SKILL.md`](skills/cosys-mailbox/SKILL.md).
 

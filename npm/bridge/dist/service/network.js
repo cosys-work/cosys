@@ -5,7 +5,7 @@
  */
 import { bytesToHex, hexToBytes } from '@cosys/crypto';
 import { fromBase64, toBase64 } from '@cosys/crypto/base64';
-import { addressOf, createCouchMailbox, createDirectoryClient, createProvisioningClient, } from '@cosys/peer';
+import { addressOf, createCouchMailbox, createDirectoryClient, createProvisioningClient, pairScope, } from '@cosys/peer';
 /** The group a code's deposit lands in: the one group a bridge's record names. */
 export const INTAKE_GROUP = '1';
 /** A server's address without the slashes at its end. A loop, as `/\/+$/` is slow on a long run of them. */
@@ -70,7 +70,7 @@ export function createBridgeNetwork(options) {
         },
         depositTo(patient) {
             const recipient = hexToBytes(patient);
-            const scope = { kind: 'peer', peerKey: identity.publicKey };
+            const scope = pairScope(identity, { recipient, depositor: identity.publicKey });
             return createCouchMailbox({
                 server: mailboxUrl,
                 recipientKey: recipient,
@@ -83,7 +83,10 @@ export function createBridgeNetwork(options) {
         inbound(patients) {
             return [
                 collect(intake),
-                ...patients.map((patient) => collect({ kind: 'peer', peerKey: hexToBytes(patient) })),
+                ...patients.map((patient) => collect(pairScope(identity, {
+                    recipient: identity.publicKey,
+                    depositor: hexToBytes(patient),
+                }))),
             ];
         },
     };

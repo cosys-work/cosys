@@ -23,9 +23,9 @@ export interface DirectoryRecord {
     readonly mailboxKey: string;
     readonly mailboxCertificate: string;
     readonly endpoint: unknown;
-    /** The keys that may write to them. */
+    /** Who may write to them: an entry for each, which says nobody's key (`depositorEntry`). */
     readonly deposits: readonly string[];
-    /** Mailboxes several people share, by group id, with the keys in each. */
+    /** Mailboxes several people share, by group id, with an entry for each person in it. */
     readonly groups?: Readonly<Record<string, readonly string[]>>;
     /** One-time codes that open one group. */
     readonly intake?: {
@@ -34,6 +34,15 @@ export interface DirectoryRecord {
     };
     readonly operators?: readonly string[];
     readonly onTopics?: boolean;
+    /** The rotation by which they moved to another key. Kept as it was signed, and not judged here. */
+    readonly movedTo?: {
+        readonly id: string;
+        readonly from: string;
+        readonly to: string;
+        readonly at: string;
+        readonly fromSignature: string;
+        readonly toSignature: string;
+    };
     readonly nostr?: string;
     readonly nostrProof?: string;
     readonly updatedAt: string;
