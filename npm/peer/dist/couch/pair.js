@@ -20,16 +20,31 @@ import { bytesToHex, concatBytes, hkdfSha256, sha256Hex, utf8, x25519, } from '.
  * The pass is for one direction: her mailbox for him and his for her have different ones.
  */
 const PASS_BYTES = 32;
-/** The pass for one mailbox, as either of the two computes it. Throws for a key that is no point. */
+/** The pass for one mailbox, as either of the two computes it. Throws for a key that shares no secret. */
 export function mailboxPass(own, pair) {
+    return passOr(own, pair, (error) => {
+        throw error;
+    });
+}
+/** The pass, or what `otherwise` gives for a key that shares no secret with anybody. */
+function passOr(own, pair, otherwise) {
     const ownHex = bytesToHex(own.publicKey);
     const mine = ownHex === bytesToHex(pair.recipient);
     if (!mine && ownHex !== bytesToHex(pair.depositor))
         throw new TypeError('a mailbox pass is made by one of the two whose mailbox it is');
     const other = mine ? pair.depositor : pair.recipient;
-    const secret = x25519.getSharedSecret(x25519.fromEd25519Secret(own.secretKey), x25519.fromEd25519Public(other));
-    return hkdfSha256(secret, utf8('tapp-mailbox-pass/v1'), concatBytes([pair.recipient, pair.depositor]), PASS_BYTES);
+    let secret;
+    try {
+        secret = x25519.getSharedSecret(x25519.fromEd25519Secret(own.secretKey), x25519.fromEd25519Public(other));
+    }
+    catch (error) {
+        return otherwise(error);
+    }
+    return derived(secret, 'tapp-mailbox-pass/v1', pair);
 }
+/** A pass that only `own` can make, for a mailbox that cannot be shared. */
+const passAlone = (own, pair) => derived(own.secretKey, 'tapp-mailbox-alone/v1', pair);
+const derived = (secret, label, pair) => hkdfSha256(secret, utf8(label), concatBytes([pair.recipient, pair.depositor]), PASS_BYTES);
 /** What a record lists for one depositor. `@cosys/mailbox` computes the same (`depositorEntry`). */
 export function depositorEntry(depositor, pass) {
     return sha256Hex(utf8(`tapp-mailbox-entry/v1\n${bytesToHex(depositor)}\n${bytesToHex(pass)}`));
@@ -64,7 +79,13 @@ export function listsDepositor(own, record) {
     const entry = entryFor(own, recipient, bytesToHex(own.publicKey));
     return entry !== null && record.deposits.includes(entry);
 }
-/** The scope of the mailbox these two share, for `createCouchMailbox` and a token (`MailboxScope`). */
+/**
+ * The scope of the mailbox these two share, for `createCouchMailbox` and a token (`MailboxScope`).
+ *
+ * A few keys can sign and still share no secret with anybody. Whoever sends one may not stop a run
+ * that has other people's mailboxes to read, so the scope is then of a mailbox that only `own` could
+ * name: nothing is ever in it, and no record lists an entry for it.
+ */
 export function pairScope(own, pair) {
-    return { kind: 'peer', peerKey: pair.depositor, pass: mailboxPass(own, pair) };
+    return { kind: 'peer', peerKey: pair.depositor, pass: passOr(own, pair, () => passAlone(own, pair)) };
 }

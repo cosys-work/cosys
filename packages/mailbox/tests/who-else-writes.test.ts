@@ -157,6 +157,37 @@ describe('who else writes to her', () => {
   });
 });
 
+describe('a key that signs and shares no secret', () => {
+  // The neutral point: a signature under it verifies, and no secret can be agreed with it.
+  const bad = new Uint8Array(32);
+  bad[0] = 1;
+
+  it('stops nobody: her record leaves it out, and its mailbox is empty', async () => {
+    const pair = { recipient: mother.publicKey, depositor: bad };
+    expect(() => mailboxPass(mother, pair)).toThrow();
+    const later = { updatedAt: new Date(Date.now() + 1_000).toISOString() };
+    expect((await publish(mother, [bytesToHex(bad), hex(son)], later)).ok).toBe(true);
+    expect((await recordOf(mother)).deposits).toHaveLength(1);
+
+    const scope = pairScope(mother, pair);
+    const read = createCouchMailbox({
+      server: COUCH,
+      recipientKey: mother.publicKey,
+      fetch: couch,
+      scope,
+      token: client.tokenSource(mother, { role: 'collect', recipient: mother.publicKey, scope }),
+    });
+    expect(await read.collect()).toEqual([]);
+    await tokenFor(son);
+  });
+
+  it('is still asked for only by one of the two', () => {
+    expect(() => pairScope(son, { recipient: mother.publicKey, depositor: bad })).toThrow(
+      /one of the two/,
+    );
+  });
+});
+
 describe('who may write to her', () => {
   const ask = async (who: DeviceIdentity, more: Record<string, unknown>, database: string) => {
     const { nonce, signature } = await signed(who, database);

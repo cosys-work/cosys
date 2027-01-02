@@ -39,24 +39,42 @@ export interface MailboxPair {
   readonly depositor: Uint8Array;
 }
 
-/** The pass for one mailbox, as either of the two computes it. Throws for a key that is no point. */
+/** The pass for one mailbox, as either of the two computes it. Throws for a key that shares no secret. */
 export function mailboxPass(own: SigningKey, pair: MailboxPair): Uint8Array {
+  return passOr(own, pair, (error) => {
+    throw error;
+  });
+}
+
+/** The pass, or what `otherwise` gives for a key that shares no secret with anybody. */
+function passOr(
+  own: SigningKey,
+  pair: MailboxPair,
+  otherwise: (error: unknown) => Uint8Array,
+): Uint8Array {
   const ownHex = bytesToHex(own.publicKey);
   const mine = ownHex === bytesToHex(pair.recipient);
   if (!mine && ownHex !== bytesToHex(pair.depositor))
     throw new TypeError('a mailbox pass is made by one of the two whose mailbox it is');
   const other = mine ? pair.depositor : pair.recipient;
-  const secret = x25519.getSharedSecret(
-    x25519.fromEd25519Secret(own.secretKey),
-    x25519.fromEd25519Public(other),
-  );
-  return hkdfSha256(
-    secret,
-    utf8('tapp-mailbox-pass/v1'),
-    concatBytes([pair.recipient, pair.depositor]),
-    PASS_BYTES,
-  );
+  let secret: Uint8Array;
+  try {
+    secret = x25519.getSharedSecret(
+      x25519.fromEd25519Secret(own.secretKey),
+      x25519.fromEd25519Public(other),
+    );
+  } catch (error) {
+    return otherwise(error);
+  }
+  return derived(secret, 'tapp-mailbox-pass/v1', pair);
 }
+
+/** A pass that only `own` can make, for a mailbox that cannot be shared. */
+const passAlone = (own: SigningKey, pair: MailboxPair): Uint8Array =>
+  derived(own.secretKey, 'tapp-mailbox-alone/v1', pair);
+
+const derived = (secret: Uint8Array, label: string, pair: MailboxPair): Uint8Array =>
+  hkdfSha256(secret, utf8(label), concatBytes([pair.recipient, pair.depositor]), PASS_BYTES);
 
 /** What a record lists for one depositor. `@cosys/mailbox` computes the same (`depositorEntry`). */
 export function depositorEntry(depositor: Uint8Array, pass: Uint8Array): string {
@@ -95,10 +113,16 @@ export function listsDepositor(own: SigningKey, record: DirectoryRecord): boolea
   return entry !== null && record.deposits.includes(entry);
 }
 
-/** The scope of the mailbox these two share, for `createCouchMailbox` and a token (`MailboxScope`). */
+/**
+ * The scope of the mailbox these two share, for `createCouchMailbox` and a token (`MailboxScope`).
+ *
+ * A few keys can sign and still share no secret with anybody. Whoever sends one may not stop a run
+ * that has other people's mailboxes to read, so the scope is then of a mailbox that only `own` could
+ * name: nothing is ever in it, and no record lists an entry for it.
+ */
 export function pairScope(
   own: SigningKey,
   pair: MailboxPair,
 ): { readonly kind: 'peer'; readonly peerKey: Uint8Array; readonly pass: Uint8Array } {
-  return { kind: 'peer', peerKey: pair.depositor, pass: mailboxPass(own, pair) };
+  return { kind: 'peer', peerKey: pair.depositor, pass: passOr(own, pair, () => passAlone(own, pair)) };
 }
