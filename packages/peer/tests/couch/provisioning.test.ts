@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bytesToHex } from '../../src/deps.ts';
 import { identityFromSeed } from '../../src/identity.ts';
 import { mailboxDatabaseName } from '../../src/couch/mailbox.ts';
+import { pairScope } from '../../src/couch/pair.ts';
 import { createProvisioningClient, ProvisioningError } from '../../src/couch/provisioning.ts';
 
 /**
@@ -71,6 +72,10 @@ function fakeService(overrides: Record<string, { status: number; body: unknown }
   return { fetch, calls, issued };
 }
 
+/** The patient's mailbox at the daughter's, and the daughter's at the patient's. */
+const writing = pairScope(patient, { recipient: daughter.publicKey, depositor: patient.publicKey });
+const collecting = pairScope(patient, { recipient: patient.publicKey, depositor: daughter.publicKey });
+
 const client = (service: ReturnType<typeof fakeService>, now?: () => number) =>
   createProvisioningClient({ server: 'http://127.0.0.1:5999', fetch: service.fetch, now });
 
@@ -80,14 +85,14 @@ describe('minting a token', () => {
     const token = await client(service).token(patient, {
       role: 'deposit',
       recipient: daughter.publicKey,
-      scope: { kind: 'peer', peerKey: patient.publicKey },
+      scope: writing,
     });
     expect(token).toBe('jwt-1');
   });
 
   it('asks about the database it is going to use, not a different one', async () => {
     const service = fakeService();
-    const scope = { kind: 'peer', peerKey: patient.publicKey } as const;
+    const scope = writing;
     await client(service).token(patient, { role: 'deposit', recipient: daughter.publicKey, scope });
 
     // The signature covers the database name, so a challenge raised for one mailbox and spent
@@ -103,7 +108,7 @@ describe('minting a token', () => {
     await client(service).token(patient, {
       role: 'collect',
       recipient: patient.publicKey,
-      scope: { kind: 'peer', peerKey: daughter.publicKey },
+      scope: collecting,
     });
     const token = service.calls.find((call) => call.path === '/token');
     expect(token?.body.recipient).toBe(bytesToHex(patient.publicKey));
@@ -128,7 +133,7 @@ describe('minting a token', () => {
       client(service).token(patient, {
         role: 'deposit',
         recipient: daughter.publicKey,
-        scope: { kind: 'peer', peerKey: patient.publicKey },
+        scope: writing,
       }),
     ).rejects.toThrow(/had enough from you today/);
   });
@@ -139,7 +144,7 @@ describe('minting a token', () => {
       client(service).token(patient, {
         role: 'deposit',
         recipient: daughter.publicKey,
-        scope: { kind: 'peer', peerKey: patient.publicKey },
+        scope: writing,
       }),
     ).rejects.toThrow(ProvisioningError);
   });
@@ -152,7 +157,7 @@ describe('the token source', () => {
     const source = client(service, () => clock).tokenSource(patient, {
       role: 'collect',
       recipient: patient.publicKey,
-      scope: { kind: 'peer', peerKey: daughter.publicKey },
+      scope: collecting,
     });
 
     expect(await source()).toBe('jwt-1');
@@ -168,7 +173,7 @@ describe('the token source', () => {
     const source = client(service, () => clock).tokenSource(patient, {
       role: 'collect',
       recipient: patient.publicKey,
-      scope: { kind: 'peer', peerKey: daughter.publicKey },
+      scope: collecting,
     });
 
     expect(await source()).toBe('jwt-1');
@@ -182,7 +187,7 @@ describe('the token source', () => {
 describe('purging collected mail', () => {
   it('proves who it is with a collect signature over its own mailbox', async () => {
     const service = fakeService();
-    const scope = { kind: 'peer', peerKey: daughter.publicKey } as const;
+    const scope = collecting;
     await client(service).purge(patient, [{ id: 'frame-1', rev: '1-a' }], scope);
 
     const challenge = service.calls.find((call) => call.path === '/challenge');
@@ -197,7 +202,7 @@ describe('purging collected mail', () => {
 
   it('asks for nothing when there is nothing to purge', async () => {
     const service = fakeService();
-    await client(service).purge(patient, [], { kind: 'peer', peerKey: daughter.publicKey });
+    await client(service).purge(patient, [], collecting);
     expect(service.calls).toEqual([]);
   });
 });

@@ -46,7 +46,7 @@ describe('a deposit with a stamp', () => {
     createCouchMailbox({
       server: 'https://mailbox.example',
       recipientKey: new Uint8Array(32).fill(1),
-      scope: { kind: 'peer', peerKey: new Uint8Array(32).fill(2) },
+      scope: { kind: 'peer', peerKey: new Uint8Array(32).fill(2), pass: new Uint8Array(32).fill(3) },
       fromKey: new Uint8Array(32).fill(2),
       token: async () => 'token',
       fetch,

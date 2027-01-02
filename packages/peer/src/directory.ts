@@ -4,6 +4,7 @@ import { environment } from './environment.ts';
 import { OPERATOR_ID, type SignedOperatorEntry } from './operator-directory.ts';
 import { verifyRotation, type RotationRow } from './account/rotation.ts';
 import { withoutTrailingSlashes } from './server-url.ts';
+import { depositorEntries } from './couch/pair.ts';
 /**
  * The directory: where a peer is, signed by the peer.
  *
@@ -46,7 +47,11 @@ export interface DirectoryRecord {
    * listens, when it is not ours, is `operators`, by id for the same reason.)*
    */
   readonly endpoint: string | null;
-  /** Identity keys permitted to deposit, lowercase hex. The server enforces it; this declares it. */
+  /**
+   * Who may deposit: one entry for each, which only that depositor and this record's owner can make
+   * or recognise (`couch/pair.ts`), so the record does not say who they are. `listsDepositor` asks it
+   * of oneself. The server enforces it; this declares it.
+   */
   readonly deposits: readonly string[];
   /**
    * Groups the patient has explicitly allowed to share a mailbox, and so to see that each other
@@ -223,6 +228,10 @@ export interface SignedDirectoryRecord {
 /**
  * Signs a record with the device's identity key. The `identity` and `mailbox` fields are filled in
  * from the key, so a device cannot sign a record naming another identity's mailbox.
+ *
+ * `deposits`, and the members of each group, are given as identity keys in hex. What is signed is an
+ * entry for each (`couch/pair.ts`), so a record never carries the keys. A key no mailbox could be made
+ * for is left out.
  */
 export function signDirectoryRecord(
   identity: DeviceIdentity,
@@ -230,6 +239,17 @@ export function signDirectoryRecord(
 ): SignedDirectoryRecord {
   const full: DirectoryRecord = {
     ...record,
+    deposits: depositorEntries(identity, record.deposits),
+    ...(record.groups === undefined
+      ? {}
+      : {
+          groups: Object.fromEntries(
+            Object.entries(record.groups).map(([id, members]) => [
+              id,
+              depositorEntries(identity, members),
+            ]),
+          ),
+        }),
     identity: bytesToHex(identity.publicKey),
     mailbox: `mbx-${bytesToHex(identity.publicKey)}`,
   };

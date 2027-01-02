@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { mailboxDatabaseName } from '../src/couch/mailbox.ts';
+import { listsDepositor, pairScope } from '../src/couch/pair.ts';
 import { createProvisioningClient } from '../src/couch/provisioning.ts';
 import {
   bytesToHex,
@@ -163,7 +164,7 @@ async function build() {
   );
 
   // Collect and purge, as the provisioning client asks for them.
-  const scope = { kind: 'peer' as const, peerKey: bridge.publicKey };
+  const scope = pairScope(poster, { recipient: poster.publicKey, depositor: bridge.publicKey });
   const asked: { path: string; body: Record<string, unknown> }[] = [];
   const client = createProvisioningClient({
     server: 'http://127.0.0.1:5999',
@@ -217,6 +218,7 @@ async function build() {
       blob: bytesToHex(toPayer),
     },
     collect: {
+      pass: bytesToHex(scope.pass),
       database: mailboxDatabaseName(poster.publicKey, scope),
       challenge: asked[0]?.body,
       token: asked[1]?.body,
@@ -239,7 +241,10 @@ describe('the way back from a payment bridge, as SOMA’s kernel takes it', () =
     const built = await build();
     expect(verifyDirectoryRecord(built.records.poster)).toBe(true);
     expect(verifyDirectoryRecord(built.records.payer)).toBe(true);
-    expect(built.records.poster.record.deposits).toEqual([built.bridge]);
+    // The bridge finds itself on her record, and nobody reading the record finds the bridge.
+    const bridge = identityFromSeed('pay-bridge', fill(0x62));
+    expect(listsDepositor(bridge, built.records.poster.record)).toBe(true);
+    expect(JSON.stringify(built.records.poster)).not.toContain(built.bridge);
     expect(built.records.poster.record.mailboxKey).toBe(
       toBase64(hexToBytes(built.mailbox.posterKey)),
     );
