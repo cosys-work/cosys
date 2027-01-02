@@ -1,6 +1,6 @@
 {
   "name": "@cosys/penlog",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "An append-only database of signed, encrypted records that syncs without a server that decides. Records can be redacted, answers say whether they can still change, and it runs on SQLite, Postgres, RocksDB or DuckDB.",
   "ring": [
     "MA"

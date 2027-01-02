@@ -1579,6 +1579,9 @@ a stolen key. Two programs on one sealed log both need 1.4.0.
 
 A device counts a stolen key's later records until the report reaches it, and a program other than the one that redacts learns of it at its next read.
 
+**1.4.1 makes single saves on SQLite quick again.** In 1.4.0 a log with large tiles took 3 to 5 times as long to save one record, because of how its table was laid out. A log made with 1.4.0 gets
+the new table when 1.4.1 first opens it. That takes about a second for 100,000 records, and the file is larger afterwards, with room that later saves use.
+
 ## The other packages
 
 <!-- cosys-packages:start (edit the root README, then node scripts/check-readmes.mjs --write) -->

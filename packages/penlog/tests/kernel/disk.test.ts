@@ -39,6 +39,57 @@ function sqlite(): Engine {
   });
 }
 
+describe('a log of 1.4.0 in SQLite', () => {
+  const opened = (db: Database.Database, refuses = ''): Engine =>
+    sqlEngine({
+      dialect: 'sqlite',
+      run: async (text, params) => {
+        if (refuses && text.startsWith(refuses)) throw new Error('disk full');
+        const s = db.prepare(text);
+        if (s.reader) return s.all(...params) as Record<string, unknown>[];
+        s.run(...params);
+        return [];
+      },
+    });
+  const old = (): Database.Database => {
+    const db = new Database(':memory:');
+    const [table, ...triggers] = engineSql('sqlite') as [string, ...string[]];
+    for (const s of [`${table} without rowid`, ...triggers]) db.exec(s);
+    for (const k of ['t/b', 'r/a', 't/a']) db.prepare('insert into pen values (?, ?)').run(k, Buffer.from(k));
+    return db;
+  };
+  const made = (db: Database.Database): string =>
+    (db.prepare(`select sql from sqlite_master where name = 'pen'`).get() as { sql: string }).sql;
+  const entry = (k: string): Entry => [k, new Uint8Array(Buffer.from(k))];
+
+  it('gets the table of today when it is opened, with every entry and the same refusals', async () => {
+    const db = old();
+    const engine = opened(db);
+    const [a, b] = await Promise.all([engine.range('t/'), engine.read(['r/a', 'r/b'])]);
+    expect(a.map(([k, v]) => [k, Buffer.from(v).toString()])).toEqual([['t/a', 't/a'], ['t/b', 't/b']]);
+    expect(b.map((v) => v && Buffer.from(v).toString())).toEqual(['r/a', null]);
+    expect(made(db)).not.toMatch(/without rowid/);
+    await engine.write([entry('t/c')]);
+    await expect(engine.write([entry('t/a')])).rejects.toThrow(PenError);
+    for (const change of [`update pen set v = x'00'`, 'delete from pen', `insert or replace into pen values ('t/a', x'00')`])
+      expect(() => db.exec(change)).toThrow('pen is written in pen');
+    expect(await opened(db).range('')).toHaveLength(4);
+  });
+
+  it.each(['create table pen_moved', 'insert into pen_moved', 'drop table', 'alter table', 'create trigger', 'commit'])(
+    'keeps its table and its entries where the move fails at: %s',
+    async (at) => {
+      const db = old();
+      const before = made(db);
+      expect(await opened(db, at).range('')).toHaveLength(3);
+      expect(made(db)).toBe(before);
+      expect(db.prepare(`select count(*) as n from sqlite_master where name like 'pen%'`).get()).toEqual({ n: 4 });
+      expect(await opened(db).range('')).toHaveLength(3);
+      expect(made(db)).not.toMatch(/without rowid/);
+    },
+  );
+});
+
 describe('an encrypted engine', () => {
   it('keeps the laws of an engine, over memory and over SQLite', async () => {
     await engineLaws(() => open(memoryEngine()), { runs: 10 });

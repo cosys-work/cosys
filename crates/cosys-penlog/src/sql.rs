@@ -51,6 +51,43 @@ pub(crate) fn marks(count: usize, one: &str) -> String {
     vec![one; count].join(", ")
 }
 
+/// Not `without rowid`, though the key would then be there once: SQLite keeps such rows in the tree that it searches, and reads whole
+/// tiles on its way to a key. With 100,000 records a save took 3 to 5 times as long.
+const COLUMNS: &str = "(k text primary key not null, v blob not null)";
+
+fn triggers() -> String {
+    let refuse = "begin select raise(abort, 'pen is written in pen'); end";
+    format!(
+        "create trigger if not exists pen_no_update before update on pen {refuse};
+         create trigger if not exists pen_no_delete before delete on pen {refuse};
+         create trigger if not exists pen_no_replace before insert on pen when exists (select 1 from pen where k = new.k) {refuse};"
+    )
+}
+
+/// Version 0.5.0 made the table `without rowid`. This gives such a log the table of today, all in one transaction.
+fn move_rows(connection: &Connection) -> Result<(), rusqlite::Error> {
+    let slow = || {
+        let made: String = connection.query_row("select sql from sqlite_master where type = 'table' and name = 'pen'", [], |row| row.get(0))?;
+        Ok::<_, rusqlite::Error>(made.trim_end().to_lowercase().ends_with("without rowid"))
+    };
+    if !slow()? {
+        return Ok(());
+    }
+    let work = rusqlite::Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    // Another program may have moved them since.
+    if slow()? {
+        work.execute_batch(&format!(
+            "create table pen_moved {COLUMNS};
+             insert into pen_moved (k, v) select k, v from pen order by k;
+             drop table pen;
+             alter table pen_moved rename to pen;
+             {}",
+            triggers()
+        ))?;
+    }
+    work.commit()
+}
+
 /// The log in SQLite.
 pub struct SqlEngine(Mutex<Connection>);
 
@@ -62,16 +99,9 @@ impl SqlEngine {
 
     /// On a connection that the log then has to itself. Whether its file is encrypted is the caller's to see to.
     pub fn on(connection: Connection) -> Result<Self, EngineError> {
-        let refuse = "begin select raise(abort, 'pen is written in pen'); end";
-        connection
-            .execute_batch(&format!(
-                "{READY}
-                 create table if not exists pen (k text primary key not null, v blob not null) without rowid;
-                 create trigger if not exists pen_no_update before update on pen {refuse};
-                 create trigger if not exists pen_no_delete before delete on pen {refuse};
-                 create trigger if not exists pen_no_replace before insert on pen when exists (select 1 from pen where k = new.k) {refuse};"
-            ))
-            .map_err(failed)?;
+        connection.execute_batch(&format!("{READY} create table if not exists pen {COLUMNS}; {}", triggers())).map_err(failed)?;
+        // Where that fails, as on a full disk, the log goes on with the table it has.
+        let _ = move_rows(&connection);
         Ok(SqlEngine(Mutex::new(connection)))
     }
 }
@@ -244,5 +274,54 @@ impl Vault for SqlVault {
     fn set_note(&self, name: &str, note: &[u8]) -> Result<(), VaultError> {
         let set = |connection: &mut Connection| connection.prepare_cached("insert or replace into note values (?1, ?2)")?.execute((name, note));
         unhurried(&mut lock(&self.0), set).map(drop).map_err(store)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn made(at: &Path) -> String {
+        Connection::open(at).unwrap().query_row("select sql from sqlite_master where name = 'pen'", [], |row| row.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_log_of_0_5_0_gets_the_table_of_today_with_every_entry() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = folder.path().join("pen.db");
+        let old = Connection::open(&at).unwrap();
+        old.execute_batch(&format!("{READY} create table pen {COLUMNS} without rowid; {}", triggers())).unwrap();
+        for k in ["t/b", "r/a", "t/a"] {
+            old.execute("insert into pen values (?, ?)", (k, k.as_bytes())).unwrap();
+        }
+        // Another program has the log open meanwhile, and goes on with it.
+        let other = Connection::open(&at).unwrap();
+        let count = |on: &Connection| on.prepare_cached("select count(*) from pen").unwrap().query_row([], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(count(&other), 3);
+
+        let engine = SqlEngine::on(old).unwrap();
+        assert!(!made(&at).contains("rowid"));
+        assert_eq!(engine.range("").unwrap(), ["r/a", "t/a", "t/b"].map(|k| (k.to_owned(), k.as_bytes().to_vec())));
+        engine.write(&[("t/c".into(), vec![1])]).unwrap();
+        assert!(engine.write(&[("t/a".into(), vec![1])]).is_err());
+        assert_eq!(count(&other), 4);
+        for change in ["update pen set v = x'00'", "delete from pen", "insert or replace into pen values ('t/a', x'00')"] {
+            assert!(other.execute_batch(change).unwrap_err().to_string().contains("pen is written in pen"));
+        }
+    }
+
+    #[test]
+    fn a_log_that_cannot_be_moved_now_is_opened_as_it_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = folder.path().join("pen.db");
+        let old = Connection::open(&at).unwrap();
+        old.execute_batch(&format!("{READY} create table pen {COLUMNS} without rowid; {}", triggers())).unwrap();
+        old.execute("insert into pen values ('t/a', x'00')", []).unwrap();
+        old.execute_batch("begin immediate").unwrap();
+        let other = Connection::open(&at).unwrap();
+        other.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let engine = SqlEngine::on(other).unwrap();
+        assert_eq!(engine.range("").unwrap().len(), 1);
+        assert!(made(&at).contains("without rowid"));
     }
 }
