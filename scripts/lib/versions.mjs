@@ -7,10 +7,20 @@
  * `^x.y.z`: the version it was released with, or a later one that breaks nothing. An app then
  * gets a fix in `@cosys/peer` without a release of `@cosys/bridge`.
  *
+ * `@cosys/inq` names `@cosys/penlog` exactly too, for another reason: it is the stable package, and carries
+ * the PenLog it was tested with. A newer PenLog reaches its users in a new InQ, and no release of
+ * PenLog takes InQ along.
+ *
  * `packages` is a map from each package's name to `{ version, needs }`, where `needs` is its `@cosys`
  * dependencies, by name, as its manifest asks for them.
  */
 export const SHARED = ['@cosys/crypto', '@cosys/record'];
+
+/** By package, those it names exactly and keeps until its own next release. */
+export const PINNED = { '@cosys/inq': ['@cosys/penlog'] };
+
+/** Whether `name` stays with the version of `other` that it was released with. */
+export const pins = (name, other) => PINNED[name]?.includes(other) ?? false;
 
 const parts = (version) => version.split('.').map(Number);
 
@@ -26,8 +36,9 @@ export const accepts = (range, version) =>
     ? parts(range.slice(1))[0] === parts(version)[0] && compare(version, range.slice(1)) >= 0
     : range === version;
 
-/** How a package released now asks for a sibling at `version`. */
-export const rangeFor = (name, version) => (SHARED.includes(name) ? version : `^${version}`);
+/** How `by`, released now, asks for its sibling `name` at `version`. */
+export const rangeFor = (name, version, by) =>
+  SHARED.includes(name) || pins(by, name) ? version : `^${version}`;
 
 const nextPatch = (version) => {
   const [major, minor, patch] = parts(version);
@@ -53,15 +64,21 @@ export function planRelease(packages, names, version) {
   // A Map visits what is added to it during the loop, so this follows the packages that go along.
   for (const [released, next] of plan)
     for (const [name, { version: now, needs }] of packages)
-      if (!plan.has(name) && needs[released] !== undefined && !accepts(needs[released], next))
+      if (!plan.has(name) && !pins(name, released) && needs[released] !== undefined && !accepts(needs[released], next))
         plan.set(name, nextPatch(now));
   return plan;
 }
 
-/** Every `@cosys` dependency that does not take the sibling's version here, as a sentence. */
+/**
+ * Every `@cosys` dependency that does not take the sibling's version here, as a sentence. One that is
+ * pinned may be behind, and has to be an exact version that there was.
+ */
 export const rangeProblems = (packages) =>
   [...packages].flatMap(([name, { needs }]) =>
     Object.entries(needs)
-      .filter(([other, range]) => !accepts(range, packages.get(other).version))
+      .filter(([other, range]) => {
+        const at = packages.get(other).version;
+        return pins(name, other) ? range.startsWith('^') || compare(range, at) > 0 : !accepts(range, at);
+      })
       .map(([other, range]) => `${name} asks for ${other} ${range}, and it is at ${packages.get(other).version}`),
   );

@@ -39,7 +39,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { compile } from './compile-package.mjs';
-import { planRelease, rangeFor, rangeProblems } from './lib/versions.mjs';
+import { pins, planRelease, rangeFor, rangeProblems } from './lib/versions.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const { values } = parseArgs({
@@ -114,13 +114,26 @@ if (values.version !== undefined) {
   // After the versions: a package asks for its siblings as they are in this release.
   for (const name of plan.keys()) {
     const { needs } = packages.get(name);
-    for (const other of Object.keys(needs)) needs[other] = rangeFor(other, packages.get(other).version);
+    for (const other of Object.keys(needs)) needs[other] = rangeFor(other, packages.get(other).version, name);
+    // JSR would write a range for a sibling, unless the package's own imports name a version.
+    const pinned = Object.keys(needs).filter((other) => pins(name, other));
+    if (pinned.length === 0) continue;
+    const path = join(root, 'packages', packages.get(name).folder, 'deno.json');
+    const manifest = read(path);
+    for (const other of pinned) manifest.imports = { ...manifest.imports, [other]: `jsr:${other}@${needs[other]}` };
+    write(path, manifest);
   }
   console.log([...plan].map(([name, version]) => `  ${name} ${version}`).join('\n'));
 }
 
 const out = mkdtempSync(join(tmpdir(), 'cosys-npm-'));
 const problems = rangeProblems(packages);
+for (const [name, { folder, needs }] of packages)
+  for (const other of Object.keys(needs).filter((each) => pins(name, each))) {
+    const asks = read(join(root, 'packages', folder, 'deno.json')).imports?.[other];
+    if (asks !== `jsr:${other}@${needs[other]}`)
+      problems.push(`${name} names ${other} ${needs[other]} on npm, and ${asks ?? 'a range'} on JSR`);
+  }
 try {
   const siblings = new Map();
   for (const folder of ORDER) {

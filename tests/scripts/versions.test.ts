@@ -43,6 +43,30 @@ describe('what a release carries', () => {
   });
 });
 
+describe('InQ stays with the PenLog it was tested with', () => {
+  const both = (asks: string, penlogAt: string) =>
+    here()
+      .set('@cosys/penlog', { version: penlogAt, needs: { '@cosys/crypto': '1.3.2' } })
+      .set('@cosys/inq', { version: '1.0.0', needs: { '@cosys/penlog': asks } });
+
+  it('is named exactly by InQ, and by a range by any other', () => {
+    expect(rangeFor('@cosys/penlog', '1.4.0', '@cosys/inq')).toBe('1.4.0');
+    expect(rangeFor('@cosys/penlog', '1.4.0', '@cosys/bridge')).toBe('^1.4.0');
+    expect(rangeFor('@cosys/meta', '1.4.0', '@cosys/inq')).toBe('^1.4.0');
+  });
+
+  it('is not taken along by a release of PenLog, whatever its version', () => {
+    for (const next of ['1.4.1', '1.5.0', '2.0.0'])
+      expect(plan(both('1.4.0', '1.4.0'), ['@cosys/penlog'], next)).toEqual({ '@cosys/penlog': next });
+  });
+
+  it('may be behind, and may not be a range or ahead', () => {
+    expect(rangeProblems(both('1.4.0', '2.0.0'))).toEqual([]);
+    expect(rangeProblems(both('^1.4.0', '1.4.0'))).toHaveLength(1);
+    expect(rangeProblems(both('1.5.0', '1.4.0'))).toHaveLength(1);
+  });
+});
+
 it('names crypto and record exactly, and any other by a range', () => {
   expect(rangeFor('@cosys/crypto', '1.4.0')).toBe('1.4.0');
   expect(rangeFor('@cosys/record', '1.4.0')).toBe('1.4.0');

@@ -83,7 +83,7 @@ node scripts/build-npm.mjs --version 1.4.0 --package crypto # every package
 node scripts/check-readmes.mjs --write                      # the versions in the root README
 ```
 
-The script prints what it gave a version. It adds a package that would otherwise refuse the new version of one it uses, such as after a new major. It stops if a package you release uses another that has changed and is not in the release. Commit your changes to the sources before you run it or together with what it writes, and not after, so that the version is of the sources it names. The packages with native addons keep their versions in their own `deno.json`.
+The script prints what it gave a version. It adds a package that would otherwise refuse the new version of one it uses, such as after a new major. `@cosys/inq` is never added this way: it names the exact `@cosys/penlog` it was tested with, so a newer PenLog reaches its users when you release InQ. It stops if a package you release uses another that has changed and is not in the release. Commit your changes to the sources before you run it or together with what it writes, and not after, so that the version is of the sources it names. The packages with native addons keep their versions in their own `deno.json`.
 
 ## Conduct
 
