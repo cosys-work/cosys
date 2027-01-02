@@ -61,6 +61,32 @@ const logOf = async (records: readonly Rec[]): Promise<Log> => {
   return log;
 };
 
+describe('where a copy is written', () => {
+  it('is refused when its path names what every object has', async () => {
+    const pieces = memoryRemote();
+    const log = await logOf([tile('a', 0, 0, await putBlock(pieces, some([4, 6])))]);
+    const [y, x] = TILES.axes as [Grid['axes'][number], Grid['axes'][number]];
+    const copy = (path: string, cells = 'v') =>
+      smaller(
+        log,
+        { ...TILES, pieces },
+        {
+          to: { concept: 'copy@1', axes: [{ ...y, path }, x], cells },
+          by: [2, 2],
+          pieces,
+          entity: 'map',
+          stamp: 2,
+        },
+      );
+    for (const path of ['__proto__.odd', 'a.__proto__.odd', 'constructor.prototype.odd']) {
+      await expect(copy(path)).rejects.toThrow('cannot be written');
+      await expect(copy('y', path)).rejects.toThrow('cannot be written');
+    }
+    expect(({} as Record<string, unknown>)['odd']).toBeUndefined();
+    expect((await copy('at.y'))[0]?.body).toMatchObject({ at: { y: 0 }, x: 0 });
+  });
+});
+
 describe('a large block', () => {
   it('gives back any part of itself, whatever its shape, chunks and kind of number', async () => {
     const pieces = memoryRemote();

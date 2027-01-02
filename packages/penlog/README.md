@@ -1355,8 +1355,8 @@ In Rust, `RecordKind::with_diffs` lets them in and `diff_of` makes one. Every re
   held, for when somebody else could have written to the store itself.
 - A plain log checks no signature and cannot redact. Only what was added to a sealed log can be.
 - Keep one log for each audience. Access is decided above this package.
-- A stolen signing key can redact what it owns. The `door` can refuse the key from then on, but a log cannot tell by itself which
-  records came before the theft. Settle how your app handles that before you keep health or other sensitive records in it.
+- A stolen signing key can redact what it owns until somebody reports it, and only a backup brings back the keys it destroyed. Have a
+  recovery key and a `Backup` before you keep health or other sensitive records in it ([When a key is stolen](#when-a-key-is-stolen)).
 
 ## Tests
 

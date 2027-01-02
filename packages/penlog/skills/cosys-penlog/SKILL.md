@@ -482,7 +482,7 @@ await sql.ask('select avg(degrees) a from reading', { under: 'december' }); // e
 - Bundle RocksDB with a desktop app and offer Postgres or SQLite later, through `copyStore`. Use SQLite on a phone and DuckDB for data analysis. CouchDB and S3 are mailboxes and never hold a log.
 - Never put a name in a ref's target or a commitment. Neither is sealed.
 - Refuse in `door` any key that is not on the roll. A sealed log has checked the signature by then; a plain log checks none.
-- Ask before keeping sensitive records in it. A stolen signing key can redact what it owns, and the log cannot tell when it was stolen.
+- Ask before keeping sensitive records in it. A stolen signing key can redact what it owns until it is reported, and only a backup brings the keys back.
 - One log for each audience. Whoever can read the log can read all of it.
 - Hold a new engine to `engineLaws` and a new remote to `remoteLaws`, from `@cosys/penlog/testing`.
 
