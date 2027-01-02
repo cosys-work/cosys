@@ -58,6 +58,7 @@ const documents = [
   { name: 'readme-graphoidal', path: 'packages/graphoidal/README.md' },
   { name: 'readme-prismql', path: 'packages/prismql/README.md' },
   { name: 'readme-penlog', path: 'packages/penlog/README.md' },
+  { name: 'readme-inq', path: 'packages/inq/README.md' },
 ];
 
 beforeAll(() => {

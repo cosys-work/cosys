@@ -9,6 +9,7 @@
     "./packages/datafusion",
     "./packages/func",
     "./packages/graphoidal",
+    "./packages/inq",
     "./packages/log",
     "./packages/mailbox",
     "./packages/meta",
