@@ -25,13 +25,17 @@ export const METATYPES = [
     'electoral',
     'cryptographic',
 ];
-/** The kernel's plain archetypes, in the order of their wire indices. */
+/** The kernel's plain archetypes, from the oldest on. */
 export const ARCHETYPES = [
     'ephemeral',
     'numerical',
     'monoidal',
     'categorical',
     'algebraic',
+    'least',
+    'any',
+    'every',
+    'ranked',
 ];
 const plain = (_tag) => ({ _tag });
 /** Valid until a time: a presence, a lease, a grant. */
@@ -44,6 +48,14 @@ export const monoidal = plain('monoidal');
 export const categorical = plain('categorical');
 /** A composite with an operation of its own: a set, an interval, a polygon. */
 export const algebraic = plain('algebraic');
+/** The least of numbers: the earliest day, the lowest offer. */
+export const least = plain('least');
+/** True once one record says so: a fault that anyone reported. */
+export const any = plain('any');
+/** True while every record says so: a room that all have left. */
+export const every = plain('every');
+/** An object with a number in `rank`: the one of the highest rank. */
+export const ranked = plain('ranked');
 /** A concept with versions, of any shape. */
 export const versioned = (of) => {
     const shape = parseArchetype(of);

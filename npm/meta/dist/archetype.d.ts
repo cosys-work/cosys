@@ -23,6 +23,21 @@ export declare const isJoin: <T>(m: Merge<T>) => boolean;
 export declare const unionMerge: <T>() => Merge<ReadonlySet<T>>;
 /** Algebraic: the maximum of numbers, a join. */
 export declare const maxMerge: Merge<number>;
+/** Least: the minimum of numbers, a join. */
+export declare const minMerge: Merge<number>;
+/** Any: true once one says so, a join. */
+export declare const anyMerge: Merge<boolean>;
+/** Every: true while each says so, a join. */
+export declare const everyMerge: Merge<boolean>;
+/** What `ranked` merges. */
+export interface Ranked {
+    readonly rank: number;
+}
+/**
+ * Ranked: the one of the highest rank, a join. Of two with one rank it is the one whose text comes last, so
+ * `textOf` has to give the same text for the same value on every device, as canonical JSON does.
+ */
+export declare const rankedMerge: <T extends Ranked>(textOf: (value: T) => string) => Merge<T | null>;
 /**
  * Monoidal: a sum. Commutative and associative but not idempotent, so it is applied to a set of
  * records (each counted once by id), never to a stream of deliveries.

@@ -4,6 +4,11 @@ A version here is the release of this package that carries the change. Up to 1.3
 package was released at one version. Since then each has its own, and a release of `@cosys/crypto` or
 `@cosys/record` gives them all the same one.
 
+## 1.4.0
+
+- **`Archetype` and `PlainArchetype` gain `least`, `any`, `every` and `ranked`**, the joins of `@cosys/meta` 1.4.0, after
+  the cases there were, so what was encoded before keeps its bytes. Versions before this one refuse a concept that has one.
+
 ## 1.2.0
 
 - **`ConceptRecord` gains `marks`**: `plain` for records that are signed and not encrypted, `agentic` for records whose

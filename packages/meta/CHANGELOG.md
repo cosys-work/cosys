@@ -6,6 +6,15 @@ package was released at one version. Since then each has its own, and a release 
 
 The entries up to 1.3.2 also name changes in the other packages.
 
+## 1.4.0
+
+- **Four archetypes that are joins** (`levels.ts`, `archetype.ts`). `least` is the least of numbers, `any`
+  is true once one record says so, `every` is true while all do, and `ranked` is the object with the
+  highest number in `rank`. None ever needs a seal. Their merges are `minMerge`, `anyMerge`, `everyMerge`
+  and `rankedMerge`. They come last in `ARCHETYPES`, so nothing declared before changes.
+- **A `match` over every archetype needs the four new cases** before it compiles, and a kind of your own
+  can no longer be called `least`, `any`, `every` or `ranked`.
+
 ## 1.3.3
 
 - **`@cosys/record`: four kinds in the kernel map** (`kernel-ops.ts`). `clinic:operation_note` and

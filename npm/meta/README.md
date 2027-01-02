@@ -56,14 +56,15 @@ step needs a seal and whether a concept has versions. `match` branches on them, 
 a case is missing. Yours go in `kinds`, as many as you like. Their rules narrow what a record may hold and
 never change a merge, so a device without them can still keep and pass on the records.
 
-| To compose | Use                                              | What you get                                                      |
-| ---------- | ------------------------------------------------ | ----------------------------------------------------------------- |
-| Merges     | `product({ total: monoidal, place: algebraic })` | Each part merges its own way. It needs a seal when one part does. |
-| Versions   | `versioned(categorical)`                         | A new version names the one before it, and none is erased.        |
-| Domains    | `allOf('medical', 'temporal')`                   | The invariants of both, in whichever order you give them.         |
-| Rules      | `metatype({ name, version, from, rules })`       | All the rules of those in `from`, and yours.                      |
-| Concepts   | `extend(plan, { name, version, fields })`        | All that `plan` has, and more.                                    |
-| Relations  | `path(all, 'plan', 'patient', 'clinic')`         | One relation, which `follow` walks and `andThen` continues.       |
+| To compose | Use                                              | What you get                                                                                |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Merges     | `product({ total: monoidal, place: algebraic })` | Each part merges its own way. It needs a seal when one part does.                           |
+| Joins      | `least`, `any`, `every`, `ranked`                | The least, true once one says so, true while all do, the highest `rank`. None needs a seal. |
+| Versions   | `versioned(categorical)`                         | A new version names the one before it, and none is erased.                                  |
+| Domains    | `allOf('medical', 'temporal')`                   | The invariants of both, in whichever order you give them.                                   |
+| Rules      | `metatype({ name, version, from, rules })`       | All the rules of those in `from`, and yours.                                                |
+| Concepts   | `extend(plan, { name, version, fields })`        | All that `plan` has, and more.                                                              |
+| Relations  | `path(all, 'plan', 'patient', 'clinic')`         | One relation, which `follow` walks and `andThen` continues.                                 |
 
 Every one of these is plain data. `declarationText` gives the same text for the same content, so you can
 hash it, and `parseArchetype`, `parseMetatype` and `parseKind` read one that was sent to you.

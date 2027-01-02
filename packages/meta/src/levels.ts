@@ -43,7 +43,16 @@ export type MetatypeName =
   | 'cryptographic';
 
 /** The names of the kernel's plain archetypes. */
-export type ArchetypeName = 'ephemeral' | 'numerical' | 'monoidal' | 'categorical' | 'algebraic';
+export type ArchetypeName =
+  | 'ephemeral'
+  | 'numerical'
+  | 'monoidal'
+  | 'categorical'
+  | 'algebraic'
+  | 'least'
+  | 'any'
+  | 'every'
+  | 'ranked';
 
 /** The kernel's plain metatypes, in the order of their wire indices. */
 export const METATYPES: readonly MetatypeName[] = [
@@ -56,13 +65,17 @@ export const METATYPES: readonly MetatypeName[] = [
   'cryptographic',
 ];
 
-/** The kernel's plain archetypes, in the order of their wire indices. */
+/** The kernel's plain archetypes, from the oldest on. */
 export const ARCHETYPES: readonly ArchetypeName[] = [
   'ephemeral',
   'numerical',
   'monoidal',
   'categorical',
   'algebraic',
+  'least',
+  'any',
+  'every',
+  'ranked',
 ];
 
 type Plain<Name extends string> = Name extends string ? Tag<Name> : never;
@@ -108,6 +121,14 @@ export const monoidal: Tag<'monoidal'> = plain('monoidal');
 export const categorical: Tag<'categorical'> = plain('categorical');
 /** A composite with an operation of its own: a set, an interval, a polygon. */
 export const algebraic: Tag<'algebraic'> = plain('algebraic');
+/** The least of numbers: the earliest day, the lowest offer. */
+export const least: Tag<'least'> = plain('least');
+/** True once one record says so: a fault that anyone reported. */
+export const any: Tag<'any'> = plain('any');
+/** True while every record says so: a room that all have left. */
+export const every: Tag<'every'> = plain('every');
+/** An object with a number in `rank`: the one of the highest rank. */
+export const ranked: Tag<'ranked'> = plain('ranked');
 
 /** A plain name as the case it stands for, and any other value as it is. */
 export type Parsed<A> = A extends string ? Tag<A> : A;
