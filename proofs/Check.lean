@@ -45,6 +45,9 @@ subset of them. `sorryAx` in any line means an unproved step.
 #print axioms Cosys.Calco.order_unbounded_agree
 #print axioms Cosys.Calco.order_chain
 #print axioms Cosys.Calco.order_chain_finitary
+#print axioms Cosys.Calco.stable_point
+#print axioms Cosys.Calco.stable_point_final
+#print axioms Cosys.Calco.before_stable_point_changes
 #print axioms Cosys.Calco.no_global_quiescence
 #print axioms Cosys.Calco.pairing_forms
 #print axioms Cosys.Calco.nonmono
