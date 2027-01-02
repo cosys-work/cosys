@@ -239,6 +239,27 @@ describe('a table of what records come to', () => {
     expect(await sql.derive(q)).toMatchObject({ kind: 'refusal' });
   });
 
+  it('names the field of a record that its archetype does not fit', async () => {
+    const log = await opened('ana');
+    const order = (stamp: number, body: object): Draft => ({
+      ...{ concept: 'order@1', stamp, entity: 'a', refs: [], body },
+    });
+    await log.append([order(1, { buyer: 'ana', rupees: 5, sold: false })]);
+    const of = async (merged: NonNullable<Table['merged']>) => {
+      const columns: Table['columns'] = { rupees: { path: 'rupees', type: 'int' } };
+      const values = new Values({ concept: 'order@1', merged, columns });
+      return values.of(await log.parts(['order@1']));
+    };
+    const parts = { rupees: 'least', sold: 'any' } as const;
+    await expect(of(product(parts))).rejects.toThrow(
+      'order@1 cannot be merged so: buyer is not a part of the archetype',
+    );
+    await expect(of(product({ ...parts, buyer: 'least' }))).rejects.toThrow('buyer is joined by');
+    await expect(of('ranked')).rejects.toThrow('no number in rank');
+    expect(await of(product({ ...parts, buyer: 'ephemeral' }))).toEqual([[5]]);
+    expect(() => mergedBy(product(parts), [{ toString: 1 }])).toThrow('toString is not a part');
+  });
+
   it('refuses what no such table can say', () => {
     const made = (more: Partial<Table>) => () => new Values({ ...table, ...more });
     const fits = (more: Partial<Table>) => () => mergedFits('t', { ...table, ...more });

@@ -17,6 +17,7 @@
     "include": [
       "src/**/*.ts",
       "skills/**/*.md",
+      "tutorial/**/*.md",
       "README.md",
       "LICENSE"
     ]

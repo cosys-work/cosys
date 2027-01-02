@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { NAMES, namesPage } from '../../scripts/penlog-names.mjs';
 import { moduleOf } from './examples.ts';
 
 /**
@@ -38,9 +39,21 @@ const tutorials = libraries.flatMap(({ dir, skill }) =>
     : [],
 );
 
+/** What a skill keeps beside its SKILL.md, to be read when it is needed. */
+const references = libraries.flatMap(({ dir, skill }) => {
+  const folder = `${dir}/skills/${skill}/references`;
+  return existsSync(join(root, folder))
+    ? readdirSync(join(root, folder)).map((file) => ({
+        name: `${skill}-${file.slice(0, -'.md'.length)}`,
+        path: `${folder}/${file}`,
+      }))
+    : [];
+});
+
 const documents = [
   ...libraries.map(({ skill, path }) => ({ name: skill, path })),
   ...tutorials.filter(({ path }) => /\/\d+-[^/]+$/.test(path)),
+  ...references.filter(({ path }) => /^```ts$/m.test(read(path))),
   { name: 'readme-func', path: 'packages/func/README.md' },
   { name: 'readme-graphoidal', path: 'packages/graphoidal/README.md' },
   { name: 'readme-prismql', path: 'packages/prismql/README.md' },
@@ -72,6 +85,29 @@ describe('tutorials', () => {
   it.each(tutorials)('$path links to files that exist', ({ path }) => {
     for (const [, link] of read(path).matchAll(/\]\((?!https?:|#)([^)#]+)/g))
       expect(existsSync(resolve(root, dirname(path), link as string)), link).toBe(true);
+  });
+});
+
+describe('references', () => {
+  it.each(references)('$path is named in its SKILL.md', ({ path }) => {
+    const [folder = '', file = ''] = path.split('/references/');
+    expect(read(`${folder}/SKILL.md`)).toContain(`](references/${file})`);
+    // It is read wherever the skill was copied to, so it links to nothing beside it.
+    expect(read(path)).not.toMatch(/\]\((?!https:|#)/);
+  });
+});
+
+describe('the references of PenLog', () => {
+  it('have every name, as the source says it', () => {
+    // `node scripts/penlog-names.mjs --write` writes the page again.
+    expect(readFileSync(NAMES, 'utf8')).toBe(namesPage());
+  });
+
+  it("start in Rust as the crate's README does, which the crate's tests run", () => {
+    const [start = ''] =
+      /^```rust\n[\s\S]*?^```$/m.exec(read('packages/penlog/skills/cosys-penlog/references/rust.md')) ?? [];
+    const hidden = /^# .*\n/gm; // what the README hides from a reader of the crate's page
+    expect(read('crates/cosys-penlog/README.md').replace(hidden, '')).toContain(start);
   });
 });
 

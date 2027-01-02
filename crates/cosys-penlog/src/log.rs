@@ -745,9 +745,11 @@ impl Log {
             ready.retain(|_| *b.next().expect("one for each"));
         }
         records.iter().try_for_each(|record| self.admit(record))?;
-        // No move can name a record that was not there, so nobody has to look at it.
+        // No move can name a record that was not there, so nobody has to look at it. A report of a stolen key does say
+        // something of others, so the next call takes it in.
         let n = self.store.append(&records)?;
-        if n.as_ref().is_some_and(|wrote| wrote.n == state.at + 1) {
+        let reports = records.iter().any(|r| r.concept == STOLEN_KEY);
+        if !reports && n.as_ref().is_some_and(|wrote| wrote.n == state.at + 1) {
             state.at += 1;
             self.note(&state, NOTED_EACH);
         }
@@ -1181,6 +1183,10 @@ impl Log {
             came += size;
             if !arrived.is_empty() {
                 let mut state = lock(&self.state);
+                // A report of a stolen key that was written here, or by another program, holds back what comes now.
+                if self.door.stolen().is_some() {
+                    self.up_to_now(&mut state)?;
+                }
                 // Also when the source failed halfway: what came may hold a redaction.
                 let judged = self.take(arrived, remote);
                 self.up_to_now(&mut state)?;

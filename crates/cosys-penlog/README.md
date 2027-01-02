@@ -11,6 +11,55 @@ This crate reads and writes the same files as [`@cosys/penlog`](https://www.npmj
 cosys-penlog = { version = "0.5", features = ["sqlcipher"] }
 ```
 
+## A first log
+
+Say what a record holds with a type of your own, and who may write with a function. The log does the rest.
+
+```rust
+use cosys_penlog::*;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+#[derive(Serialize, Deserialize)]
+struct Reading {
+    degrees: f64,
+    place: String,
+}
+
+let ana = MemorySigner::from_secret([7; 32]); // from the system's keystore in a real program
+let me: String = ana.author().iter().map(|b| format!("{b:02x}")).collect(); // an author is a public key in hex
+let may_write = move |r: &Record| if r.author == me { Verdict::Yes } else { Verdict::No("not on the roll".into()) };
+let log = Log::open(Parts {
+    engine: Box::new(MemoryEngine::default()),
+    vault: Box::new(MemoryVault::default()),
+    door: Box::new(Kinds::new([RecordKind::of::<Reading>("reading@1")?], may_write)?),
+    signer: Some(Box::new(ana)),
+    interest: None,
+})?;
+// With the feature `sqlcipher`, `Log::in_folder(path, &key, door, signer)` keeps all of it in encrypted files.
+
+let draft = |stamp, refs, degrees| Draft {
+    concept: "reading@1".into(),
+    entity: "sensor:1".into(),
+    stamp,
+    refs,
+    body: json!({ "degrees": degrees, "place": "roof" }),
+};
+let first = log.append(&[draft(1, vec![], 20.5)])?;
+// A change is a new record that says which one it takes the place of.
+let replaces = vec![Relation { role: "supersedes".into(), target: first[0].clone() }];
+log.append(&[draft(2, replaces, 22.0)])?;
+
+let latest = log.heads("reading@1", "sensor:1")?;
+assert_eq!(latest.rows[0].record.body["degrees"], 22.0);
+
+log.redact(&first, 3)?; // its key is destroyed, here and wherever the log is pulled
+assert_eq!(log.scan(&Scan::default())?.len(), 3); // both readings, one of them closed, and the record that closed it
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Another device takes the records with `log.pull(&other.served(), None)`, and reads them once `log.accept` has their keys from `other.keys(&ids)`. One person's devices do both with `log.sync`.
+
 ## What is in it
 
 - `Log` has one way in, and a door of yours that judges every record before it is written.
@@ -92,7 +141,7 @@ A stolen signing key can redact what it owns. Another manager of the group, or a
 | `@cosys/meta`         | An SDK for MACER records: records by level, a log that is only ever appended to, merges, models, views, seals and time, with its laws as seeded property tests. No dependencies.                                                               | [jsr](https://jsr.io/@cosys/meta)         | [npm](https://www.npmjs.com/package/@cosys/meta)         |
 | `@cosys/cbor`         | Deterministic CBOR, from CBOR.js carried inside the package under its MIT licence, with types for the part the codecs use.                                                                                                                     | [jsr](https://jsr.io/@cosys/cbor)         | [npm](https://www.npmjs.com/package/@cosys/cbor)         |
 | `@cosys/prismql`      | Prisma's operations over append-only records, as typed JSON: each is access-checked, and each says whether its answer is settled or which signed commitment it waits for. For Drizzle, Prisma or any SQL driver. | [jsr](https://jsr.io/@cosys/prismql) | [npm](https://www.npmjs.com/package/@cosys/prismql) |
-| `@cosys/penlog`       | An append-only database of signed, encrypted records that syncs without a server that decides. Records can be redacted, answers say whether they can still change, and it runs on SQLite, Postgres, RocksDB or DuckDB. | [jsr](https://jsr.io/@cosys/penlog) | [npm](https://www.npmjs.com/package/@cosys/penlog) |
+| `@cosys/penlog`       | An append-only database of signed, encrypted records that syncs without a server that decides. Records can be redacted, answers say whether they can still change, and it runs on SQLite, Postgres, RocksDB or DuckDB. It comes with a tutorial. | [jsr](https://jsr.io/@cosys/penlog) | [npm](https://www.npmjs.com/package/@cosys/penlog) |
 | `@cosys/macer`        | The MACER records in TypeScript: types, CBOR codecs over `@cosys/cbor`, validity checks and JSON.                                                                                                                                              | [jsr](https://jsr.io/@cosys/macer)        | [npm](https://www.npmjs.com/package/@cosys/macer)        |
 | `@cosys/func`         | A small functional standard library: `pipe`, `Maybe`, `Result`, `List`, `Task`, monoids and groups, and their laws as code that checks them, with a tutorial. No dependencies.                                                                 | [jsr](https://jsr.io/@cosys/func)         | [npm](https://www.npmjs.com/package/@cosys/func)         |
 | `@cosys/graphoidal`   | Graphs, hypergraphs and the categories they generate, on `@cosys/func`: search, shortest paths, topological order, paths and walks, with a tutorial.                                                                                           | [jsr](https://jsr.io/@cosys/graphoidal)   | [npm](https://www.npmjs.com/package/@cosys/graphoidal)   |

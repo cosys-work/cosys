@@ -165,3 +165,18 @@ fn a_refused_record_closes_and_a_refused_erasure_is_undone_with_the_key_of_a_bac
     assert_eq!(texts(&a), ["forged"]);
     assert!(of_a.2.get(&ids[..1]).unwrap().is_empty());
 }
+
+#[test]
+fn whoever_reports_goes_by_the_report_at_once() {
+    let (p, b) = (Device::new(9).open(), Device::new(2).open());
+    let (ours, theirs) = (MemoryRemote::default(), MemoryRemote::default());
+    let forged = b.append(&[note("forged")]).unwrap();
+    level(&[&b, &p], &ours);
+    p.accept(&b.keys(&forged).unwrap()).unwrap();
+    assert_eq!(texts(&p), ["forged"]);
+    p.append(&[report(&[], &[&forged[0]])]).unwrap();
+    b.append(&[note("late")]).unwrap();
+    b.push(&theirs).unwrap();
+    assert_eq!(p.pull(&theirs, None).unwrap().waiting.len(), 1);
+    assert!(texts(&p).is_empty());
+}

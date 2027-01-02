@@ -1188,6 +1188,8 @@ export class SealedLog implements Readable {
   ): Promise<Pulled> {
     const share = (take: () => Promise<void>): Promise<void> =>
       this.inTurn(async () => {
+        // A report of a stolen key that was written here, or by another program, holds back what comes now.
+        if (this.stolen) await this.upToNow();
         try {
           await take();
         } finally {

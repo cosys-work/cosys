@@ -832,6 +832,9 @@ export class SealedLog {
     /** `between` is waited for after each share, once what came in it can be read. */
     async pullInShares(remote, place, options, between) {
         const share = (take) => this.inTurn(async () => {
+            // A report of a stolen key that was written here, or by another program, holds back what comes now.
+            if (this.stolen)
+                await this.upToNow();
             try {
                 await take();
             }
