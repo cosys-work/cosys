@@ -143,6 +143,19 @@ test('on Deno the skill comes from JSR in the version locked, siblings included'
   assert.deepEqual(without, ['@cosys/func']);
 });
 
+test('from JSR a skill brings the files it links to', async () => {
+  put('deno.lock', JSON.stringify({ jsr: { '@cosys/qr@0.3.0': {} } }));
+  const at = 'https://jsr.io/@cosys/qr/0.3.0/skills/cosys-qr/';
+  const held = {
+    [`${at}SKILL.md`]: 'See [a](references/a.md), [a again](references/a.md), [b](references/b.md) and [c](../c.md).',
+    [`${at}references/a.md`]: 'the first',
+  };
+  const fetcher = async (url) => new Response(held[url] ?? '', { status: url in held ? 200 : 404 });
+  const { skills } = await wantedSkills(root, { fetcher });
+  const { files } = skills.find((s) => s.skill === 'cosys-qr');
+  assert.deepEqual(Object.keys(files), ['SKILL.md', 'references/a.md']);
+});
+
 test('the starter is copied whole into a new folder, and never over one in use', () => {
   const folder = join(root, 'My App');
   copyStarter(folder);

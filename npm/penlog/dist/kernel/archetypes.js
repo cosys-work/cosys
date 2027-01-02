@@ -93,7 +93,12 @@ function mergeOf(shape, all, path) {
         case 'ephemeral':
             return all.at(-1);
         case 'product':
-            return byField(all, path, (name, values, at) => mergeOf(shape.parts[name], values, at));
+            return byField(all, path, (name, values, at) => {
+                const part = Object.hasOwn(shape.parts, name) ? shape.parts[name] : undefined;
+                if (!part)
+                    throw new PenError(`${at} is not a part of the archetype`);
+                return mergeOf(part, values, at);
+            });
         case 'ranked':
             return all.reduce(higher);
         default: {

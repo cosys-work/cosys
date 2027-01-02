@@ -185,6 +185,17 @@ describe('a stolen key', () => {
     expect((await texts(a)).sort()).toEqual(['early', 'late']);
   });
 
+  it('holds back what comes next on the device that reported it, before anything is read there', async () => {
+    const { p, b, epoch } = await begun();
+    const [refs] = reportOf(bo) as [Rec['refs']];
+    const [late] = (await b.say('note@1', 2, epoch, 'late')) as [string];
+    const remote = memoryRemote();
+    await b.log.push(remote);
+    await p.say(STOLEN_KEY, 3, [...refs, ...epoch]);
+    expect(await p.log.pull(remote)).toMatchObject({ taken: 0, waiting: [expect.any(String)] });
+    expect(await p.log.explain(late)).toMatchObject({ state: 'waiting' });
+  });
+
   it('is reported by a manager and by nobody else', async () => {
     const { a, b, epoch } = await begun();
     const [about] = reportOf(bo) as [Rec['refs']];

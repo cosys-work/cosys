@@ -2,8 +2,21 @@
 
 An append-only database. The kernel keeps MACER
 records in tiles that never change. User space reads them with the part of SQL that only grows, and
-with JSON, vector, array, time series and version reads. A coding agent can be pointed at
-[the skill](skills/cosys-penlog/SKILL.md).
+with JSON, vector, array, time series and version reads.
+
+- New to it? [The tutorial](tutorial/README.md) goes from a first log to what to set up before you ship, in seven short chapters.
+- Looking for a name? [Every name](skills/cosys-penlog/references/names.md) has a line that says what it is.
+- Working with a coding agent? Point it at [the skill](skills/cosys-penlog/SKILL.md), or run `npx cosyswork skills` to copy the skills of all the packages you have.
+
+| To                     | Read                                                                                                                                                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| start                  | [Write and read](#write-and-read), [Say what a record holds](#say-what-a-record-holds), [Open a folder](#open-a-folder-and-use-it), [Engines](#engines)                                                                                                       |
+| ask                    | [Other ways to read](#other-ways-to-read), [Reports](#reports), [Links](#links), [Arrays](#arrays), [Search by meaning](#search-by-meaning), [Tools for an agent](#tools-for-an-agent), [SQL](#sql), [PrismQL](#create-and-ask-with-prismql)               |
+| merge and correct      | [Merge the records of one thing](#merge-the-records-of-one-thing), [Versions that hold only what changed](#versions-that-hold-only-what-changed), [Tables of versions](#tables-of-versions)                                                                |
+| share                  | [Share](#share), [Level the devices of one person](#level-the-devices-of-one-person), [Who may write](#who-may-write), [Taking only some](#taking-only-some), [Snapshots](#snapshots), [Files](#files)                                                     |
+| keep safe, and forget  | [Redact](#redact), [Back up](#back-up), [Answer a request to erase](#answer-a-request-to-erase), [When a key is stolen](#when-a-key-is-stolen), [Which records count](#which-records-count), [Limits](#limits)                                             |
+| use it from Rust       | [In Rust](#in-rust)                                                                                                                                                                                                                                        |
+| come from 1.3.3        | [From 1.3.3 to 1.4.0](#from-133-to-140)                                                                                                                                                                                                                    |
 
 The `ts` examples below are one program, and this repository's tests run it. The comments show the
 parts of each answer that matter.
@@ -1051,6 +1064,7 @@ await sql.ask('select item, price from offers where not sold', { asHeld: true })
 ```
 
 A later record can change a row, so a question of such a table is asked `asHeld`, or `under` a close, where it is exact.
+A `product` names every field that the records have. A question over a record that `merged` does not fit fails, and the error names the field.
 
 ### Views
 
@@ -1550,7 +1564,7 @@ An error from `name()` is not "none chosen". Show it, and do not open the first 
 
 ## From 1.3.3 to 1.4.0
 
-A log is stored as before: 1.3.3 and 1.4.0 open each other's logs. Nothing was removed from the API. New are:
+A log is stored as before: 1.3.3 and 1.4.0 open each other's logs. Nothing was removed from the API. A SQL table whose `merged` does not fit a record now fails with an error that names the field. New are:
 
 - **Stolen keys and lost devices.** `StolenKeys` and `reportOf` report a key, and `devicesOf` gives each device of a person a key of its own.
 - **`Backup`,** which keeps the keys with the log, `folderKeeper` for a folder, and `receiptOf` for a request to erase.
@@ -1586,7 +1600,7 @@ A device counts a stolen key's later records until the report reaches it, and a 
 | `@cosys/meta`         | An SDK for MACER records: records by level, a log that is only ever appended to, merges, models, views, seals and time, with its laws as seeded property tests. No dependencies.                                                               | [jsr](https://jsr.io/@cosys/meta)         | [npm](https://www.npmjs.com/package/@cosys/meta)         |
 | `@cosys/cbor`         | Deterministic CBOR, from CBOR.js carried inside the package under its MIT licence, with types for the part the codecs use.                                                                                                                     | [jsr](https://jsr.io/@cosys/cbor)         | [npm](https://www.npmjs.com/package/@cosys/cbor)         |
 | `@cosys/prismql`      | Prisma's operations over append-only records, as typed JSON: each is access-checked, and each says whether its answer is settled or which signed commitment it waits for. For Drizzle, Prisma or any SQL driver. | [jsr](https://jsr.io/@cosys/prismql) | [npm](https://www.npmjs.com/package/@cosys/prismql) |
-| `@cosys/penlog`       | An append-only database of signed, encrypted records that syncs without a server that decides. Records can be redacted, answers say whether they can still change, and it runs on SQLite, Postgres, RocksDB or DuckDB. | [jsr](https://jsr.io/@cosys/penlog) | [npm](https://www.npmjs.com/package/@cosys/penlog) |
+| `@cosys/penlog`       | An append-only database of signed, encrypted records that syncs without a server that decides. Records can be redacted, answers say whether they can still change, and it runs on SQLite, Postgres, RocksDB or DuckDB. It comes with a tutorial. | [jsr](https://jsr.io/@cosys/penlog) | [npm](https://www.npmjs.com/package/@cosys/penlog) |
 | `@cosys/macer`        | The MACER records in TypeScript: types, CBOR codecs over `@cosys/cbor`, validity checks and JSON.                                                                                                                                              | [jsr](https://jsr.io/@cosys/macer)        | [npm](https://www.npmjs.com/package/@cosys/macer)        |
 | `@cosys/func`         | A small functional standard library: `pipe`, `Maybe`, `Result`, `List`, `Task`, monoids and groups, and their laws as code that checks them, with a tutorial. No dependencies.                                                                 | [jsr](https://jsr.io/@cosys/func)         | [npm](https://www.npmjs.com/package/@cosys/func)         |
 | `@cosys/graphoidal`   | Graphs, hypergraphs and the categories they generate, on `@cosys/func`: search, shortest paths, topological order, paths and walks, with a tutorial.                                                                                           | [jsr](https://jsr.io/@cosys/graphoidal)   | [npm](https://www.npmjs.com/package/@cosys/graphoidal)   |

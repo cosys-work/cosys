@@ -6,7 +6,7 @@
 
 import { parseArchetype, PenError, type Archetype } from '@cosys/meta';
 
-import { carriesOn, inAnyOrder, mergedBy } from '../kernel/archetypes';
+import { carriesOn, inAnyOrder, mergedBy, misfit } from '../kernel/archetypes';
 import type { Part } from '../kernel/log';
 import type { Tile } from '../kernel/tile';
 import { valueAt } from '../kernel/tile';
@@ -112,6 +112,11 @@ export class Values {
     // A record can stand in two tiles, and counts once.
     const once = some.filter((x, i) => i === 0 || x.id !== some[i - 1]?.id);
     const bodies = once.map(({ tile, at }) => tile.body(at));
+    // The table names the archetype and not the kind, so no door has held these bodies to it.
+    for (const body of bodies) {
+      const why = misfit(this.archetype, body);
+      if (why !== null) throw new PenError(`${this.table.concept} cannot be merged so: ${why}`);
+    }
     const value = mergedBy(this.archetype, had ? [had.value, ...bodies] : bodies);
     const row = Object.values(this.table.columns).map(({ path, type }) =>
       shown(path === '@entity' ? entity : valueAt(value, path), type),

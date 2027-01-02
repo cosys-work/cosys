@@ -36,10 +36,21 @@ function filesIn(folder) {
 }
 
 async function fromJsr({ name, skill }, version, fetcher) {
-  const response = await fetcher(`${JSR}/${name}/${version}/skills/${skill}/SKILL.md`);
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`${response.status} from ${JSR} for ${name}@${version}`);
-  return { 'SKILL.md': await response.text() };
+  const read = async (path) => {
+    const response = await fetcher(`${JSR}/${name}/${version}/skills/${skill}/${path}`);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`${response.status} from ${JSR} for ${name}@${version}`);
+    return response.text();
+  };
+  const text = await read('SKILL.md');
+  if (text === null) return null;
+  // What a skill keeps beside its SKILL.md, by the links in it.
+  const beside = [...new Set([...text.matchAll(/\]\((references\/[\w-]+\.md)\)/g)].map((m) => m[1]))];
+  const texts = await Promise.all(beside.map(read));
+  return {
+    'SKILL.md': text,
+    ...Object.fromEntries(beside.flatMap((path, n) => (texts[n] === null ? [] : [[path, texts[n]]]))),
+  };
 }
 
 /**

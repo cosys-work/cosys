@@ -52,6 +52,7 @@
     "dist",
     "src",
     "skills",
+    "tutorial",
     "README.md"
   ],
   "publishConfig": {

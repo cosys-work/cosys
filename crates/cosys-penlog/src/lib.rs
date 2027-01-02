@@ -170,3 +170,8 @@ pub use vault::{Keys, MemoryVault, Vault, VaultError};
 pub use versions::{VersionedTable, VersionedTables};
 pub use views::View;
 pub use words::{parse_words, Found, Words};
+
+/// The examples in the README are run with those here.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct Readme;
