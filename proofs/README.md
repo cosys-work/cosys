@@ -27,7 +27,7 @@ There are three libraries. `CosysCore` uses core Lean only:
 | File | Results |
 | --- | --- |
 | `CosysCalco/Mealy.lean` | Boxes as Mealy machines, collaborations over a stream of events, congruence of bisimilarity |
-| `CosysCalco/Order.lean` | Monotone boxes and the receive rule, read in any order; order independence with finitely many units, with unboundedly many units, and for chains, with `Out` read through finite subsets; outside inputs, and a pairing that forms inside a run; growing wiring; no global quiescence; a non-monotone condition from any point of a run; rounds |
+| `CosysCalco/Order.lean` | Monotone boxes and the receive rule, read in any order; order independence with finitely many units, with unboundedly many units, and for chains, with `Out` read through finite subsets; outside inputs, and a pairing that forms inside a run; growing wiring; no global quiescence; a non-monotone condition from any point of a run; rounds; the stable point, up to which any fold of the rows in the order of their stamps is the same on every computer and final |
 | `CosysCalco/Claims.lean` | Grades of records, claim types with accountable keys, acceptance, reserved claims, placement of agents, and the decision procedure run on an example |
 | `CosysCalco/Grades.lean` | The lattice of grades, provenance as `PosBool`, acceptance as its universal property |
 
