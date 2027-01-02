@@ -240,6 +240,8 @@ fn string_or_seq<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
+    /// Connections held before a new one is refused as `full` (`crate::room`). Absent, never full.
+    pub full_at: Option<usize>,
     pub accept_conn_limit: Option<f64>,
     pub accept_conn_burst: Option<usize>,
     pub client: Option<ClientLimits>,
@@ -580,7 +582,11 @@ pub async fn server_config(
     relay_config.tls = tls;
     relay_config.limits = limits(&config.limits)?;
     relay_config.key_cache_capacity = config.key_cache_capacity;
-    relay_config.access = access;
+    relay_config.access = match config.limits.as_ref().and_then(|limits| limits.full_at) {
+        None => access,
+        Some(0) => return Err("[limits] full_at of 0 would refuse everyone".into()),
+        Some(full_at) => Arc::new(crate::room::Room::new(access, full_at)),
+    };
 
     let mut server = relay::ServerConfig::default();
     server.relay = Some(relay_config);
@@ -591,6 +597,16 @@ pub async fn server_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_relay_that_is_always_full_does_not_start() {
+        let start = |text: &str| {
+            let config = Config::parse(text).expect("parses");
+            async move { server_config(&config, true, Arc::new(relay::AllowAll)).await.map(|_| ()) }
+        };
+        assert_eq!(start("[limits]\nfull_at = 9").await, Ok(()));
+        assert!(start("[limits]\nfull_at = 0").await.unwrap_err().contains("refuse everyone"));
+    }
 
     #[test]
     fn the_operations_doc_config_parses() {

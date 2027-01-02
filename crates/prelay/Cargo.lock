@@ -1902,6 +1902,7 @@ dependencies = [
  "iroh-base",
  "iroh-dns",
  "iroh-relay",
+ "n0-future",
  "ring",
  "rustls",
  "rustls-pki-types",

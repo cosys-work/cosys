@@ -18,6 +18,7 @@ include = ["src/**/*.rs", "tests/**/*.rs", "Cargo.toml", "Cargo.lock", "README.m
 [dependencies]
 # Pinned exactly: the phone's crate (`packages/peer-iroh`) is built against iroh 1.2.0, and the
 # relay protocol is the one thing both ends must agree on.
+iroh-base = "=1.2.0"
 iroh-relay = { version = "=1.2.0", default-features = false, features = ["server", "tls-ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "fs", "net", "time", "sync"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
@@ -38,8 +39,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
+n0-future = "0.3"
 # The relay client the phone uses, for the end-to-end gate test. Test-only.
-iroh-base = "=1.2.0"
 iroh-dns = "1"
 
 [profile.release]

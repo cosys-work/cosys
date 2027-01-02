@@ -86,6 +86,31 @@ This check keeps out strangers. It does not prove the caller is an unmodified co
 
 `[access] mode` is `"app-only"` (the default) or `"everyone"`, which admits any caller and logs a warning at start. Use `"everyone"` only for a development relay on a LAN. In `app-only` mode the relay will not start without keys.
 
+## Several relays
+
+Relays do not talk to each other, and a load balancer in front of them would send two devices to different relays, where they cannot meet. So each device holds its own list, which can change at any time, and chooses among them. A relay's part is to say when it is full:
+
+```toml
+[limits]
+full_at = 5000    # connections held before a new one is refused
+```
+
+Past it, a new connection is refused with the reason `full`, and a device on `piroh` goes to its next relay. Nobody already connected is dropped. The relay needs to know nothing about the others.
+
+## A relay inside an app
+
+An app can be the relay for its person's paired devices while it runs:
+
+```rust
+use prelay::paired::PairedRelay;
+
+async fn relay_for(devices: Vec<String>) -> Result<PairedRelay, String> {
+    PairedRelay::start(([0, 0, 0, 0], 0).into(), devices).await
+}
+```
+
+It admits those endpoint ids and nobody else, with no token, because the handshake proves the id. `set` changes the list, and a device taken off it is cut off at once. `stop`, or dropping it, ends the relay, and nothing is kept. It listens over plain HTTP: what passes between two devices is encrypted end to end, but the network can see which devices connect. Others reach it only where the computer can be reached: on the same network, at a public address or through a forwarded port.
+
 ## The relay pass (Play Integrity)
 
 `[access] accept`, or `TAPP_RELAY_ACCEPT`, chooses which tokens the relay takes: `"derived-token"` (the default, the check above), `"play-integrity"` (relay passes only), or `"both"` (either, for a migration). Under `play-integrity` or `both` the relay serves two routes on a listener of its own (`[access] listen_addr`, `[::]:8443` by default), with the relay's certificate:
@@ -120,7 +145,7 @@ The QUIC address-discovery port (UDP 7842), which tells a caller its own public 
 
 ## The library
 
-The binary is a thin layer over four modules, which you can use to embed the relay or its checks in your own server:
+The binary is a thin layer over these modules, which you can use to embed the relay or its checks in your own server:
 
 | Module      | What it holds                                                                                                                                                        |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -128,6 +153,8 @@ The binary is a thin layer over four modules, which you can use to embed the rel
 | `config`    | `Config`, the TOML file, plus the functions that turn it into an `iroh-relay` server config, the access control and the access routes' TLS.                          |
 | `http`      | `AccessService`, the two access routes, with their rate limiter and connection limits, and `serve`.                                                                  |
 | `integrity` | `IntegrityKeys` (open and verify a Play Integrity token), `VerdictRules` and `judge`.                                                                                |
+| `room` | `Room`: refusing new devices when the relay is full. |
+| `paired` | `PairedRelay`: a relay inside an app, for its paired devices. |
 
 ## Tests
 
