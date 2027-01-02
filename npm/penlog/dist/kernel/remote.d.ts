@@ -8,6 +8,7 @@
  * @module
  */
 import type { Takes } from './interest.js';
+import type { Keeper } from './mailbox.js';
 /** What came to a source after a point in it. */
 export interface Tail {
     /** In the order they came to the source, if it keeps one. A pull starts with the last. */
@@ -23,6 +24,8 @@ export interface Tail {
 export interface TileSource {
     /** The name a tile is kept under. */
     nameOf(tile: string): string;
+    /** Whether a tile may be under this name, for a source that has more than one for it. */
+    mayName?(tile: string, name: string): boolean;
     list(): Promise<string[]>;
     /** The bytes under a name, or `null`. What they claim to be is checked by the log that takes them. */
     get(name: string): Promise<Uint8Array | null>;
@@ -49,16 +52,39 @@ export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 /** A remote in memory, for tests and for devices that run in one program. */
 export declare function memoryRemote(): Remote;
 /** A CouchDB database, by its URL. Each tile is a document with one attachment. */
-export declare function couchRemote(options: {
+export declare const couchRemote: (options: {
     readonly fetch: Fetch;
     readonly url: string;
-}): Remote;
+}) => Remote;
+/** The same database as a mailbox, for `SealedLog.sync`. */
+export declare function couchKeeper(options: {
+    readonly fetch: Fetch;
+    readonly url: string;
+}): Keeper;
 /** A bucket on S3 or a store that speaks it. `url` is the bucket's, and `fetch` signs the request. */
-export declare function s3Remote(options: {
+export declare const s3Remote: (options: {
     readonly fetch: Fetch;
     readonly url: string;
     readonly prefix?: string;
-}): Remote;
+}) => Remote;
+/**
+ * The same bucket as a mailbox, for `SealedLog.sync`. A bucket that keeps old versions keeps removed key sheets too, still
+ * sealed.
+ */
+export declare function s3Keeper(options: {
+    readonly fetch: Fetch;
+    readonly url: string;
+    readonly prefix?: string;
+}): Keeper;
+/** Seals bytes so that every device gives the same content the same name and the same bytes. */
+export interface Cover {
+    readonly nameOf: (content: string) => string;
+    readonly seal: (name: string, bytes: Uint8Array) => Uint8Array;
+    /** `null` for what was not sealed under this key and name. */
+    readonly open: (name: string, sealed: Uint8Array) => Uint8Array | null;
+}
+/** The nonce follows from the name, and the name from the content, so no nonce is used for two contents. */
+export declare function coverOf(key: Uint8Array, [a, b, c]: readonly [string, string, string]): Cover;
 /**
  * A remote whose keeper reads neither the tiles nor their content names: it sees how many there are,
  * how large each is and when it came. The nonce follows from the tile's name under a key of its own,

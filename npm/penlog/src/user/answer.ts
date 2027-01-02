@@ -8,13 +8,13 @@
 import type { HeldCut } from '@cosys/prismql';
 
 import { cluesOf } from '../kernel/filter';
-import { closedRows, type Lost, type Part, type Readable } from '../kernel/log';
+import { closedRows, SUPERSEDES, type Lost, type Part, type Readable } from '../kernel/log';
 import type { Tile } from '../kernel/tile';
-import { proposed } from './lookup';
+import { proposed } from '../kernel/lookup';
 import { matches, type Json } from './json';
 import { cutOf, lostIn, only, type RowsOf } from './table';
 
-export const SUPERSEDES = 'supersedes';
+export { SUPERSEDES };
 
 /** An answer that no later record takes back. More may be added to it. */
 export interface Settled<T> extends Lost {

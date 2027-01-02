@@ -22,7 +22,8 @@
 //
 // It needs the packages' dependencies, with the TypeScript the copies are compiled with:
 //   npm install --no-save --no-package-lock --ignore-scripts typescript@6.0.3 @types/node@24 \
-//     zod@4 @noble/ciphers@2.4.0 @noble/curves@2.4.0 @noble/hashes@2.4.0 shamir-secret-sharing@0.0.4
+//     zod@4 @noble/ciphers@2.4.0 @noble/curves@2.4.0 @noble/hashes@2.4.0 shamir-secret-sharing@0.0.4 \
+//     drizzle-orm@0.45.2
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,

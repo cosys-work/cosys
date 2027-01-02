@@ -29,7 +29,7 @@ const isObj = (x: unknown): x is Record<string, unknown> =>
 type Path = readonly (string | number)[];
 
 /** The narrowest kind that holds every number exactly, or `null` for a list that has something else in it. */
-function kindOf(xs: readonly unknown[]): CellKind | null {
+export function kindOf(xs: readonly unknown[]): CellKind | null {
   let [low, high, whole, single] = [0, 0, true, true];
   for (const x of xs) {
     if (typeof x !== 'number') return null;

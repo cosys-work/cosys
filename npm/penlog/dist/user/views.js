@@ -13,6 +13,7 @@
  * @module
  */
 import { PenError } from '@cosys/meta';
+import { proposed } from '../kernel/lookup.js';
 import { blockCells, isBlock } from './blocks.js';
 import { eachNumber } from './series.js';
 import { cellsOf } from './shape.js';
@@ -221,6 +222,9 @@ pieces) {
     // Its rows are taken back by a later version, and nothing in a row says so.
     if (latest !== undefined)
         throw new PenError(`${latest} shows latest versions only, and cannot be a concept`);
+    const merged = Object.keys(views).find((n) => views[n]?.merged !== undefined);
+    if (merged !== undefined)
+        throw new PenError(`${merged} shows what records come to, and cannot be a concept`);
     return {
         ...(store.signs && { signs: store.signs }),
         ...(store.mark && { mark: store.mark }),
@@ -246,7 +250,10 @@ pieces) {
                     : ((s.entities && (await log.partsAbout?.(view.concept, s.entities))) ??
                         (await log.parts([view.concept])));
                 await brought(parts, view.each, pieces);
-                for (const { tile, rows } of parts) {
+                const about = from || !s.entities ? null : new Set(s.entities);
+                for (const part of parts) {
+                    const { tile } = part;
+                    const rows = proposed(part, [], about);
                     const all = rowsOfEach(tile, view.each);
                     const cells = Object.entries(view.columns).map(([n, c]) => [n, all.cell(c)]);
                     for (const at of rows)

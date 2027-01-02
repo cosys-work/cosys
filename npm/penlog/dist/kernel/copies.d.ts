@@ -8,7 +8,7 @@
  *
  * | key | holds |
  * | --- | --- |
- * | `k/<tile>/<shape>/<state>` | that a copy may have been made of a tile, in that state of its records |
+ * | `k/<tile>/<shape>/<state>` | that a copy may have been made of a tile, in that state of its records, and what it leans on |
  * | `i/<tile>` | which records the tile may hold (`filter.ts`) |
  * | `c/<hash of the key>` | the copy, encrypted |
  * | `f/<hash of the key>` | which values and entities it may hold, encrypted |
@@ -24,6 +24,15 @@ import type { Vault } from './vault.js';
 export interface Copy {
     readonly bytes: Uint8Array;
     readonly redacted: readonly number[];
+    readonly leans?: Leans;
+}
+/**
+ * What the copy of a tile took from other tiles, when some of its records hold only what changed (`wholes.ts`). It holds what those
+ * records say too, so it goes when one of them is closed.
+ */
+export interface Leans {
+    /** The records in other tiles that its own were made from. */
+    readonly from: readonly string[];
 }
 /** What a reader looks for. A tile without it can be left out. */
 export interface Sought {
@@ -57,8 +66,8 @@ export declare class Copies {
         readonly entity: string;
         readonly body: unknown;
     }>): Promise<void>;
-    /** The tiles with copies that may hold one of these records, and what those copies are called. */
-    holding(ids: ReadonlySet<string>): Promise<Map<string, readonly string[]>>;
+    /** The tiles with copies that may hold one of these records, and what those copies are called and lean on. */
+    holding(ids: ReadonlySet<string>): Promise<Map<string, ReadonlyMap<string, Leans | undefined>>>;
     /** Destroys the keys of these copies. What is left of them opens for nobody. */
     destroy(tile: string, names: readonly string[]): Promise<void>;
     forget(): void;

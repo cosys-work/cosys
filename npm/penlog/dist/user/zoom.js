@@ -45,12 +45,18 @@ export function shrunk(x, by, shown = 'mean') {
             data[i] = data[i] / known[i];
     return { shape, data };
 }
+/** Writes at a path. A name that every object already has would lead out of the body, so such a path is refused. */
 const inside = (path, value, body) => {
     const keys = path.split('.');
     const last = keys.pop();
     let at = body;
-    for (const k of keys)
+    for (const k of keys) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype')
+            throw new Error(`"${path}" cannot be written: "${k}" is a name that every object has`);
         at = (at[k] ??= {});
+    }
+    if (last === '__proto__')
+        throw new Error(`"${path}" cannot be written: "${last}" is a name that every object has`);
     at[last] = value;
 };
 /**

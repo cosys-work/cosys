@@ -11,7 +11,15 @@ import {
 } from '@cosys/prismql';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { memoryEngine, memoryRemote, memoryVault, PenLog, signerOf } from '../../src/index.ts';
+import {
+  flatFrontier,
+  heads,
+  memoryEngine,
+  memoryRemote,
+  memoryVault,
+  PenLog,
+  signerOf,
+} from '../../src/index.ts';
 
 const ana = signerOf(generateSigningKey());
 const bina = signerOf(generateSigningKey());
@@ -301,5 +309,110 @@ describe('writing through PrismQL', () => {
     );
     expect((await q.reading.delete({ where: { id: b }, request: all.id })).kind).toBe('effect');
     expect(await live(q)).toEqual([3, 4]);
+  });
+});
+
+describe('the latest version', () => {
+  const ref = (role: string, target: string) => ({ role, target });
+  const latestOf = async (log: any, entity: string): Promise<string[]> => {
+    const { value } = await heads(log, { concept: 'reading@1', entity });
+    return value.map((r) => r.id).sort();
+  };
+
+  it('is not one that was deleted, nor the record that deleted it', async () => {
+    const log = await sealed();
+    const first = await add(log, reading(1));
+    const second = await add(log, reading(2, 'house:1', [ref('supersedes', first)]));
+    const written = now;
+    await add(log, ending(second, await add(log, request([second]))));
+    // The version before it does not come back.
+    expect(await latestOf(log, 'house:1')).toEqual([]);
+    const { value } = await flatFrontier(log, { concept: 'reading@1' });
+    expect(value.rows).toEqual([]);
+    const third = await add(log, reading(3));
+    expect(await latestOf(log, 'house:1')).toEqual([third]);
+    // Before that was asked for, the second was in force.
+    const then = { concept: 'reading@1', entity: 'house:1', asOf: written };
+    expect((await heads(log, then)).value.map((x) => x.id)).toEqual([second]);
+  });
+
+  it('is in force until the request is there, and says what it was read from', async () => {
+    const log = await plain();
+    const own = (id: string, draft: object) => log.append([{ ...draft, id, author: 'ana' }]);
+    await own('reading', reading(1));
+    const asks = request(['reading']);
+    await own('ending', ending('reading', 'request'));
+    const waiting = await heads(log, { concept: 'reading@1', entity: 'house:1' });
+    expect(waiting.value.map((x) => x.id)).toEqual(['reading']);
+    await own('request', asks);
+    const done = await heads(log, { concept: 'reading@1', entity: 'house:1' });
+    expect(done.value).toEqual([]);
+    expect(done.cut.digest).not.toBe(waiting.cut.digest);
+  });
+
+  it('stays when the deletion is about another entity, or its request asks for two things at once', async () => {
+    const log = await sealed();
+    const id = await add(log, reading(1));
+    const request1 = await add(log, request([id]));
+    await add(log, ending(id, request1, 'house:2'));
+    await add(log, ending(id, await add(log, request([id, '*']))));
+    expect(await latestOf(log, 'house:1')).toEqual([id]);
+    expect(await live(db(log))).toEqual([1]);
+    const { value } = await flatFrontier(log, { concept: 'reading@1' });
+    expect(value.rows.map((x) => x[1])).toEqual([id]);
+    await add(log, ending(id, request1));
+    expect(await latestOf(log, 'house:1')).toEqual([]);
+  });
+
+  it('names the request among what a flat table was read from', async () => {
+    const log = await sealed();
+    const id = await add(log, reading(1));
+    const before = await flatFrontier(log, { concept: 'reading@1' });
+    await add(log, request([id]));
+    const after = await flatFrontier(log, { concept: 'reading@1' });
+    expect(after.value).toEqual(before.value);
+    expect(after.cut.digest).not.toBe(before.cut.digest);
+  });
+
+  it('is what PrismQL says it is, whatever was written', async () => {
+    let seed = 7;
+    const below = (n: number): number => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      return (seed >> 8) % n;
+    };
+    let deleted = 0;
+    for (let run = 0; run < 12; run++) {
+      const log = await sealed();
+      const ids: { id: string; entity: string }[] = [];
+      const requests: string[] = [];
+      const some = () => ids[below(ids.length)] as { id: string; entity: string };
+      for (let step = 0; step < 40; step++) {
+        const entity = `house:${below(3)}`;
+        const own = ids.filter((x) => x.entity === entity);
+        const what = ids.length < 3 ? 0 : below(8);
+        if (what < 3) {
+          const old = own.length > 0 && below(2) ? own[below(own.length)] : undefined;
+          const refs = old ? [ref('supersedes', old.id)] : [];
+          ids.push({ id: await add(log, reading(step, entity, refs)), entity });
+        } else if (what < 5) {
+          const asks = [['*'], [some().id], [some().id, '*'], []][below(4)] as string[];
+          requests.push(await add(log, request(asks, entity)));
+        } else if (what < 7 && requests.length > 0) {
+          const old = some();
+          const answers = requests[below(requests.length)] as string;
+          await add(log, ending(old.id, answers, below(5) ? old.entity : entity));
+        } else if (below(3) === 0)
+          await close(log, below(2) ? some().id : (requests[0] ?? some().id));
+      }
+      const found = await read(db(log));
+      if (found.kind !== 'response') throw new Error(JSON.stringify(found));
+      const theirs = found.value.map((x: any) => x.id).sort();
+      const ours = await Promise.all([0, 1, 2].map((n) => latestOf(log, `house:${n}`)));
+      expect(ours.flat().sort(), `run ${run}`).toEqual(theirs);
+      const { value } = await flatFrontier(log, { concept: 'reading@1', frontier: 'tips' });
+      expect(value.rows.map((x) => x[1]).sort(), `run ${run}`).toEqual(theirs);
+      deleted += ids.length - theirs.length;
+    }
+    expect(deleted).toBeGreaterThan(40);
   });
 });

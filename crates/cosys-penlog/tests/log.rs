@@ -587,6 +587,12 @@ impl Vault for Fused<Arc<MemoryVault>> {
     fn destroy(&self, ids: &[String]) -> Result<(), VaultError> {
         self.1.run(|| self.0.destroy(ids), || VaultError::Store(cut()))
     }
+    fn note(&self, name: &str) -> Result<Option<Vec<u8>>, VaultError> {
+        self.0.note(name)
+    }
+    fn set_note(&self, name: &str, note: &[u8]) -> Result<(), VaultError> {
+        self.1.run(|| self.0.set_note(name, note), || VaultError::Store(cut()))
+    }
 }
 impl Projection for Fused<&mut Screens> {
     fn at(&self) -> Result<u64, String> {
@@ -602,26 +608,32 @@ impl Projection for Fused<&mut Screens> {
 fn a_stop_between_any_two_steps_loses_nothing_that_was_saved_and_brings_nothing_back() {
     for did_its_work in [false, true] {
         for steps in 1.. {
-            assert!(steps < 60, "the work never came to an end");
+            assert!(steps < 120, "the work never came to an end");
             let (engine, vault) = (Arc::new(MemoryEngine::default()), Arc::new(MemoryVault::default()));
             let mut screens = Screens::new(Connection::open_in_memory().unwrap());
             let fuse = Fuse(Arc::new(AtomicUsize::new(steps)), did_its_work);
             let (mut saved, mut asked_to_erase, mut old) = (BTreeSet::new(), None, None);
             let mut work = || -> Result<(), LogError> {
-                let parts = Parts {
+                let parts = || Parts {
                     engine: Box::new(Fused(engine.clone(), fuse.clone())),
                     vault: Box::new(Fused(vault.clone(), fuse.clone())),
                     door: Box::new(Open),
                     signer: Some(Box::new(signer(ANA))),
                     interest: None,
                 };
-                let l = Log::open(parts)?;
+                let l = Log::open(parts())?;
                 let made = l.append(&[draft(1), draft(2)])?;
                 saved.extend(made.iter().cloned());
+                // Closed and opened, it goes on from what it noted in the vault.
+                drop(l);
+                let l = Log::open(parts())?;
                 l.follow(&mut Fused(&mut screens, fuse.clone()))?;
                 old = Some(l.keys(&made[..1])?);
                 asked_to_erase = Some(made[0].clone());
                 l.redact(&made[..1], 3)?;
+                l.settle()?;
+                drop(l);
+                let l = Log::open(parts())?;
                 l.follow(&mut Fused(&mut screens, fuse.clone()))?;
                 saved.extend(l.append(&[draft(4)])?);
                 l.follow(&mut Fused(&mut screens, fuse.clone()))?;
@@ -659,6 +671,51 @@ fn a_stop_between_any_two_steps_loses_nothing_that_was_saved_and_brings_nothing_
             }
         }
     }
+}
+
+/// A backup brings back a vault as it was before a redaction, or a log as it was before a record came. Either way what the
+/// vault noted is not taken for more than it says.
+#[test]
+fn a_vault_or_a_log_that_is_put_back_is_settled_when_it_is_opened() {
+    let (key, at) = (Key::from_bytes([7; 32]), tempfile::tempdir().unwrap());
+    let path = |name: &str| at.path().join(name);
+    let open = |log: &str, vault: &str| {
+        let parts = Parts {
+            engine: Box::new(SqlEngine::open(&path(log), &key).unwrap()),
+            vault: Box::new(SqlVault::open(&path(vault), &key).unwrap()),
+            door: Box::new(Open),
+            signer: Some(Box::new(signer(ANA))),
+            interest: None,
+        };
+        Log::open(parts).unwrap()
+    };
+    let copy = |from: &str, to: &str| assert!(std::fs::copy(path(from), path(to)).unwrap() > 0);
+    let l = open("log", "vault");
+    let made = l.append(&[draft(1), draft(2), draft(3)]).unwrap();
+    l.redact(&made[..1], 4).unwrap();
+    drop(l);
+    copy("vault", "vault before");
+    copy("log", "log before");
+    let l = open("log", "vault");
+    let names = names_of(signer(ANA).author(), &l.keys(&made[1..2]).unwrap());
+    l.redact(&made[1..2], 5).unwrap();
+    drop(l);
+    let held = |vault: &str| SqlVault::open(&path(vault), &key).unwrap().get(&names).unwrap().len();
+    assert_eq!((held("vault"), held("vault before")), (0, 1));
+    // The old vault with the log as it is now.
+    drop(open("log", "vault before"));
+    assert_eq!(held("vault before"), 0);
+    // The vault as it is now with the old log, where the second redaction is not known. What it took stays gone.
+    let l = open("log before", "vault");
+    assert_eq!(l.keys(&made).unwrap().into_keys().collect::<Vec<_>>(), made[2..]);
+    l.redact(&made[2..], 6).unwrap();
+    drop(l);
+    // And with another log, whose points are not in the note.
+    let l = open("another log", "vault");
+    let other = l.append(&[draft(8)]).unwrap();
+    assert_eq!(open_rows(&l).into_keys().collect::<Vec<_>>(), other);
+    drop(l);
+    assert!(open("log", "vault").keys(&made).unwrap().is_empty());
 }
 
 #[test]

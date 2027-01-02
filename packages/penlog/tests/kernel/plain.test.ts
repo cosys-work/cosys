@@ -102,7 +102,11 @@ describe('a kind that is written open', () => {
     );
     const refs = [{ role: 'made-from', target: other }];
     const [made = ''] = await log.append([draft(price, { text: 'c' }, 3, refs)]);
-    expect(await log.redact([other], { stamp: 4 })).toEqual({ moved: [other], left: [made] });
+    expect(await log.redact([other], { stamp: 4 })).toEqual({
+      moved: [other],
+      left: [made],
+      kept: [],
+    });
     expect((await log.scan({ ids: [made] }))[0]?.body).toEqual({ text: 'c' });
   });
 

@@ -5,16 +5,20 @@
  */
 import { PenError } from '@cosys/meta';
 import { among, rowsIn, settled } from './answer.js';
-import { heads, versions } from './modes.js';
+import { versions } from './modes.js';
+import { newestOf } from './newest.js';
 const inOrder = (a, b) => a.stamp - b.stamp || (a.id < b.id ? -1 : 1);
 /**
  * The records of a kind in a log that was opened with it (`kindsOf`). The door read each body with the kind's schema, so
  * none is checked again. A kind with `delete` is read through `@cosys/prismql`, which knows what was ended.
  */
 export function records(log, kind) {
-    const { concept } = kind;
+    const { concept, archetype } = kind;
     if (kind.delete)
         throw new PenError(`${concept} has records that end others, which records() would show: read it with @cosys/prismql`);
+    if (kind.diffs)
+        throw new PenError(`${concept} has records that hold only what changed: use diffRecords()`);
+    const newest = newestOf(log);
     const typed = (found) => [...found].sort(inOrder);
     const opened = (parts) => typed([...rowsIn(parts)].map(([tile, at]) => tile.record(at)));
     /** Reads again when the log moved on meanwhile, so that an answer is of one point. */
@@ -26,10 +30,21 @@ export function records(log, kind) {
                 return { found, point, era };
         }
     };
-    const latest = async (entity) => {
-        const { found, point } = await atOnePoint(() => heads(log, { concept, entity }));
-        const all = typed(found.value).reverse();
-        return { ...found, value: all[0] ?? null, others: all.slice(1), point };
+    const shown = (found, lost, point) => {
+        const all = typed(found).reverse();
+        const { redacted, moved } = lost;
+        const [value = null, ...others] = all;
+        return { standing: 'as-held', value, others, redacted, moved, point };
+    };
+    const latest = async (entity, { at, asOf } = {}) => {
+        if (at !== undefined && asOf !== undefined)
+            throw new PenError('latest() takes a point (at) or a stamp (asOf), and not both');
+        if (at !== undefined) {
+            const then = await newest.asOf(concept, entity, at);
+            return shown(then.value, then, at);
+        }
+        const { found, point } = await atOnePoint(() => asOf === undefined ? newest.of(concept, entity) : newest.stamped(concept, entity, asOf));
+        return shown(found.value, found, point);
     };
     const addAll = (ds) => log.append(ds.map(kind.draft));
     const add = async (d) => (await addAll([d]))[0];
@@ -37,8 +52,25 @@ export function records(log, kind) {
         add,
         addAll,
         latest,
+        latestSince: async (after) => {
+            const { point, entities, closed, lost } = await newest.since(concept, after);
+            const now = [...entities].map(([entity, all]) => [entity, shown(all, lost, point)]);
+            return { point, entities: new Map(now), closed };
+        },
+        value: async (entity) => {
+            if (!archetype)
+                throw new PenError(`${concept} does not say how its records merge: give its kind an archetype`);
+            if (archetype._tag === 'versioned') {
+                const { value, ...rest } = await latest(entity);
+                return { ...rest, value: (value?.body ?? null) };
+            }
+            const { value, ...rest } = await newest.merged(concept, entity, archetype);
+            return { ...rest, standing: 'as-held', value: value, others: [] };
+        },
         replace: async (d) => {
-            const { value } = await heads(log, { concept, entity: d.entity });
+            if (archetype && archetype._tag !== 'versioned')
+                throw new PenError(`${concept} has no versions, so there is none to replace: add a record, or give its kind the archetype versioned`);
+            const { value } = await newest.of(concept, d.entity);
             const old = value.map((r) => ({ role: 'supersedes', target: r.id }));
             return add({ ...d, refs: [...(d.refs ?? []), ...old] });
         },

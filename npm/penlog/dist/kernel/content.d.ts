@@ -11,6 +11,9 @@
  *
  * @module
  */
+import { type CellKind } from './tile.js';
+/** The narrowest kind that holds every number exactly, or `null` for a list that has something else in it. */
+export declare function kindOf(xs: readonly unknown[]): CellKind | null;
 /** The bytes to seal. The body is one that a tile holds: finite numbers, and keys in order. */
 export declare function contentBytes(entity: string, body: unknown): Uint8Array;
 /** What was sealed, or a `PenError` when it is not in this form. */

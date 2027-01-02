@@ -130,8 +130,13 @@ only what its own `signer` wrote, until you pass a `door` that lets others in. I
 `records(log, Reading)` then has what a screen needs, with the types of the schema:
 
 - `add` and `replace` save a record. `replace` puts it in place of the latest of its entity, and `history` keeps both.
-- `latest(entity)` gives one record and the `point` it was read at. When two were written apart and nobody has chosen, the
-  rest are in `others`.
+- `latest(entity)` gives one record and the `point` it was read at. A deleted record is never the latest. When two were written apart and nobody has chosen, the
+  rest are in `others`. Asked again, it looks only at what was written since.
+- `latest(entity, { at: point })` gives what this device had at a point of its log, such as a snapshot's. A record that was redacted since is closed there too.
+- `latest(entity, { asOf: stamp })` gives what was in force at a time, by all that is held now. A correction written before then that came here later counts,
+  which `at` does not know yet.
+- `latestSince(point)` names the entities whose latest may have changed since a point, each with the latest it has now, and the point to ask with next.
+  Keep that point, and a list of latest records is brought up after a restart by what was written since. `null` gives every entity.
 - `all` gives every record that can be read here, and names those that are closed.
 - `watch` tells a screen what to show, and then what each save, pull, redaction and key changes: rows to add in `shown`, and
   rows to take away in `hidden`.
@@ -165,7 +170,7 @@ RocksDB is the engine to bundle with a desktop app, since it needs no server. Po
 once the app is installed. SQLite is the engine for phones, and DuckDB for data analysis. [`examples/engines.ts`](https://github.com/cosys-work/cosys/tree/main/packages/penlog/examples/engines.ts) has a working adapter for each.
 Triggers in Postgres and SQLite refuse a change from any program, but for the owner of a Postgres table, who
 can drop them. DuckDB and RocksDB have none, so there this package alone keeps the rule. Several programs can
-share one Postgres store when the log is not sealed. A [sealed log](#redact) may be open in one program at a time. Leave `synchronous_commit` on, or a saved record can be lost with the power.
+share one store in Postgres or SQLite, also when the [log is sealed](#redact). Leave `synchronous_commit` on, or a saved record can be lost with the power.
 
 On a server, or on RocksDB, put a layer under the log that leaves only ciphertext below it:
 
@@ -499,6 +504,8 @@ The newest tiles come first, and what has come can be read while the rest is on 
 pass `progress` as the third argument: `phone.pull(remote, place, { progress: ({ done, of }) => … })`. S3 does not list by
 age, so there the order is by chance.
 
+For a sealed log that one person's devices share with its keys, `sync` does all of this in [one call](#level-the-devices-of-one-person).
+
 Another device can be pulled from too. Your app carries the calls between the two, and decides who may ask:
 
 ```ts
@@ -757,12 +764,17 @@ Every read takes a sealed log where it takes a plain one, and names the records 
 `@stamp` and `@ref.*` still counts a redacted record. An exact answer under a close is refused once a
 record it covers is redacted.
 
-- **Only one program may have a sealed log open.** A second one with the same store and vault does not hear of a redaction or a key
-  that came through the first until it pulls, settles or is opened again, so it can go on showing what was redacted. Devices
+- The vault also notes how far its erasures have come, so that opening does not look at each one again. A vault of your own may leave
+  `note` and `setNote` out, and then opening takes longer as more is erased. If it has them, keep the notes in the same store as the
+  keys: an old copy of the keys then comes with its old note, and what was erased since is erased again.
+- **Several programs may have one sealed log open,** with the same store and vault, such as a window and a helper in the background. Each
+  read looks first whether another program wrote, which takes about 20 µs, so what one redacts no other shows. `onChange` tells of
+  it at the next read, and not before. Give them the same store for `copies`, so that an erasure by one closes what the other has copied. Devices
   that each have a store and vault of their own share by `push` and `pull`.
 - Without `copies`, each start opens every record again, and a search reads every tile. With it, the first read of one
-  entity among 24,576 records took 9 ms and not 1.7 s. Give it a store of its own, never the log's. A redaction closes what
-  is in it too, and it can be deleted at any time. Keep it out of backups. One program at a time may use it.
+  entity among 24,576 records took 9 ms and not 1.7 s. Call `while (await log.warm());` when the app is idle, and the copies are
+  made before anybody asks, one tile at a time. Give it a store of its own, never the log's. A redaction closes what
+  is in it too, and it can be deleted at any time. Keep it out of backups.
 - `content` is asked twice: before a record is sealed here, and of one that was sent when its key opens it, since nobody can see
   inside until then. A schema's `parse` fits it. What it does not give back is never written or shown. A sent record that it
   refuses stands in `scan` with the body `{ '@invalid': why }` and in a part's `closed.invalid`, and no other answer has it.
@@ -779,7 +791,168 @@ record it covers is redacted.
   other phone.
 - PrismQL shows a commitment only once its author's signature is held. The parties of a seal are public keys.
 - Open the vault's file with SQLCipher, run `vaultSql()` on every connection, and keep it out of backups
-  that hold old versions.
+  that hold old versions. A [backup](#back-up) holds the keys with the log, and lets go of what was erased.
+
+## Merge the records of one thing
+
+A kind may name its `archetype`, which says how the records of one entity merge. `value` then gives what they come to. Every
+device that holds the same records gets the same value, in whatever order they came.
+
+```ts
+import { product as parts, versioned } from '@cosys/meta';
+
+const Visits = kind('visits@1', {
+  body: z.object({ count: z.int(), tags: z.array(z.string()) }),
+  samples: [{ count: 1, tags: ['quiet'] }],
+  archetype: parts({ count: 'monoidal', tags: 'algebraic' }),
+});
+const Shop = kind('shop@1', {
+  body: z.object({ city: z.string() }),
+  samples: [{ city: 'Patan' }],
+  archetype: versioned('categorical'),
+});
+const town = await PenLog.open({
+  engine: memoryEngine(),
+  vault: memoryVault(),
+  signer: ana,
+  door: () => null,
+  ...kindsOf([Visits, Shop]),
+});
+const inPark = records(town, Visits);
+await inPark.add({ entity: 'park:1', stamp: 1, body: { count: 2, tags: ['quiet'] } });
+await inPark.add({ entity: 'park:1', stamp: 2, body: { count: 3, tags: ['old', 'quiet'] } });
+(await inPark.value('park:1')).value; // => { count: 5, tags: ['quiet', 'old'] }
+
+const shops = records(town, Shop);
+await shops.add({ entity: 'shop:1', stamp: 1, body: { city: 'Patan' } });
+await shops.replace({ entity: 'shop:1', stamp: 2, body: { city: 'Thimi' } });
+(await shops.value('shop:1')).value; // => { city: 'Thimi' }
+```
+
+| archetype                  | the value                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------- |
+| `monoidal`                 | The sum. An object adds up field by field.                                          |
+| `algebraic`                | The greatest of numbers and the union of lists. An object is joined field by field. |
+| `least`                    | The least of numbers, such as the lowest offer. Field by field too.                 |
+| `any`, `every`             | True once one record says so, or true while all do. Field by field too.             |
+| `ranked`                   | The body with the highest number in `rank`, whole.                                  |
+| `numerical`, `categorical` | All of them, in order.                                                              |
+| `ephemeral`                | The last, which may have ended: the log does not know the time.                     |
+| `product`                  | Each part by its own archetype.                                                     |
+| `versioned`                | The latest version, with any written apart in `others`.                             |
+
+A body that cannot be merged so is refused, such as a text where numbers are added up. A kind whose archetype has no versions has
+no `replace`.
+
+`value` reads every record of an entity the first time, and after that merges in only what was written since. Archetypes with `numerical` or
+`categorical` in them keep every record, so they are read whole each time. What is kept for this stays in memory. Devices send each
+other records and never a merged value, and each works out the same one.
+
+In Rust a `RecordKind` has `archetype(…)`, and `log.value(concept, entity)` gives the same value.
+
+## Level the devices of one person
+
+The devices of one person can pass a [sealed log](#redact) to each other with its keys, through a store that they need not trust. `sync` does both
+ways in one call. It carries the tiles, and the keys of their records on sealed sheets that an erasure takes out again:
+
+```ts
+import { Mailbox, memoryKeeper } from '@cosys/penlog';
+
+// couchKeeper({ fetch, url }) or s3Keeper({ fetch, url }) in a real program.
+const mailbox = new Mailbox(memoryKeeper(), new Uint8Array(32).fill(8)); // a key that only her devices have
+await mailbox.claim(); // => true
+
+const her = signerOf(new Uint8Array(32).fill(3));
+const device = () =>
+  PenLog.open({
+    engine: memoryEngine(),
+    vault: memoryVault(),
+    signer: her,
+    door: () => null,
+    content: (_, read) => read,
+  });
+const [hers, tablet] = [await device(), await device()];
+await hers.append([{ concept: 'note@1', entity: 'tea', stamp: 1, refs: [], body: 'more tea' }]);
+const sent = await hers.sync(mailbox);
+await tablet.sync(mailbox);
+(await tablet.scan({ concepts: ['note@1'] })).map((r) => r.body); // => ['more tea']
+(await hers.sync(mailbox, sent.reached)).sent; // => 0
+```
+
+Keep `reached`, which is plain JSON, and give it to the next call, which then sends and asks for only what is new. Losing it costs one whole
+comparison. The Rust crate does the same, step for step, so a phone in TypeScript and a desktop in Rust can share one mailbox.
+
+### A key for each device
+
+Devices that share a key cannot shut one out. Give each a signing key of its own, make them members of a [group](#who-may-write), and give the mailbox the device in place
+of a key:
+
+```js
+const mailbox = new Mailbox(keeper, { secret, members: devicesOf(groups, family, stolen) });
+const { standing, reached } = await log.sync(mailbox, before); // 'in', 'waits' or 'out'
+```
+
+The devices hand each other the key of the mailbox through the mailbox. A new one reads all that is there once another device has synced after it was added. When one is lost,
+remove it from the group with a key that is not on it. The next device to sync makes a new key for the others, and the lost one reads nothing newer. It still opens what it had. Change
+the password of the mailbox's server too: with it, a thief can take things out.
+
+In Rust it is `Mailbox::of_device(keeper, Device::new(secret, members))`.
+
+## Back up
+
+A backup holds a sealed log with the keys of its records, sealed under a key of its own. Keep that key away from the devices, on paper for one. The store can be a folder or anything that a mailbox can use:
+
+```ts
+import { Backup } from '@cosys/penlog';
+
+const DAY = 24 * 60 * 60 * 1000;
+// folderKeeper('/media/disk/notes') of '@cosys/penlog/node' in a real program, and Date.now() for the time.
+const backup = new Backup(memoryKeeper(), new Uint8Array(32).fill(9));
+await hers.backUp(backup, 1 * DAY); // => { tiles: 1, keys: 1, dropped: 0, ended: 0 }
+
+const replaced = await device();
+(await replaced.restore(backup)).keys; // => 1
+(await backup.check()).tiles; // => 1
+```
+
+Call it each day. Only what is new is written. What was erased since the last call is not in the new copy, and copies older than 31 days are taken away, so **something that was erased can be got back for
+31 days after the next backup**. Give `{ days }` for another number.
+
+`restore` takes a time of `backup.list()` for an older copy. It brings back nothing that this log knows to be erased, unless the erasure was
+[refused](#when-a-key-is-stolen). The key that signs is not in it, and neither are [files](#files). One program at a time may back up to a store.
+
+## Answer a request to erase
+
+Redact the records, and then sign what became of them:
+
+```ts
+import { ErasureReceipt, receiptOf } from '@cosys/penlog';
+
+const held = await PenLog.open({
+  engine: memoryEngine(),
+  vault: memoryVault(),
+  signer: her,
+  door: () => null,
+  ...kindsOf([Request, ErasureReceipt]),
+});
+const [about = ''] = await held.append([
+  Request.draft({ entity: 'tea', body: { text: 'more tea' } }),
+]);
+const [asks = ''] = await held.append([
+  Request.draft({ entity: 'tea', body: { text: 'erase it' } }),
+]);
+await held.redact([about], { stamp: 2 });
+const receipt = await receiptOf(held, [about], {
+  stamp: 3,
+  answers: asks,
+  backupDays: backup.days,
+});
+receipt.body; // => { outcome: 'complete', backupDays: 31 }
+await held.append([receipt]);
+```
+
+It is `partial` when something remains, such as a summary that was made from the record, and then names it. It is what the holder signs. **It proves nothing,** since nobody can show that no copy was
+kept, so do not call it proof.
 
 ## Create and ask with PrismQL
 
@@ -858,6 +1031,27 @@ reads only what is new. An engine that can hold columns, as `@cosys/datafusion` 
 
 A column is `text`, `int`, `real` (any number, from `@cosys/datafusion` 0.3) or `bool`.
 
+### Tables of merged values
+
+`merged` makes a table with a row for each entity, holding what its records come to:
+
+```js
+const tables = {
+  offers: {
+    concept: 'offer@1',
+    merged: product({ price: 'least', sold: 'any' }), // as the kind's archetype, or another
+    columns: {
+      item: { path: '@entity', type: 'text' },
+      price: { path: 'price', type: 'int' },
+      sold: { path: 'sold', type: 'bool' },
+    },
+  },
+};
+await sql.ask('select item, price from offers where not sold', { asHeld: true });
+```
+
+A later record can change a row, so a question of such a table is asked `asHeld`, or `under` a close, where it is exact.
+
 ### Views
 
 A program names what it wants to read, and not how it is stored. A row of a table is a record, or with `each` one number of a
@@ -897,6 +1091,114 @@ const store = withViews(log, {
 await store.scan({ concepts: ['signal-point@1'], ids: ['s#signal-point@1#2'] });
 // => [{ id: 's#signal-point@1#2', stamp: 1000, body: { time: 1000, level: 4 }, refs: [{ role: 'made-from', target: 's' }] }]
 ```
+
+### Tables of versions
+
+A question that goes by what is in the records, and is asked often, can have a table in SQLite. Every version is a row there, so an
+update adds one and the value before stays:
+
+```ts
+import { VersionedTables } from '@cosys/penlog';
+
+const shown = new Database(':memory:'); // in an app a file of its own, opened with SQLCipher
+const tables = new VersionedTables({
+  log,
+  run: async (text, params) => {
+    const s = shown.prepare(text);
+    if (s.reader) return s.all(...params) as Record<string, unknown>[];
+    s.run(...params);
+    return [];
+  },
+  tables: {
+    reading: {
+      concept: 'reading@1',
+      columns: {
+        place: { path: 'place', type: 'text' },
+        degrees: { path: 'degrees', type: 'int' },
+      },
+      foundBy: [['place']],
+    },
+  },
+});
+await tables.follow(); // once at the start and after every write, such as from `log.onChange`
+
+shown.prepare("select id, degrees from reading where place = 'roof' order by stamp").all();
+// => [{ id: 'b', degrees: 190 }, { id: 'c', degrees: 95 }, { id: 'd', degrees: 112 }]
+
+// As it stood at stamp 2, before `d` replaced `a`:
+const then = 'stamp <= 2 and (replaced_at is null or replaced_at > 2)';
+shown.prepare(`select id, degrees from reading_versions where ${then} order by stamp`).all();
+// => [{ id: 'a', degrees: 110 }, { id: 'b', degrees: 190 }]
+```
+
+`reading` gives the versions in force, and `reading_versions` all of them. A row has the record's `id`, `entity`, `author` and
+`stamp`, and `replaced_at`, the stamp at which it was replaced or ended, which is null while it is in force. `doubted` is 1 when a record that is closed here says it replaces or ends this one. If the concept's `delete` names a request,
+name that concept in `endedBy`, as in `endedBy: 'deletion-request@1'`: a record then leaves `reading` once the request for it is held too. The rows are to be read:
+change one by appending a version to the log. What is redacted leaves the file at the next `follow`. Each table takes room and makes
+a save a little slower, so name one only for a concept that you search.
+
+#### Read them with Drizzle or Prisma
+
+A PrismQL schema already says what the tables are, so you do not write them again for Drizzle. Hand over your own copy of it where you set this
+up. PenLog gives typed tables for each library in `offers` and for no other. It never looks for an installed package:
+
+```ts
+import { defineSchema } from '@cosys/prismql';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import * as sqlite from 'drizzle-orm/sqlite-core';
+import { versionedReads } from '@cosys/penlog';
+import { drizzleWith } from '@cosys/penlog/drizzle';
+
+const sensors = defineSchema({
+  reading: {
+    concept: { name: 'reading', version: 1, metatype: 'organisational', archetype: 'numerical' },
+    fields: { place: { type: 'string' }, degrees: { type: 'number' } },
+  },
+});
+const readFile = new Database(':memory:');
+const reads = versionedReads({
+  log,
+  run: async (text, params) => {
+    const s = readFile.prepare(text);
+    if (s.reader) return s.all(...params) as Record<string, unknown>[];
+    s.run(...params);
+    return [];
+  },
+  schema: sensors,
+  offers: { drizzle: drizzleWith(sqlite) },
+});
+await reads.follow();
+
+const { reading: inForce, readingVersions } = reads.drizzle;
+const orm = drizzle(readFile);
+orm.select({ id: inForce.id }).from(inForce).where(eq(inForce.degrees, 112)).all();
+// => [{ id: 'd' }]
+orm
+  .select({ replacedAt: readingVersions.replacedAt })
+  .from(readingVersions)
+  .where(eq(readingVersions.id, 'a'))
+  .all();
+// => [{ replacedAt: 5 }]
+```
+
+Prisma makes its client from a schema file, so write the part that names these tables and generate the client from it. It needs
+`previewFeatures = ["views"]` in your generator:
+
+```js
+import { prismaViews, prismaWith } from '@cosys/penlog/prisma';
+
+writeFileSync('prisma/penlog.prisma', prismaViews(sensors)); // then `prisma generate`
+
+const reads = versionedReads({ log, run, schema: sensors, offers: { prisma: prismaWith(client) } });
+await reads.prisma.reading.findMany({ where: { doubted: false, degrees: { gt: 100 } } });
+```
+
+Your client opens the file by itself, so give its adapter the key if the file is encrypted. A `stamp` is a `BigInt` there. Hand over both libraries and you
+have both.
+
+A field `heartRate` is the column `heart_rate`, and a relation `person` of kind `one` is `personId`, the id of the record it names. Add
+`eq(inForce.doubted, false)`, or `doubted: false`, for the answer that PrismQL gives. Writes go through the log.
 
 Each plan is judged before a record is read. Selection, projection, inner and semi joins, union,
 `distinct` and `order by` are free. `count`, `min` and `max` are bounds that move one way. Everything
@@ -940,6 +1242,26 @@ await sql.why('select sensor from reading where degrees > 180', { sensor: 'senso
 // { kind: 'response', records: [..], authors: [..] }: without any one of them the row is gone
 ```
 
+`derive` gives every way to each row, all at once, and a semiring reads them. A way is the records that were joined to
+make the row, and the ways are added up. So one answer says how often a row was derived, what it costs, or whom it rests on:
+
+```js
+import { COUNTED, levelOf, MIN_SUM, readAs, SETS, trusting } from '@cosys/penlog';
+
+const found = await sql.derive('select distinct sensor from reading where degrees > 180');
+// { kind: 'response', rows: [{ row: { sensor: 'sensor:1' }, ways: [{ records: [..], times: 1, adds: {} }, ..] }], .. }
+readAs(found, COUNTED); // in how many ways: [{ row, worth: 2 }]
+readAs(found, SETS); // each least set of records that is enough
+readAs(found, trusting(['ana'])); // whether the row is there for who takes only what ana wrote
+readAs(found, { ring: MIN_SUM, of: (record) => costOf(record) }); // the cheapest way
+levelOf(found, ['open', 'team', 'closed'], (record) => levelOfRecord(record)); // what one must be allowed to read
+```
+
+- Ask for some rows with `where: { sensor: 'sensor:1' }`. More than `most` ways, 1,000 if you say nothing, are refused.
+- In a row with a count, a greatest or a least, `adds` is what each way adds to it.
+- `levelOf` says how closed a row is. It keeps nobody from reading it.
+- A condition on a total, such as `having count(*) >= 3`, is refused. `why` takes it.
+
 `writtenBy(log, authors)` is the log with only what those authors wrote. Any read takes it in place of the log, so each
 reader can answer from whom they trust. A plain log believes its `door` about authors, and a sealed log checks
 signatures:
@@ -954,10 +1276,66 @@ const believed = writtenBy(log, ['ana']);
 
 `parquetFiles(log, table)` gives the tiles as Parquet files, for DuckDB, DataFusion or a Flight server.
 
+## Versions that hold only what changed
+
+A new version of a large record mostly repeats the old one. `withDiffs` lets a kind keep only what changed, and `diffRecords` writes and reads it. You always give and get
+whole bodies.
+
+```ts
+import { diffRecords, frame, stacked, withDiffs } from '@cosys/penlog';
+
+const Scan = withDiffs(
+  kind('scan@1', {
+    body: z.object({ name: z.string(), v: z.array(z.number()) }),
+    samples: [{ name: 'roof', v: [1, 2] }, {}],
+  }),
+);
+const scanLog = await PenLog.open({
+  engine: memoryEngine(),
+  vault: memoryVault(),
+  signer: signerOf(crypto.getRandomValues(new Uint8Array(32))),
+  door: () => null,
+  ...kindsOf([Scan]),
+});
+const scans = diffRecords(scanLog, Scan);
+
+const firstCells = Array.from({ length: 1000 }, (_, i) => i);
+const nextCells = firstCells.map((x, i) => (i === 500 ? -1 : x));
+const firstScan = await scans.add({
+  entity: 'roof',
+  stamp: 1,
+  body: { name: 'roof', v: firstCells },
+});
+await scans.replace({ entity: 'roof', stamp: 2, body: { name: 'roof', v: nextCells } }); // under 100 bytes of content
+(await scans.latest('roof')).value?.body.v[500]; // => -1
+(await scans.history('roof')).value.map((r) => r.body.v[500]); // => [500, -1]
+
+// Every version of a list of numbers as tensors: `pool` has each leaf once, `index` which leaf stands where.
+const { value: frames } = await scans.frames('roof', 'v');
+frame(frames, 0)[500]; // => 500
+stacked(frames).shape; // => [2, 1000]
+
+// The next version was made of this one. What it reads as is written whole before this one goes.
+(await scanLog.redact([firstScan], { stamp: 3 })).kept.length; // => 1
+(await scans.latest('roof')).value?.body.v[500]; // => -1
+```
+
+In a tensor library a version is the gather `pool.reshape(-1, leaf)[index.reshape(versions, -1)[v]]`, cut to `length`. `changedLeaves(f, a, b)` says where two versions may differ.
+
+- It pays for texts and lists of some kilobytes of which a part changes. A small record is written whole by itself, and so is one of which most changed.
+- Versions after a redacted one stay readable, with the ids, authors and stamps they had. `redact` and `move` write what the next one read as in a `whole-version@1` record, which is redacted with
+  that version. `kept` names these records: if you hand over keys yourself, hand over theirs too. Until its key comes, or when the door refuses it, those versions are named in `without`,
+  as is a version whose base has not come yet.
+- SQL, arrays, vectors, series, `scan` and the other readers get every version whole. One whose base was redacted, moved away or has not come is closed for them in the same way as the base, and `explain`
+  names that in `base`. `records` refuses these kinds: write them with `diffRecords`.
+- A kind that is in use and now takes diffs is another kind: begin `scan@2`.
+
+In Rust, `RecordKind::with_diffs` lets them in and `diff_of` makes one. Every read gives whole versions, `log.written` gives them as they were written, and `log.frames` gives the tensors.
+
 ## Limits
 
 - A signature says which key wrote a record. Whether that key may write, and whose it is, is for `door` to
-  say. Someone with a stolen key can redact what that key owns, and a destroyed key does not come back.
+  say. Someone with a stolen key can redact what that key owns until the key is [reported](#when-a-key-is-stolen), and a destroyed key comes back only from a backup.
 - Checking a signature takes about 1 ms on a computer, so a first pull of 10,000 sealed records takes
   about 11 seconds. Pass the platform's own check as `nativeCheck` and it takes under two. Only its yes is
   used, so it cannot make two devices disagree. In Node, with `node:crypto`:
@@ -977,8 +1355,8 @@ const believed = writtenBy(log, ['ana']);
   held, for when somebody else could have written to the store itself.
 - A plain log checks no signature and cannot redact. Only what was added to a sealed log can be.
 - Keep one log for each audience. Access is decided above this package.
-- A stolen signing key can redact what it owns. The `door` can refuse the key from then on, but a log cannot tell by itself which
-  records came before the theft. Settle how your app handles that before you keep health or other sensitive records in it.
+- A stolen signing key can redact what it owns until somebody reports it, and only a backup brings back the keys it destroyed. Have a
+  recovery key and a `Backup` before you keep health or other sensitive records in it ([When a key is stolen](#when-a-key-is-stolen)).
 
 ## Tests
 
@@ -1022,6 +1400,32 @@ await log.append([{ ...note, refs: inEpoch(groups.now(team)) }]);
 Two managers can change a group apart. Neither has to win, and the next change knows both. A removal wins over an adding
 that did not know of it. Whether an author belonged is asked as of the epoch the record names, so somebody who was removed can still write under an old one:
 compare it with `groups.now(team)` and show it. A log that takes only some concepts has to take `MEMBERSHIP` too.
+
+## When a key is stolen
+
+Somebody else reports it: a manager of the group, or a recovery key that is on no device. Begin a person's group with a key on paper, add a key of its own for each
+device, and no device can speak for the others:
+
+```js
+const stolen = new StolenKeys((report) => groups.mayManage(report));
+const log = await PenLog.open({ engine, vault, signer, content, door, stolen });
+
+const { counts } = await log.signedBy(bina); // what this device holds by that key
+const reports = reportOf(bina, { counts }).map((refs) => ({
+  ...draft,
+  concept: STOLEN_KEY,
+  refs: [...refs, ...inEpoch(groups.now(team))],
+}));
+await log.append(reports);
+```
+
+Everything that key signed and that was held stays as it is. What comes later is in `waiting` of a `pull`, until a report counts it. `signedBy(bina).unsettled` are records that
+this device held and the report does not name: show them to a manager, who counts them or gives them as `refuses`. A refused record is closed.
+
+Someone with the key may have redacted records before the report. Refuse those moves, and their records are `sealed` again. Then give the keys
+of a backup to `accept`. Without a backup they are gone.
+
+A report is never taken back. The person goes on with a new key.
 
 ## Which records count
 
@@ -1072,10 +1476,15 @@ on the disk. The `postgres` feature adds `PgEngine`, on a server of the same com
 it up to date after a crash. `Graph::of(&log)` gives every record's kind and links as the rows of two relations, for rules
 that an app writes in Ascent, and answers `reach` and `lineage` itself.
 
+`log.set_memory(bytes)` says how much memory the tiles kept between calls may take, 256 MB until you call it. Call it with 0 when the
+system is short of memory: answers stay the same and reads take longer.
+
 `log.sync(&mailbox, reached)` brings the devices of one person level through a store that they need not trust. A `Mailbox` is a
 `Keeper` and the key that those devices share. It carries the tiles, and the keys of their records on sealed sheets that an
-erasure takes out again. `Couch` and `S3` are `Keeper`s over a CouchDB database
-and a bucket, and the app signs and sends their requests.
+erasure takes out again, as [in TypeScript](#level-the-devices-of-one-person). `Couch` and `S3` are `Keeper`s over a CouchDB database
+and a bucket, and the app signs and sends their requests. Keep the `reached` that a call gives and hand it to the next, which then
+sends and asks for only what is new. Losing it costs one whole comparison. A mailbox that was put back to an older copy is filled again, at once or
+within a hundred calls.
 
 The `typeql` feature answers questions in TypeQL, TypeDB's language, without TypeDB. `Facts` holds what a log's records
 say, and `facts.ask(text, given)` gives the rows, whether they are settled, and the redacted records that could have
@@ -1099,6 +1508,32 @@ Each gives a `value`, whether it is `settled`, and in `without` the records that
 from the same JSON as a table in TypeScript, and `facts.add_view("level-point@1", &columns, &view, may_read)` lets TypeQL ask for its rows:
 `match $p isa level-point, has level $v; $v > 100;`.
 
+`semiring` says what a path or an answer is worth, as `paths` and `readAs` do in TypeScript:
+
+```rust
+use cosys_penlog::semiring::{paths, Sets, Shortest};
+
+let links = Graph::of(&log)?.along("road@1", ("from", "to")); // each record with both roles is a link
+let far = paths(&links, &["x"], None, &Shortest, |link| miles[&link.record])?;
+let why = paths(&links, &["x"], None, &Sets, |link| Sets::of(&link.record))?; // the records that lead there
+```
+
+A question of your own is a `Semiring`, with its two operations.
+
+`VersionedTables` makes the [tables of versions](#tables-of-versions) that TypeScript makes:
+
+```rust
+let view = View::from_json(&json!({ "concept": "visit@1", "columns": {
+    "ward": { "path": "ward", "type": "text" }, "state": { "path": "state", "type": "text" },
+} }))?;
+let visit = VersionedTable::new("visit", view)?.found_by(&["ward", "state"])?;
+let mut tables = VersionedTables::open(&folder.join("tables.db"), &key, vec![visit])?;
+tables.follow(&log)?; // once at the start and after every write; it opens only what is new
+let open = tables.ask("select id, entity from visit where ward = ?1 and state = 'open'", &[json!("north")])?;
+```
+
+Nothing is written through `ask`. `log.heads` finds the latest of one entity without a table.
+
 An app that lets its owner choose the store keeps the name of the one in use in a `Choice`:
 
 ```rust
@@ -1112,6 +1547,23 @@ An error from `name()` is not "none chosen". Show it, and do not open the first 
 
 `cargo test --locked` there runs it against the same vectors, and with `--features postgres` against the Postgres that
 `PENLOG_PG` names. `vectors/disk.json` is the encrypted layer's.
+
+## From 1.3.3 to 1.4.0
+
+A log is stored as before: 1.3.3 and 1.4.0 open each other's logs. Nothing was removed from the API. New are:
+
+- **Stolen keys and lost devices.** `StolenKeys` and `reportOf` report a key, and `devicesOf` gives each device of a person a key of its own.
+- **`Backup`,** which keeps the keys with the log, `folderKeeper` for a folder, and `receiptOf` for a request to erase.
+- **`Mailbox`** and `log.sync`, to level the devices of one person, as the crate does.
+- **Several programs on one sealed log,** each of which shows what the others redacted at its next read.
+- **Merged values.** A kind says by its `archetype` how its records come together, and `records(log, kind).value(entity)` gives the result. `least`, `any`, `every` and `ranked` are new in `@cosys/meta` 1.4.0.
+- **Every way to a row.** `sql.derive` and `readAs` say which records an answer rests on, how often, and how closed the most closed of them is.
+- **Versions that hold only what changed** (`withDiffs`, `diffRecords`), and tables of versions for SQL, Drizzle (`@cosys/penlog/drizzle`) and Prisma (`@cosys/penlog/prisma`).
+
+Update every device before you use one of these in a log that devices share. A device on 1.3.3 cannot read a version that holds only what changed, and knows of no report of
+a stolen key. Two programs on one sealed log both need 1.4.0.
+
+A device counts a stolen key's later records until the report reaches it, and a program other than the one that redacts learns of it at its next read.
 
 ## The other packages
 

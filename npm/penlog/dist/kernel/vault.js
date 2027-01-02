@@ -12,7 +12,10 @@ import { PenError } from '@cosys/meta';
  */
 export function memoryVault() {
     const held = new Map();
+    const notes = new Map();
     return {
+        note: async (name) => notes.get(name)?.slice() ?? null,
+        setNote: async (name, note) => void notes.set(name, note.slice()),
         put: async (keys) => {
             for (const [id, key] of keys)
                 if (!held.has(id))
@@ -36,8 +39,10 @@ export const vaultSql = () => [
     'pragma synchronous = full',
     'pragma secure_delete = on',
     'create table if not exists vault (id text primary key not null, key blob not null) without rowid',
+    'create table if not exists note (name text primary key not null, note blob not null) without rowid',
 ];
 const BATCH = 400;
+const bytesOf = (x) => x instanceof Uint8Array ? x.slice() : new Uint8Array(x);
 /**
  * SQLite, in a file apart from the log and opened with SQLCipher. A destroyed key is overwritten in
  * the file and the write-ahead log is emptied. A disk or a backup may still hold old blocks, which is
@@ -79,14 +84,14 @@ export function sqlVault(options) {
         }),
         get: (ids) => inTurn(async () => {
             const rows = await each([...new Set(ids)], (marks) => `select id, key from vault where id in (${marks})`);
-            return new Map(rows.map((r) => {
-                const key = r['key'];
-                return [
-                    r['id'],
-                    key instanceof Uint8Array ? key.slice() : new Uint8Array(key),
-                ];
-            }));
+            return new Map(rows.map((r) => [r['id'], bytesOf(r['key'])]));
         }),
+        // Named as the columns of a key are, so that a runner need know no others.
+        note: (name) => inTurn(async () => {
+            const [r] = await run('select name as id, note as key from note where name = ?', [name]);
+            return r ? bytesOf(r['key']) : null;
+        }),
+        setNote: (name, note) => inTurn(async () => void (await run('insert or replace into note (name, note) values (?, ?)', [name, note]))),
         destroy: (ids) => inTurn(async () => {
             await each([...new Set(ids)], (marks) => `delete from vault where id in (${marks})`);
             const [r] = await run('pragma wal_checkpoint(truncate)', []);
@@ -107,19 +112,33 @@ export function encryptedVault(options) {
     const names = hmacSha256(storeKey, encoder.encode('penlog-vault/1 names'));
     const values = hmacSha256(storeKey, encoder.encode('penlog-vault/1 values'));
     const nameOf = (id) => bytesToHex(hmacSha256(names, encoder.encode(id)));
+    const closed = (id, bytes) => {
+        const nonce = randomNonce();
+        const sealed = seal(values, nonce, bytes, encoder.encode(id));
+        const out = new Uint8Array(nonce.length + sealed.length);
+        out.set(nonce);
+        out.set(sealed, nonce.length);
+        return out;
+    };
+    const opened = (id, bytes) => tryOpen(values, bytes.subarray(0, NONCE_BYTES), bytes.subarray(NONCE_BYTES), encoder.encode(id));
+    const noteId = (name) => `note ${name}`;
     return {
-        put: (keys) => under.put(new Map([...keys].map(([id, key]) => {
-            const nonce = randomNonce();
-            const sealed = seal(values, nonce, key, encoder.encode(id));
-            return [nameOf(id), Uint8Array.of(...nonce, ...sealed)];
-        }))),
+        ...(under.note &&
+            under.setNote && {
+            note: async (name) => {
+                const bytes = await under.note?.(nameOf(noteId(name)));
+                // One that was changed is as good as none.
+                return bytes ? opened(noteId(name), bytes) : null;
+            },
+            setNote: async (name, note) => under.setNote?.(nameOf(noteId(name)), closed(noteId(name), note)),
+        }),
+        put: (keys) => under.put(new Map([...keys].map(([id, key]) => [nameOf(id), closed(id, key)]))),
         get: async (ids) => {
             const byName = new Map(ids.map((id) => [nameOf(id), id]));
             const out = new Map();
             for (const [name, bytes] of await under.get([...byName.keys()])) {
                 const id = byName.get(name);
-                const nonce = bytes.subarray(0, NONCE_BYTES);
-                const key = tryOpen(values, nonce, bytes.subarray(NONCE_BYTES), encoder.encode(id));
+                const key = opened(id, bytes);
                 if (!key)
                     throw new PenError('the vault was written with another key, or was changed');
                 out.set(id, key);

@@ -21,7 +21,7 @@ const BLOCK = 64;
 const LEAST = 16;
 const isObj = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
 /** The narrowest kind that holds every number exactly, or `null` for a list that has something else in it. */
-function kindOf(xs) {
+export function kindOf(xs) {
     let [low, high, whole, single] = [0, 0, true, true];
     for (const x of xs) {
         if (typeof x !== 'number')

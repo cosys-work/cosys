@@ -5,6 +5,7 @@
  */
 
 import { mkdirSync } from 'node:fs';
+import { mkdir, open as openFile, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
@@ -14,6 +15,7 @@ import { PenError } from '@cosys/meta';
 import { encryptedEngine } from './kernel/disk.ts';
 import { engineSql, sqlEngine, type SqlRunner } from './kernel/engine.ts';
 import { kindsOf, type Kind } from './kernel/kinds.ts';
+import type { Keeper } from './kernel/mailbox.ts';
 import { PenLog } from './kernel/open.ts';
 import type { SealedLog, SealedLogOptions } from './kernel/sealed.ts';
 import { encryptedVault, sqlVault, vaultSql } from './kernel/vault.ts';
@@ -23,12 +25,65 @@ import { encryptedVault, sqlVault, vaultSql } from './kernel/vault.ts';
  * and without a `door` as well nothing is taken from others.
  */
 export interface FolderOptions extends Partial<
-  Pick<SealedLogOptions, 'signer' | 'door' | 'interest' | 'member' | 'nativeCheck' | 'memory'>
+  Pick<
+    SealedLogOptions,
+    'signer' | 'door' | 'interest' | 'member' | 'nativeCheck' | 'memory' | 'stolen'
+  >
 > {
   /** 32 bytes from the system's keystore. Without them nothing in the folder can be read again. */
   readonly key: Uint8Array;
   /** Every kind that this log takes. A record of another is kept closed. */
   readonly kinds: readonly Kind[];
+}
+
+/**
+ * A folder to back a log up to, such as one on another disk: `log.backUp(new Backup(folderKeeper(path), key), Date.now())`.
+ * Each thing is a file. One is only ever there whole, also when the power goes.
+ */
+export function folderKeeper(folder: string): Keeper {
+  const at = (name: string): string => {
+    if (!/^[0-9a-z-]+$/.test(name)) throw new PenError(`${name} is no name of a file here`);
+    return join(folder, name);
+  };
+  const missing = (e: unknown): null => {
+    if ((e as { readonly code?: unknown }).code === 'ENOENT') return null;
+    throw e;
+  };
+  const settle = async (path: string): Promise<void> => {
+    const file = await openFile(path, 'r');
+    try {
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+  };
+  const has = async (name: string): Promise<boolean> =>
+    (await stat(at(name)).catch(missing)) !== null;
+  return {
+    list: async () =>
+      ((await readdir(folder).catch(missing)) ?? []).filter((name) => /^[0-9a-z-]+$/.test(name)),
+    get: async (name) => {
+      const bytes = await readFile(at(name)).catch(missing);
+      return bytes && new Uint8Array(bytes);
+    },
+    has,
+    put: async (name, bytes) => {
+      if (await has(name)) return;
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      const half = `${at(name)}.half`;
+      const file = await openFile(half, 'w', 0o600);
+      try {
+        await file.writeFile(bytes);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await rename(half, at(name));
+      // The name is in the folder, which has to reach the disk as well. Windows opens no folder, and keeps the order itself.
+      if (process.platform !== 'win32') await settle(folder);
+    },
+    remove: (name) => rm(at(name), { force: true }),
+  };
 }
 
 /** A log that is open. Close it when the program is done with it. */
@@ -52,7 +107,9 @@ export async function openFolder(folder: string, o: FolderOptions): Promise<Fold
   const file = (name: string, statements: readonly string[]): SqlRunner => {
     const db = new DatabaseSync(join(folder, name));
     open.push(db);
+    // The write-ahead log is emptied into the file at 1 MB. SQLite waits for 4, which for a small log is most of its room.
     for (const statement of ['pragma busy_timeout = 5000', ...statements]) db.exec(statement);
+    db.exec('pragma wal_autocheckpoint = 256');
     return runner(db);
   };
   try {

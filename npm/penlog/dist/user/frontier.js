@@ -2,7 +2,7 @@
  * The latest version of each entity, and a flat file of them for a report.
  *
  * A record is out of date once another that is held says it `supersedes` it. What has come and what has
- * been superseded both only grow, so the frontier, which is one less the other, comes out the same in
+ * been superseded or ended both only grow, so the frontier, which is one less the other, comes out the same in
  * whatever order records arrive. It is not settled itself: a record that comes later may
  * supersede one in it. Ask a snapshot of the log, or in SQL under a close, for one that stays as it is.
  *
@@ -11,10 +11,13 @@
 import { bytesToHex, sha256Bytes } from '@cosys/crypto';
 import { canonicalJson } from '@cosys/prismql';
 import { asHeld } from './answer.js';
+import { endedIn } from './ended.js';
 import { parquetOf } from './parquet.js';
 import { existing, only } from './table.js';
 const SUPERSEDES = 'supersedes';
-/** Of `parts`, the rows in the frontier. `all` is every record that may supersede one of them. */
+/** What a record of another concept says when it may take one out of the frontier. */
+const TAKES_OUT = [SUPERSEDES, 'asks'];
+/** Of `parts`, the rows in the frontier. `all` is every record that may supersede or end one of them. */
 export function frontierIn(parts, all, which) {
     const before = new Map();
     const superseded = new Set();
@@ -28,6 +31,8 @@ export function frontierIn(parts, all, which) {
             for (const id of old)
                 superseded.add(id);
         }
+    for (const id of endedIn(all))
+        superseded.add(id);
     const left = parts.map((p) => only(p, (at) => !superseded.has(p.tile.ids[at])));
     /** Held versions on the longest line back from a record, itself included. */
     const depths = new Map();
@@ -146,11 +151,11 @@ export async function flatFrontier(log, q) {
     const cells = rows.map((x) => [...x.head, ...names.map((n) => x.body.get(n) ?? null)].map((c, i) => columns[i]?.[1] === 'text' && c !== null && typeof c !== 'string' ? canonicalJson(c) : c));
     return asHeld({ columns, rows: cells }, readFor([q.concept], all));
 }
-/** What a frontier of these concepts is read from: their records, and those of others that supersede. */
+/** What a frontier of these concepts is read from: their records, and those of others that supersede or ask for one to be ended. */
 export const readFor = (concepts, all) => all.flatMap((p) => {
     if (concepts.includes(p.tile.concept))
         return [p];
-    const part = only(existing(p), (at) => p.tile.refs(at).some((x) => x.role === SUPERSEDES));
+    const part = only(existing(p), (at) => p.tile.refs(at).some((x) => TAKES_OUT.includes(x.role)));
     return part.rows.length > 0 ? [part] : [];
 });
 /**

@@ -158,6 +158,19 @@ impl Groups {
         }
     }
 
+    /// What a door says of a record that only a manager may write, as a report that a key was stolen is. It names its `epoch`, and
+    /// its author has to manage the group as of then.
+    pub fn may_manage(&self, r: &Record) -> Verdict {
+        let known = lock(&self.known);
+        let names = targets(&r.refs, EPOCH);
+        let Some(first) = names.first() else { return Verdict::No("it names no epoch".into()) };
+        match known.union(&names) {
+            Err(said) => said,
+            Ok(past) if known.state(&past).1.contains(&r.author) => self.trusted(&known, known.by_id[first]),
+            Ok(_) => Verdict::No("its author did not manage the group in the epoch it names".into()),
+        }
+    }
+
     /// The epoch of these changes and all they knew, or `None` while one of them is not here.
     pub fn epoch<'n>(&self, changes: impl IntoIterator<Item = &'n str>) -> Option<Epoch> {
         let known = lock(&self.known);

@@ -6,9 +6,9 @@
  * @module
  */
 
-import type { Clue } from '../kernel/filter';
-import type { Part } from '../kernel/log';
-import type { Tile } from '../kernel/tile';
+import type { Clue } from './filter';
+import type { Part } from './log';
+import type { Tile } from './tile';
 
 /** Most values are in one row, so one row is kept without a list around it. */
 type Rows = Map<unknown, number | number[]>;

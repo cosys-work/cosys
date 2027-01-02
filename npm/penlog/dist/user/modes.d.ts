@@ -20,8 +20,8 @@ export interface VersionQuery {
 /** Every version of an entity, oldest first. A redacted one is no longer known to be the entity's. */
 export declare const versions: (log: Readable, q: VersionQuery) => Promise<Settled<Rec[]>>;
 /**
- * The versions nothing held here supersedes. More than one means two were written apart, and nobody
+ * The versions that nothing held here supersedes or ends. More than one means two were written apart, and nobody
  * has chosen. A record that supersedes one of them may still arrive. What a redacted record superseded
- * stays superseded: a redaction does not bring an old version back.
+ * stays superseded: a redaction does not bring an old version back. Neither does ending the version after it.
  */
 export declare function heads(log: Readable, q: VersionQuery): Promise<AsHeld<Rec[]>>;

@@ -135,6 +135,20 @@ export class Groups {
       : 'its author did not belong in the epoch it names';
   }
 
+  /**
+   * What a door says of a record that only a manager may write, as a report that a key was stolen is. It names its `epoch`, and
+   * its author has to manage the group as of then.
+   */
+  mayManage(r: Head): DoorAnswer {
+    const names = targets(r.refs, EPOCH);
+    if (names.length === 0) return 'it names no epoch';
+    const known = this.unionOf(names);
+    if (typeof known !== 'bigint') return known;
+    return this.stateOf(known).managers.has(r.author)
+      ? this.trusted(known)
+      : 'its author did not manage the group in the epoch it names';
+  }
+
   /** The epoch of these changes and all they knew, or `null` while one of them is not here. */
   epoch(changes: readonly string[]): Epoch | null {
     const known = changes.length > 0 && this.unionOf(changes);

@@ -4,6 +4,7 @@
  * @module
  */
 import { mkdirSync } from 'node:fs';
+import { mkdir, open as openFile, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { hmacSha256, KEY_BYTES } from '@cosys/crypto';
@@ -13,6 +14,59 @@ import { engineSql, sqlEngine } from './kernel/engine.js';
 import { kindsOf } from './kernel/kinds.js';
 import { PenLog } from './kernel/open.js';
 import { encryptedVault, sqlVault, vaultSql } from './kernel/vault.js';
+/**
+ * A folder to back a log up to, such as one on another disk: `log.backUp(new Backup(folderKeeper(path), key), Date.now())`.
+ * Each thing is a file. One is only ever there whole, also when the power goes.
+ */
+export function folderKeeper(folder) {
+    const at = (name) => {
+        if (!/^[0-9a-z-]+$/.test(name))
+            throw new PenError(`${name} is no name of a file here`);
+        return join(folder, name);
+    };
+    const missing = (e) => {
+        if (e.code === 'ENOENT')
+            return null;
+        throw e;
+    };
+    const settle = async (path) => {
+        const file = await openFile(path, 'r');
+        try {
+            await file.sync();
+        }
+        finally {
+            await file.close();
+        }
+    };
+    const has = async (name) => (await stat(at(name)).catch(missing)) !== null;
+    return {
+        list: async () => ((await readdir(folder).catch(missing)) ?? []).filter((name) => /^[0-9a-z-]+$/.test(name)),
+        get: async (name) => {
+            const bytes = await readFile(at(name)).catch(missing);
+            return bytes && new Uint8Array(bytes);
+        },
+        has,
+        put: async (name, bytes) => {
+            if (await has(name))
+                return;
+            await mkdir(folder, { recursive: true, mode: 0o700 });
+            const half = `${at(name)}.half`;
+            const file = await openFile(half, 'w', 0o600);
+            try {
+                await file.writeFile(bytes);
+                await file.sync();
+            }
+            finally {
+                await file.close();
+            }
+            await rename(half, at(name));
+            // The name is in the folder, which has to reach the disk as well. Windows opens no folder, and keeps the order itself.
+            if (process.platform !== 'win32')
+                await settle(folder);
+        },
+        remove: (name) => rm(at(name), { force: true }),
+    };
+}
 /**
  * Opens the log in this folder, and makes both when they are not there. All of it is encrypted: the log in `pen.db`, and
  * the key of each record in `vault.db`, which has to be left out of backups that keep old versions. Without a `door`
@@ -32,8 +86,10 @@ export async function openFolder(folder, o) {
     const file = (name, statements) => {
         const db = new DatabaseSync(join(folder, name));
         open.push(db);
+        // The write-ahead log is emptied into the file at 1 MB. SQLite waits for 4, which for a small log is most of its room.
         for (const statement of ['pragma busy_timeout = 5000', ...statements])
             db.exec(statement);
+        db.exec('pragma wal_autocheckpoint = 256');
         return runner(db);
     };
     try {

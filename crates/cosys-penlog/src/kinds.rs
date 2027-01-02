@@ -2,16 +2,20 @@
 //! what was read of it. [`Kinds`] is a door made of them. `kind` and `kindsOf` are the same in `@cosys/penlog`.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
+use crate::diff::{check_form, is_diff};
+use crate::archetype::Archetype;
 use crate::json::canonical_json;
 use crate::log::{Door, Verdict};
 use crate::members::MEMBERSHIP;
 use crate::record::Record;
 use crate::sealed::Opened;
 use crate::seals::{SEAL, STAMP};
+use crate::stolen::{StolenKeys, STOLEN_KEY};
 use crate::words::parse_words;
 
 type Read = dyn Fn(&Value) -> Result<Value, String> + Send + Sync;
@@ -24,6 +28,8 @@ pub struct RecordKind {
     deletable: bool,
     plain: bool,
     agentic: bool,
+    diffs: bool,
+    archetype: Option<Archetype>,
 }
 
 /// `reading@1`: a name without spaces, and a version from 1 up.
@@ -57,7 +63,7 @@ impl RecordKind {
             rule(&value)?;
             serde_json::to_value(&value).map_err(|e| e.to_string())
         };
-        Ok(RecordKind { concept: concept.to_owned(), read: Box::new(read), drops_unknown: false, deletable: false, plain: false, agentic: false })
+        Ok(RecordKind { concept: concept.to_owned(), read: Box::new(read), drops_unknown: false, deletable: false, plain: false, agentic: false, archetype: None, diffs: false })
     }
 
     /// Leaves out the fields that the type does not know, where a body that has one is refused otherwise.
@@ -85,6 +91,25 @@ impl RecordKind {
         RecordKind { agentic: true, ..self }
     }
 
+    /// Lets in records that hold only what changed since the version they replace, as `withDiffs` of `@cosys/penlog` does. The
+    /// door holds such a one to its form alone, since the version it was made of may come later. Every read gives it whole, and holds
+    /// that to the type. The error is that the kind is agentic: its text is cleaned at the door, whole.
+    pub fn with_diffs(self) -> Result<RecordKind, String> {
+        if self.agentic || self.deletable {
+            return Err(format!("{} is cleaned at the door or has records that end others, so it takes no diffs", self.concept));
+        }
+        if matches!(self.archetype, Some(Archetype::Of(_))) {
+            return Err(format!("{} has no versions, so nothing says what a diff is of", self.concept));
+        }
+        Ok(RecordKind { diffs: true, ..self })
+    }
+
+    /// How its records of one entity merge: `Archetype::Versioned(Shape::Categorical)`, `Shape::Monoidal`, or a [`crate::Shape::product`] of parts.
+    /// [`crate::Log::value`] then gives what they come to, and a body that cannot be merged so is refused.
+    pub fn archetype(self, archetype: impl Into<Archetype>) -> RecordKind {
+        RecordKind { archetype: Some(archetype.into()), ..self }
+    }
+
     /// Whether its records are written open.
     pub fn is_plain(&self) -> bool {
         self.plain
@@ -97,6 +122,9 @@ impl RecordKind {
 
     /// Reads a body, and gives what is to be kept of it, or why it is refused.
     pub fn read(&self, body: &Value) -> Result<Value, String> {
+        if self.diffs && is_diff(body) {
+            return check_form(body).map(|()| body.clone()).map_err(|e| e.to_string());
+        }
         let read = (self.read)(body)?;
         let mut lost = Vec::new();
         if !self.drops_unknown {
@@ -104,13 +132,18 @@ impl RecordKind {
         }
         if lost.is_empty() {
             if !self.agentic {
-                return Ok(read);
+                return self.fitting(read);
             }
             // Checked once more, since text of nothing but unseen characters is now empty, and would be kept and never read again.
-            return (self.read)(&cleaned(read)).map_err(|why| format!("without what nobody can see in it, {why}"));
+            let clean = (self.read)(&cleaned(read)).map_err(|why| format!("without what nobody can see in it, {why}"))?;
+            return self.fitting(clean);
         }
         let them = if lost.len() > 1 { "them" } else { "it" };
         Err(format!("{} would be left out, since {} does not keep {them}", lost.join(" and "), self.concept))
+    }
+
+    fn fitting(&self, body: Value) -> Result<Value, String> {
+        self.archetype.as_ref().and_then(|a| a.misfit(&body)).map_or(Ok(body), Err)
     }
 }
 
@@ -170,6 +203,7 @@ pub struct Kinds {
     kinds: BTreeMap<String, RecordKind>,
     may_write: Box<dyn Fn(&Record) -> Verdict + Send + Sync>,
     acts_for: Option<Box<ActsFor>>,
+    stolen: Option<Arc<StolenKeys>>,
 }
 
 type ActsFor = dyn Fn(&str, &str) -> bool + Send + Sync;
@@ -186,12 +220,17 @@ impl Kinds {
                 return Err(format!("{} is there twice", twice.concept));
             }
         }
-        Ok(Kinds { kinds: by_name, may_write: Box::new(may_write), acts_for: None })
+        Ok(Kinds { kinds: by_name, may_write: Box::new(may_write), acts_for: None, stolen: None })
     }
 
     /// Who acts for whom, as [`Door::acts_for`] says. Without it an owner acts for itself.
     pub fn acting(self, acts_for: impl Fn(&str, &str) -> bool + Send + Sync + 'static) -> Kinds {
         Kinds { acts_for: Some(Box::new(acts_for)), ..self }
+    }
+
+    /// Who may report a stolen key, as [`Door::stolen`] says.
+    pub fn with_stolen(self, stolen: Arc<StolenKeys>) -> Kinds {
+        Kinds { stolen: Some(stolen), ..self }
     }
 
     /// What differs from what was saved, in words, for a test that expects none. `saved` is what `describedKinds` of
@@ -222,6 +261,14 @@ impl Kinds {
                 (true, false) => out.push(format!("{name} no longer has its text cleaned for a model: keep it agentic")),
                 (false, true) => out.push(format!("{name} now has its text cleaned for a model, which reads old records otherwise: begin a new version")),
                 _ => {}
+            }
+            let archetype = kind.archetype.as_ref().map(Archetype::to_json).unwrap_or_default();
+            if canonical_json(&was["archetype"]) != canonical_json(&archetype) {
+                out.push(if was["archetype"].is_null() {
+                    format!("{name} now says how its records merge: save it")
+                } else {
+                    format!("{name} no longer merges as it did, so old records would come to something else: keep its archetype, or begin a new version")
+                });
             }
             let samples = was["samples"].as_array().map_or(&[][..], Vec::as_slice);
             if samples.is_empty() {
@@ -262,13 +309,22 @@ impl Door for Kinds {
             return Ok(Opened { body: kind.read(&content.body)?, ..content });
         }
         match concept {
-            MEMBERSHIP | SEAL | STAMP if is_empty(&content.body) => Ok(content),
-            MEMBERSHIP | SEAL | STAMP => Err("it says all in its refs, so its body is empty".into()),
+            MEMBERSHIP | SEAL | STAMP | STOLEN_KEY if is_empty(&content.body) => Ok(content),
+            MEMBERSHIP | SEAL | STAMP | STOLEN_KEY => Err("it says all in its refs, so its body is empty".into()),
             _ => Err("its concept is not known here".into()),
         }
     }
+    fn stolen(&self) -> Option<&StolenKeys> {
+        self.stolen.as_deref()
+    }
     fn is_plain(&self, concept: &str) -> bool {
         self.kinds.get(concept).is_some_and(RecordKind::is_plain)
+    }
+    fn takes_diffs(&self, concept: &str) -> bool {
+        self.kinds.get(concept).is_some_and(|kind| kind.diffs)
+    }
+    fn archetype(&self, concept: &str) -> Option<&Archetype> {
+        self.kinds.get(concept)?.archetype.as_ref()
     }
     fn acts_for(&self, who: &str, owner: &str) -> bool {
         self.acts_for.as_ref().map_or(who == owner, |acts_for| acts_for(who, owner))

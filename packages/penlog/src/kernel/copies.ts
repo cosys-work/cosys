@@ -8,7 +8,7 @@
  *
  * | key | holds |
  * | --- | --- |
- * | `k/<tile>/<shape>/<state>` | that a copy may have been made of a tile, in that state of its records |
+ * | `k/<tile>/<shape>/<state>` | that a copy may have been made of a tile, in that state of its records, and what it leans on |
  * | `i/<tile>` | which records the tile may hold (`filter.ts`) |
  * | `c/<hash of the key>` | the copy, encrypted |
  * | `f/<hash of the key>` | which values and entities it may hold, encrypted |
@@ -37,6 +37,16 @@ import type { Vault } from './vault.ts';
 export interface Copy {
   readonly bytes: Uint8Array;
   readonly redacted: readonly number[];
+  readonly leans?: Leans;
+}
+
+/**
+ * What the copy of a tile took from other tiles, when some of its records hold only what changed (`wholes.ts`). It holds what those
+ * records say too, so it goes when one of them is closed.
+ */
+export interface Leans {
+  /** The records in other tiles that its own were made from. */
+  readonly from: readonly string[];
 }
 
 /** What a reader looks for. A tile without it can be left out. */
@@ -104,7 +114,7 @@ const entityClue = (entity: string): Clue => ({ path: 'entity', value: entity, i
 
 export class Copies {
   /** The names of the copies of each tile, `<shape>/<state>`, as far as this program knows. */
-  private known: Promise<Map<string, Set<string>>> | undefined;
+  private known: Promise<Map<string, Map<string, Leans | undefined>>> | undefined;
   private readonly contents: Cache<Contents>;
   readonly notebook: Notebook;
 
@@ -117,12 +127,13 @@ export class Copies {
     this.notebook = new Notebook(engine, 4 * memory);
   }
 
-  private names(): Promise<Map<string, Set<string>>> {
+  private names(): Promise<Map<string, Map<string, Leans | undefined>>> {
     this.known ??= this.engine.range('k/').then((all) => {
-      const out = new Map<string, Set<string>>();
-      for (const [k] of all) {
+      const out = new Map<string, Map<string, Leans | undefined>>();
+      for (const [k, v] of all) {
         const [, tile = '', shape, state] = k.split('/');
-        out.set(tile, (out.get(tile) ?? new Set()).add(`${shape}/${state}`));
+        const leans = v.length > 0 ? (JSON.parse(decoder.decode(v)) as Leans) : undefined;
+        out.set(tile, (out.get(tile) ?? new Map()).set(`${shape}/${state}`, leans));
       }
       return out;
     });
@@ -135,8 +146,8 @@ export class Copies {
     const names = await this.names();
     const asked = tiles.flatMap((tile) =>
       [...(names.get(tile) ?? [])]
-        .filter((n) => n.startsWith(`${shape}/`))
-        .map((n) => [tile, `copy ${tile}/${n}`] as const),
+        .filter(([n]) => n.startsWith(`${shape}/`))
+        .map(([n]) => [tile, `copy ${tile}/${n}`] as const),
     );
     if (asked.length === 0) return new Map();
     const held = await this.vault.get(asked.map(([, name]) => name));
@@ -185,7 +196,8 @@ export class Copies {
         const plain = read[i] && opened(key, 'c', read[i] as Uint8Array);
         if (!plain) return [];
         const [rows = NOTHING, bytes = NOTHING] = split(plain);
-        return [[tile, { bytes, redacted: JSON.parse(decoder.decode(rows)) as number[] }] as const];
+        const said = JSON.parse(decoder.decode(rows)) as readonly number[] | Omit<Copy, 'bytes'>;
+        return [[tile, { bytes, ...('redacted' in said ? said : { redacted: said }) }] as const];
       }),
     );
   }
@@ -202,13 +214,21 @@ export class Copies {
     records: Iterable<{ readonly entity: string; readonly body: unknown }>,
   ): Promise<void> {
     const names = await this.names();
+    const { bytes, redacted, leans } = copy;
     if (!names.get(tile)?.has(name)) {
       const [noted] = await this.engine.read([`i/${tile}`]);
       await this.engine.write([
-        [`k/${tile}/${name}`, NOTHING],
-        ...(noted ? [] : [[`i/${tile}`, filterOf(ids.map((id) => ({ id })))] as const]),
+        [`k/${tile}/${name}`, leans ? encoder.encode(JSON.stringify(leans)) : NOTHING],
+        ...(noted
+          ? []
+          : [
+              [
+                `i/${tile}`,
+                filterOf([...ids, ...(leans?.from ?? [])].map((id) => ({ id }))),
+              ] as const,
+            ]),
       ]);
-      names.set(tile, (names.get(tile) ?? new Set()).add(name));
+      names.set(tile, (names.get(tile) ?? new Map()).set(name, leans));
     }
     const vaulted = `copy ${tile}/${name}`;
     await this.vault.put(new Map([[vaulted, randomKey()]]));
@@ -221,27 +241,32 @@ export class Copies {
     const parts = [
       filterOf(all.map((r) => r.body)),
       filterOf(all.map((r) => ({ entity: r.entity }))),
-      new Uint8Array([copy.redacted.length === 0 ? 1 : 0]),
+      new Uint8Array([redacted.length === 0 ? 1 : 0]),
     ];
-    const rows = encoder.encode(JSON.stringify(copy.redacted));
+    const rows = encoder.encode(JSON.stringify(leans ? { redacted, leans } : redacted));
     await this.engine.write([
-      [`c/${at}`, closed(key, 'c', joined([rows, copy.bytes]))],
+      [`c/${at}`, closed(key, 'c', joined([rows, bytes]))],
       [`f/${at}`, closed(key, 'f', joined(parts))],
     ]);
   }
 
-  /** The tiles with copies that may hold one of these records, and what those copies are called. */
-  async holding(ids: ReadonlySet<string>): Promise<Map<string, readonly string[]>> {
-    const out = new Map<string, readonly string[]>();
+  /** The tiles with copies that may hold one of these records, and what those copies are called and lean on. */
+  async holding(
+    ids: ReadonlySet<string>,
+  ): Promise<Map<string, ReadonlyMap<string, Leans | undefined>>> {
+    const out = new Map<string, ReadonlyMap<string, Leans | undefined>>();
+    if (ids.size === 0) return out;
+    // Another program may have made some since.
+    this.known = undefined;
     const names = await this.names();
-    if (ids.size === 0 || names.size === 0) return out;
+    if (names.size === 0) return out;
     const tiles = [...names.keys()];
     const filters = await this.engine.read(tiles.map((t) => `i/${t}`));
     const clues = [...ids].map(idClue);
     tiles.forEach((tile, i) => {
       const filter = filters[i];
       if (!filter || clues.some((c) => mayMatch(filter, [c])))
-        out.set(tile, [...(names.get(tile) as Set<string>)]);
+        out.set(tile, names.get(tile) as ReadonlyMap<string, Leans | undefined>);
     });
     return out;
   }

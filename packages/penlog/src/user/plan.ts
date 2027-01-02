@@ -49,14 +49,18 @@ export interface Read {
 
 // Protocol buffers, as far as a plan needs them.
 
-type Field = { readonly no: number; readonly bytes: Uint8Array | null; readonly int: bigint };
+export type Field = {
+  readonly no: number;
+  readonly bytes: Uint8Array | null;
+  readonly int: bigint;
+};
 
-class NotFree extends Error {}
-const no = (why: string): never => {
+export class NotFree extends Error {}
+export const no = (why: string): never => {
   throw new NotFree(why);
 };
 
-function fields(b: Uint8Array): Field[] {
+export function fields(b: Uint8Array): Field[] {
   const out: Field[] = [];
   let at = 0;
   const varint = (): bigint => {
@@ -98,7 +102,7 @@ function fields(b: Uint8Array): Field[] {
 }
 
 /** A message whose every field is one of `known`; a field not known may change what it means. */
-class Message {
+export class Message {
   readonly all: readonly Field[];
   constructor(bytes: Uint8Array, what: string, known: readonly number[]) {
     this.all = fields(bytes);
@@ -142,7 +146,7 @@ class Message {
   }
 }
 
-const text = (b: Uint8Array): string => new TextDecoder().decode(b);
+export const text = (b: Uint8Array): string => new TextDecoder().decode(b);
 
 // Expressions.
 
@@ -219,7 +223,7 @@ function tagOf(expr: Uint8Array, columns: readonly Tag[], fns: Functions): Tag {
 }
 
 /** The column a plain field reference names. */
-function fieldOf(selection: Uint8Array): number {
+export function fieldOf(selection: Uint8Array): number {
   const s = new Message(selection, 'a column', [1, 4]);
   if (s.many(4).length !== 1) return no('a column of an outer query');
   const segment = new Message(s.one(1, 'column'), 'a column', [2]);
@@ -227,7 +231,7 @@ function fieldOf(selection: Uint8Array): number {
 }
 
 /** The column that an expression is, or `null` when it is anything more. */
-function plainColumn(expr: Uint8Array): number | null {
+export function plainColumn(expr: Uint8Array): number | null {
   const [kind, more] = fields(expr);
   return kind?.no === 2 && kind.bytes && !more ? fieldOf(kind.bytes) : null;
 }
@@ -343,11 +347,11 @@ class Judge {
         const left = this.rel(m.one(2, 'input'));
         const right = this.rel(m.one(3, 'input'));
         const type = m.int(6);
-        if (type !== 1 && type !== 5)
+        if (type !== 1 && type !== 5 && type !== 8)
           no('an outer or anti join gives a row because another is missing');
         const pair = [...left.tags, ...right.tags];
         for (const e of m.many(4)) this.condition(e, pair);
-        const tags = type === 1 ? pair : left.tags;
+        const tags = type === 1 ? pair : type === 5 ? left.tags : right.tags;
         for (const e of m.many(5)) this.condition(e, tags);
         const linear = type === 1 && left.linear && right.linear;
         return this.emit(m, { tags, source: null, linear });
@@ -466,21 +470,25 @@ class Judge {
   }
 }
 
+/** The functions a plan names, by the numbers it calls them by. */
+export const functionsOf = (plan: Message): Functions =>
+  new Map(
+    plan.many(2).map((x) => {
+      const f = new Message(
+        new Message(x, 'a declaration', [3]).one(3, 'function'),
+        'a function',
+        [1, 2, 3, 4],
+      );
+      return [f.int(2), text(f.maybe(3) ?? new Uint8Array(0)).replace(/:.*$/, '')] as const;
+    }),
+  );
+
 /** Judges a Substrait plan's bytes. */
 export function judge(plan: Uint8Array): Verdict {
   let walk = new Judge(new Map());
   try {
     const p = new Message(plan, 'the plan', [1, 2, 3, 6, 8]);
-    const fns = new Map(
-      p.many(2).map((x) => {
-        const f = new Message(
-          new Message(x, 'a declaration', [3]).one(3, 'function'),
-          'a function',
-          [1, 2, 3, 4],
-        );
-        return [f.int(2), text(f.maybe(3) ?? new Uint8Array(0)).replace(/:.*$/, '')] as const;
-      }),
-    );
+    const fns = functionsOf(p);
     walk = new Judge(fns);
     const relations = p.many(3);
     if (relations.length !== 1) no('a plan has one answer');

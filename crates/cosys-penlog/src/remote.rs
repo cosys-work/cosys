@@ -35,6 +35,10 @@ pub trait Source {
     fn name_of(&self, tile: &str) -> String {
         tile.to_owned()
     }
+    /// Whether a tile may be under this name, for a source that has more than one for it.
+    fn may_name(&self, tile: &str, name: &str) -> bool {
+        self.name_of(tile) == name
+    }
     fn list(&self) -> Result<Vec<String>, String>;
     /// The bytes under a name. What they claim to be is checked by the log that takes them.
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String>;

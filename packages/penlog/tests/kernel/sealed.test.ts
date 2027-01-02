@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -17,7 +17,7 @@ import { memoryRemote } from '../../src/kernel/remote.ts';
 import { KEY_MOVE, SealedLog, SIGNATURE, type Content, type Draft } from '../../src/kernel/sealed.ts';
 import { messageOf, signedId, signerOf } from '../../src/kernel/signed.ts';
 import { decodeTile, packTile, tileId } from '../../src/kernel/tile.ts';
-import { memoryVault, sqlVault, vaultSql, type Vault } from '../../src/kernel/vault.ts';
+import { encryptedVault, memoryVault, sqlVault, vaultSql, type Vault } from '../../src/kernel/vault.ts';
 import { anything } from '../../src/testing.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'penlog-vault-'));
@@ -733,7 +733,17 @@ describe('a redaction', () => {
             who === owner || (owner === 'team' && knows.yes);
           const [engine, vault] = [memoryEngine(), memoryVault()];
           const again = () => opened(engine, vault, name, member);
-          return { log: await again(), again, vault, knows, author: signerNamed(name).author };
+          // Without its notes it goes through everything.
+          const { note: _, setNote: __, ...unnoted } = vault;
+          const whole = () => opened(engine, unnoted, name, member);
+          return {
+            log: await again(),
+            again,
+            whole,
+            vault,
+            knows,
+            author: signerNamed(name).author,
+          };
         }),
       );
       type Device = (typeof devices)[number];
@@ -787,7 +797,12 @@ describe('a redaction', () => {
           expect((await d.vault.get(gone.flatMap((id) => made.get(id) ?? []))).size).toBe(0);
           const places = [...steps, ...[...made.values()].flat()];
           const keys = await d.vault.get(places);
+          expect(now, `seed ${seed}, step ${stamp}`).toEqual(stateOf(await d.whole()));
+          // And from what was noted last, at this write or at an earlier one.
+          const noting = d.log as unknown as { note: (each: number) => Promise<void> };
+          if (below(3) === 0) await noting.note(1 + below(3));
           expect(now, `seed ${seed}, step ${stamp}`).toEqual(stateOf(await d.again()));
+          if (below(30) === 0) await d.log.settle();
           expect(await d.vault.get(places)).toEqual(keys);
         }
       }
@@ -816,6 +831,126 @@ describe('a redaction', () => {
     down = false;
     await opened(engine, vault);
     expect((await vault.get(names)).size).toBe(0);
+  });
+
+  it('is finished wherever the power went, though the log goes on from what it noted', async () => {
+    for (const didItsWork of [false, true]) {
+      for (let steps = 1, done = false; !done; steps++) {
+        expect(steps).toBeLessThan(60);
+        const [engine, vault] = [memoryEngine(), memoryVault()];
+        let left = steps;
+        const fused =
+          <A extends unknown[], T>(work: (...given: A) => Promise<T>) =>
+          async (...given: A): Promise<T> => {
+            if (left > 1) {
+              left--;
+              return work(...given);
+            }
+            if (left === 1 && didItsWork) await work(...given);
+            left = 0;
+            throw new Error('power cut');
+          };
+        const open = () =>
+          opened(
+            { ...engine, write: fused(engine.write.bind(engine)) },
+            {
+              ...vault,
+              put: fused(vault.put),
+              destroy: fused(vault.destroy),
+              setNote: fused(vault.setNote as NonNullable<Vault['setNote']>),
+            },
+          );
+        const saved: string[] = [];
+        const names = new Map<string, string[]>();
+        const work = async (): Promise<void> => {
+          const log = await open();
+          saved.push(...(await log.append([draft(1), draft(2), draft(3)])));
+          for (const [id, key] of await log.keys(saved))
+            names.set(id, namesOf(ana, new Map([[id, key]])));
+          await log.redact(saved.slice(0, 1), { stamp: 4 });
+          await log.settle();
+          const again = await open();
+          await again.redact(saved.slice(1, 2), { stamp: 5 });
+          await (await open()).settle();
+        };
+        done = await work().then(
+          () => left > 0,
+          () => false,
+        );
+        const log = await opened(engine, vault);
+        const gone = new Set((await log.lostOf('reading@1')).redacted);
+        const closed = [...gone].flatMap((id) => names.get(id) as string[]);
+        expect((await vault.get(closed)).size, `${steps} steps`).toBe(0);
+        const rows = await log.scan({ ids: saved });
+        expect(rows.filter((r) => r.entity === 'sensor:sita')).toHaveLength(
+          saved.length - gone.size,
+        );
+        if (done) expect([...gone].sort()).toEqual(saved.slice(0, 2).sort());
+      }
+    }
+  });
+
+  it('is done again in a vault that is put back as it was, and with a log that is', async () => {
+    const path = join(root, 'put-back.db');
+    const [engine, old] = [memoryEngine(), memoryEngine()];
+    const within = async <T>(at: string, e: Engine, work: (log: SealedLog) => Promise<T>) => {
+      const { vault, close } = fileVault(at);
+      const done = await work(await opened(e, vault));
+      close();
+      return done;
+    };
+    const ids = await within(path, engine, async (log) => {
+      const made = await log.append([draft(1), draft(2), draft(3)]);
+      await log.redact(made.slice(0, 1), { stamp: 4 });
+      await log.settle();
+      return made;
+    });
+    copyFileSync(path, `${path}.old`);
+    await old.write([...(await engine.range(''))]);
+    const second = ids.slice(1, 2);
+    const names = await within(path, engine, async (log) => {
+      const found = namesOf(ana, await log.keys(second));
+      await log.redact(second, { stamp: 5 });
+      await log.settle();
+      return found;
+    });
+    const held = async (at: string): Promise<number> => {
+      const { vault, close } = fileVault(at);
+      const { size } = await vault.get(names);
+      close();
+      return size;
+    };
+    expect([await held(path), await held(`${path}.old`)]).toEqual([0, 1]);
+    await within(`${path}.old`, engine, async () => undefined);
+    expect(await held(`${path}.old`)).toBe(0);
+    // The old log does not know of the second redaction. What it took stays gone.
+    await within(path, old, async (log) => {
+      expect([...(await log.keys(ids)).keys()]).toEqual(ids.slice(2));
+      await log.redact(ids.slice(2), { stamp: 6 });
+    });
+    // Another log, whose points are not in the note.
+    await within(path, memoryEngine(), async (log) => {
+      await log.append([draft(8)]);
+      expect(await bodies(log)).toEqual([draft(8).body]);
+    });
+    await within(path, engine, async (log) => expect((await log.keys(ids)).size).toBe(0));
+  });
+
+  it('is not looked for again when the log is opened, whatever keeps its vault', async () => {
+    const under = memoryVault();
+    const vault = encryptedVault({ under, key: new Uint8Array(32).fill(6) });
+    const engine = memoryEngine();
+    const log = await opened(engine, vault);
+    await log.redact(await log.append([draft(1), draft(2)]), { stamp: 3 });
+    await opened(engine, vault);
+    let destroyed = 0;
+    const counting = { ...vault, destroy: async () => void destroyed++ };
+    expect((await (await opened(engine, counting)).lostOf('reading@1')).redacted).toHaveLength(2);
+    expect(destroyed).toBe(0);
+    // A note that somebody changed is as good as none.
+    const spoiled = { ...under, note: async () => new Uint8Array(60) };
+    const other = encryptedVault({ under: spoiled, key: new Uint8Array(32).fill(6) });
+    expect((await (await opened(engine, other)).lostOf('reading@1')).redacted).toHaveLength(2);
   });
 
   it('is finished even when the pull that brought it is cut short', async () => {

@@ -38,7 +38,7 @@ enum Each {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Text,
     Int,
     Real,
@@ -50,7 +50,8 @@ enum Kind {
 pub struct View {
     pub concept: String,
     each: Each,
-    columns: Vec<(String, String, Kind)>,
+    /// The name, path and type of each.
+    pub(crate) columns: Vec<(String, String, Kind)>,
 }
 
 impl View {
@@ -96,6 +97,10 @@ impl View {
         };
         let columns = view.get("columns").and_then(Value::as_object).ok_or("a view has columns")?;
         Ok(View { concept: text(view, "concept")?, each, columns: columns.iter().map(column).collect::<Result<_, _>>()? })
+    }
+
+    pub(crate) fn is_of_records(&self) -> bool {
+        self.each == Each::Record
     }
 
     /// The rows of one record, as what each gives besides the record's own.
@@ -148,7 +153,7 @@ impl View {
 }
 
 /// What a column shows of a value, or `None` when it is of another type.
-fn shown(value: &Value, kind: Kind) -> Option<Value> {
+pub(crate) fn shown(value: &Value, kind: Kind) -> Option<Value> {
     let whole = |x: f64| x.trunc() == x && x.abs() <= MOST as f64;
     match (kind, value) {
         (_, Value::Null) => None,

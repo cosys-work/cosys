@@ -11,6 +11,7 @@
  * | `b/<piece>` | a piece of a file, encrypted (`files.ts`) |
  * | `w/<tile>/<kind>/<n>` | what a reader noted of a tile (`notes.ts`). It can be made again, and is not copied to another store |
  * | `x/<tile>` | that the tile was taken, so it is not fetched again |
+ * | `h/<sheet>` | which keys are on a sheet in a mailbox: the first 8 bytes of each step (`mailbox.ts`) |
  * | `m/<concept>/<tile>` | what this device worked out about a tile: counts, zones, repeats |
  * | `v/<concept>/<tile>` | that larger tiles now hold this tile's records |
  * | `r/<record>` | where a record is |
@@ -86,6 +87,8 @@ export interface LogOptions {
  * picture. It says something of the other's content, so a redaction or a move of that one reaches it.
  */
 export declare const MADE_FROM = "made-from";
+/** The role of a ref to a record that this one takes the place of. */
+export declare const SUPERSEDES = "supersedes";
 /** A tile a reader should read, and the rows to read in it: those that no other tile gives. */
 export interface Part {
     readonly tile: Tile;
@@ -181,6 +184,11 @@ export interface Place {
     /** What this log took by then. The place is good for this and for any interest it contains. */
     readonly interest: Takes;
 }
+interface Since {
+    readonly at: number;
+    readonly tiles: string[];
+    readonly keys: (readonly [number, readonly string[]])[];
+}
 /** The log as it stood at a point. */
 export interface Past extends Required<Pick<Readable, 'parts' | 'partsAbout' | 'partsOf' | 'scan'>> {
     /** The tiles that `parts` would give, not yet read. */
@@ -232,6 +240,11 @@ export declare class Log implements Store, Readable {
     /** The highest number known to be written, and whether it was the last when we looked. */
     private number;
     private sure;
+    /** The highest number that another program may have written. */
+    private others;
+    /** For each tile, the write that brought it: known from the first time somebody asks for the past, up to `broughtTo`. */
+    private readonly brought;
+    private broughtTo;
     private readonly writes;
     constructor(options: LogOptions);
     /**
@@ -248,6 +261,11 @@ export declare class Log implements Store, Readable {
     private writeNumbered;
     /** The number of the last write, or 0. Numbers have no gaps, so it is found by halving. */
     private lastNumber;
+    /**
+     * Whether another program wrote something after the write with this number. It costs one look for the number after the last.
+     * @internal
+     */
+    isBehind(at: number): Promise<boolean>;
     /** Changes with what is held, whichever program wrote it: every write that brings a record or a key has a number. */
     readonly mark: () => Promise<string>;
     /** The ids of the records that came after a mark, or `null` when a key came too, or a tile of them is not here. */
@@ -257,23 +275,46 @@ export declare class Log implements Store, Readable {
     readonly addedSince: (mark: string) => Promise<readonly Rec[] | null>;
     /** The writes after one number, up to another. */
     private writesOf;
-    /** The number a point stands for, or `null` when it is not in this log's past. */
-    private numberOf;
+    /**
+     * The number a point stands for, or `null` when it is not in this log's past.
+     * @internal
+     */
+    numberOf(point: string | null): Promise<number | null>;
+    /** Learns which write brought each tile, up to this one. */
+    private bringUp;
+    /**
+     * The number of the write that a point names. To ask for a point that is not in this log is an error.
+     * @internal
+     */
+    numberAt(point: string | null): Promise<number>;
+    /**
+     * The number of the write that brought each of these records. One that is not held is left out.
+     * @internal
+     */
+    cameAt(ids: readonly string[]): Promise<Map<string, number>>;
+    /**
+     * The records that the writes after a number brought, and those that keys came for.
+     * @internal
+     */
+    touchedSince(n: number): Promise<Rec[]>;
     /**
      * Notes that keys came for these records, so that whoever follows the log looks at them again.
      * @internal
      */
-    noteKeys(records: readonly string[]): Promise<void>;
+    noteKeys(records: readonly string[]): Promise<number>;
     /**
-     * The number of the last write, and the tiles that the writes after another number brought.
+     * The number of the last write, and what the writes after another number brought: tiles, and by the number of its write each
+     * list of records that keys were named for.
      * @internal
      */
-    since(after: number | null): Promise<{
-        readonly at: number;
-        readonly tiles: string[];
-    }>;
+    since(after: number | null): Promise<Since>;
     /** The point this log has reached, or `null` when nothing was written yet. It means nothing to another log. */
     point(): Promise<string | null>;
+    /**
+     * The point of the write with this number.
+     * @internal
+     */
+    pointAt(n: number): Promise<string | null>;
     /**
      * Names the point this log has reached, and gives it. Nothing is copied: tiles never change, so the
      * snapshot and the log share them. A name is given once.
@@ -326,10 +367,36 @@ export declare class Log implements Store, Readable {
         readonly sent: number;
     }>;
     /**
+     * The tiles whose records a store with these may lack, in the order of their names as in the crate.
+     * @internal
+     */
+    unsent(there: (tile: string) => boolean): Promise<string[]>;
+    /** @internal */
+    bytesOf(id: string): Promise<Uint8Array>;
+    /**
+     * The last tile that came, and the point of the last write, which may have brought only keys.
+     * @internal
+     */
+    newest(): Promise<{
+        readonly tile: string | null;
+        readonly point: string | null;
+    }>;
+    /**
+     * Notes the names under which a mailbox has tiles that are held here, so that they are not fetched back, and what is on
+     * sheets of its keys.
+     * @internal
+     */
+    noteSent(names: readonly string[], sheets: ReadonlyMap<string, Uint8Array>): Promise<void>;
+    /**
+     * What was noted of these sheets, or `null` for one that was not.
+     * @internal
+     */
+    onSheets(names: readonly string[]): Promise<(Uint8Array | null)[]>;
+    /**
      * This log as a source for another device, which asks for what follows the point it last had. The app
      * carries the questions and answers between the two, and decides who may ask.
      */
-    served(): Required<TileSource>;
+    served(): TileSource & Required<Pick<TileSource, 'since'>>;
     /** The tiles with something in them that an interest takes, of those given or of all to be read now. */
     private namesFor;
     /**
@@ -370,3 +437,4 @@ export declare class Log implements Store, Readable {
 export declare function copyStore(from: Engine, to: Engine): Promise<{
     readonly copied: number;
 }>;
+export {};

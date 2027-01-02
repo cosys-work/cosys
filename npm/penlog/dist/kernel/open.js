@@ -12,7 +12,7 @@ import { Log } from './log.js';
 import { isSealed, SealedLog } from './sealed.js';
 import { decodeTile } from './tile.js';
 /** What only a sealed log can use. */
-const SEALED_ONLY = ['signer', 'copies', 'member', 'nativeCheck'];
+const SEALED_ONLY = ['signer', 'copies', 'member', 'nativeCheck', 'diffs', 'stolen'];
 /** Which kind of records the engine holds, by the first of them that tells; `null` when none does. */
 async function kindIn(engine) {
     const json = (bytes) => JSON.parse(new TextDecoder().decode(bytes));

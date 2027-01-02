@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params_from_iter, Connection, ErrorCode, TransactionBehavior};
+use rusqlite::{params_from_iter, Connection, ErrorCode, OptionalExtension, TransactionBehavior};
 use zeroize::Zeroizing;
 
 use crate::engine::{lock, refuse_twice, Engine, EngineError, Entry, Page};
@@ -16,8 +16,9 @@ use crate::vault::{Keys, Vault, VaultError};
 /// Values in one statement, under SQLite's oldest limit of 999.
 pub(crate) const BATCH: usize = 400;
 /// Every page that is not in the cache is deciphered again, and the names in these files are hashes, which lie anywhere. So
-/// the cache may hold 16 MB, and what is asked for together is asked for in order.
-pub(crate) const READY: &str = "pragma journal_mode = wal; pragma synchronous = full; pragma cache_size = -16000;";
+/// the cache may hold 16 MB, and what is asked for together is asked for in order. The write-ahead log is emptied into the file at
+/// 1 MB. SQLite waits for 4, which for a small log is most of its room.
+pub(crate) const READY: &str = "pragma journal_mode = wal; pragma synchronous = full; pragma cache_size = -16000; pragma wal_autocheckpoint = 256;";
 
 fn in_order(names: &[String]) -> Vec<&str> {
     let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -65,7 +66,7 @@ impl SqlEngine {
         connection
             .execute_batch(&format!(
                 "{READY}
-                 create table if not exists pen (k text primary key not null, v blob not null);
+                 create table if not exists pen (k text primary key not null, v blob not null) without rowid;
                  create trigger if not exists pen_no_update before update on pen {refuse};
                  create trigger if not exists pen_no_delete before delete on pen {refuse};
                  create trigger if not exists pen_no_replace before insert on pen when exists (select 1 from pen where k = new.k) {refuse};"
@@ -159,7 +160,8 @@ impl SqlVault {
         connection
             .execute_batch(
                 &format!("{READY} pragma secure_delete = on;
-                 create table if not exists vault (id text primary key not null, key blob not null) without rowid;"),
+                 create table if not exists vault (id text primary key not null, key blob not null) without rowid;
+                 create table if not exists note (name text primary key not null, note blob not null) without rowid;"),
             )
             .map_err(store)?;
         Ok(SqlVault(Arc::new(Mutex::new(connection))))
@@ -231,5 +233,16 @@ impl Vault for SqlVault {
         } else {
             Err(VaultError::TraceRemains)
         }
+    }
+
+    fn note(&self, name: &str) -> Result<Option<Vec<u8>>, VaultError> {
+        let connection = lock(&self.0);
+        let mut found = connection.prepare_cached("select note from note where name = ?1").map_err(store)?;
+        found.query_row([name], |row| row.get(0)).optional().map_err(store)
+    }
+
+    fn set_note(&self, name: &str, note: &[u8]) -> Result<(), VaultError> {
+        let set = |connection: &mut Connection| connection.prepare_cached("insert or replace into note values (?1, ?2)")?.execute((name, note));
+        unhurried(&mut lock(&self.0), set).map(drop).map_err(store)
     }
 }

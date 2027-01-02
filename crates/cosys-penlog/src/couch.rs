@@ -96,6 +96,15 @@ impl<H: Http> Keeper for Couch<H> {
         }
     }
 
+    /// The document names its bytes without giving them.
+    fn has(&self, name: &str) -> Result<bool, String> {
+        match self.0.send("GET", &format!("/{name}"), None)?.0 {
+            200 => Ok(true),
+            404 => Ok(false),
+            status => Err(failed("get", status)),
+        }
+    }
+
     fn put(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
         let doc = json!({ "_attachments": { "tile": { "content_type": "application/octet-stream", "data": STANDARD.encode(bytes) } } });
         match self.0.send("PUT", &format!("/{name}"), Some(doc.to_string().as_bytes()))?.0 {

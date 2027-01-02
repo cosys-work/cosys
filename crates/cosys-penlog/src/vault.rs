@@ -39,6 +39,17 @@ pub trait Vault: Send + Sync {
     /// Destroys these keys, and what earlier calls may have left of theirs when they were cut short.
     /// Safe to repeat.
     fn destroy(&self, ids: &[String]) -> Result<(), VaultError>;
+
+    /// What the log noted last under this name, so that it need not go through all that was ever redacted when it opens. It belongs
+    /// in the vault's own store: a vault that is put back as it was then says so, and the log destroys again what came back.
+    /// One that keeps no notes costs time and nothing else.
+    fn note(&self, _name: &str) -> Result<Option<Vec<u8>>, VaultError> {
+        Ok(None)
+    }
+    /// Notes this in place of what was noted before. A power cut may take it back, and never the keys destroyed before it.
+    fn set_note(&self, _name: &str, _note: &[u8]) -> Result<(), VaultError> {
+        Ok(())
+    }
 }
 
 impl<V: Vault + ?Sized> Vault for std::sync::Arc<V> {
@@ -51,11 +62,17 @@ impl<V: Vault + ?Sized> Vault for std::sync::Arc<V> {
     fn destroy(&self, ids: &[String]) -> Result<(), VaultError> {
         (**self).destroy(ids)
     }
+    fn note(&self, name: &str) -> Result<Option<Vec<u8>>, VaultError> {
+        (**self).note(name)
+    }
+    fn set_note(&self, name: &str, note: &[u8]) -> Result<(), VaultError> {
+        (**self).set_note(name, note)
+    }
 }
 
 /// In memory, for tests. A key is wiped when it is dropped.
 #[derive(Default)]
-pub struct MemoryVault(Mutex<Keys>);
+pub struct MemoryVault(Mutex<Keys>, Mutex<BTreeMap<String, Vec<u8>>>);
 
 impl Vault for MemoryVault {
     fn put(&self, keys: &Keys) -> Result<(), VaultError> {
@@ -72,6 +89,13 @@ impl Vault for MemoryVault {
     fn destroy(&self, ids: &[String]) -> Result<(), VaultError> {
         let mut held = lock(&self.0);
         ids.iter().for_each(|id| drop(held.remove(id)));
+        Ok(())
+    }
+    fn note(&self, name: &str) -> Result<Option<Vec<u8>>, VaultError> {
+        Ok(lock(&self.1).get(name).cloned())
+    }
+    fn set_note(&self, name: &str, note: &[u8]) -> Result<(), VaultError> {
+        lock(&self.1).insert(name.to_owned(), note.to_vec());
         Ok(())
     }
 }

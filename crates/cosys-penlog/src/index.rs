@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rusqlite::types::{FromSql, FromSqlResult, ToSqlOutput, ValueRef};
-use rusqlite::{params_from_iter, Connection, OptionalExtension, ToSql};
+use rusqlite::{params_from_iter, Connection, OptionalExtension, ToSql, TransactionBehavior};
 
 use crate::engine::{lock, EngineError};
 use crate::sealed::Key;
@@ -567,7 +567,7 @@ fn number(n: u64) -> i64 {
 }
 
 /// Takes what was deleted out of the write-ahead file too.
-fn overwrite(connection: &Connection) -> Result<(), String> {
+pub(crate) fn overwrite(connection: &Connection) -> Result<(), String> {
     let busy: i64 = connection.query_row("pragma wal_checkpoint(truncate)", [], |row| row.get(0)).map_err(why)?;
     if busy == 0 {
         Ok(())
@@ -585,7 +585,7 @@ impl Index for SqlIndex {
         let mut file = lock(&self.file);
         // A power cut may take the last steps back, and never a part of one. The log then tells it those again.
         let learn = |file: &mut Connection| {
-            let work = file.transaction()?;
+            let work = file.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let mut forgot = 0;
             let mut ids: Vec<Id> = records.iter().map(|r| Id::of(&r.id)).collect();
             ids.sort_unstable();

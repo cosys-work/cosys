@@ -108,9 +108,10 @@ for each statement execute function pen_refuse()`,
     ];
   const table = `create table if not exists pen (k ${dialect === 'sqlite' ? 'text' : 'varchar'} primary key not null, v blob not null)`;
   if (dialect === 'duckdb') return [table];
+  // Without a row's number the key is there once, and not a second time in an index.
   const refuse = `begin select raise(abort, 'pen is written in pen'); end`;
   return [
-    table,
+    `${table} without rowid`,
     `create trigger if not exists pen_no_update before update on pen ${refuse}`,
     `create trigger if not exists pen_no_delete before delete on pen ${refuse}`,
     // `insert or replace` removes the old row without firing the delete trigger.

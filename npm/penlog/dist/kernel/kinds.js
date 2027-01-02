@@ -4,9 +4,11 @@
  *
  * @module
  */
-import { PenError } from '@cosys/meta';
+import { PenError, parseArchetype, } from '@cosys/meta';
 import { canonicalJson } from '@cosys/prismql';
+import { misfit } from './archetypes.js';
 import { MEMBERSHIP } from './members.js';
+import { STOLEN_KEY } from './stolen.js';
 import { SEAL, STAMP } from './seals.js';
 import { parseWords } from './words.js';
 const VERSIONED = /^[^\s@]+@[1-9]\d*$/;
@@ -20,6 +22,13 @@ export function kind(concept, o) {
     if (!VERSIONED.test(concept))
         throw new PenError(`${concept} has no version, as reading@1 has, so it could never change`);
     const { validate, vendor, jsonSchema } = o.body['~standard'];
+    const archetype = o.archetype === undefined ? undefined : parsed(concept, o.archetype);
+    const checked = (value) => {
+        const why = archetype && misfit(archetype, value);
+        if (why)
+            throw new PenError(why);
+        return value;
+    };
     const read = (body) => {
         const found = validate(body);
         if (found instanceof Promise) {
@@ -33,14 +42,14 @@ export function kind(concept, o) {
         if (lost.length > 0)
             throw new PenError(`${lost.join(' and ')} would be left out, since ${concept} does not keep ${lost.length > 1 ? 'them' : 'it'}`);
         if (!o.agentic)
-            return found.value;
+            return checked(found.value);
         // Checked once more, since text of nothing but unseen characters is now empty, and would be kept and never read again.
         const clean = validate(cleaned(found.value));
         if (clean instanceof Promise)
             throw new PenError(`the schema of ${concept} answers late`);
         if (clean.issues)
             throw new PenError(`without what nobody can see in it, ${clean.issues.map(told).join('; ')}`);
-        return clean.value;
+        return checked(clean.value);
     };
     const described = () => {
         const { $schema: _, ...schema } = o.describes ?? ownWords(concept, vendor, jsonSchema);
@@ -51,6 +60,7 @@ export function kind(concept, o) {
             ...(o.delete && { delete: true }),
             ...(o.plain && { plain: true }),
             ...(o.agentic && { agentic: true }),
+            ...(archetype && { archetype }),
         };
     };
     return {
@@ -67,10 +77,19 @@ export function kind(concept, o) {
         ...(o.delete && { delete: true }),
         ...(o.plain && { plain: true }),
         ...(o.agentic && { agentic: true }),
+        ...(archetype && { archetype: archetype }),
         get described() {
             return described();
         },
     };
+}
+function parsed(concept, given) {
+    try {
+        return parseArchetype(given);
+    }
+    catch (e) {
+        throw new PenError(`${concept}: ${e instanceof Error ? e.message : String(e)}`);
+    }
 }
 /** The same value, with each text in it as a model may read it. A name of a field is its kind's own, and stays. */
 function cleaned(x) {
@@ -131,7 +150,7 @@ function sampled(read, given) {
     }
 }
 /** PenLog's own records that a log keeps like any other. They say all they have to say in their refs. */
-const IN_REFS = new Set([MEMBERSHIP, SEAL, STAMP]);
+const IN_REFS = new Set([MEMBERSHIP, SEAL, STAMP, STOLEN_KEY]);
 const isEmpty = (body) => body === null ||
     (typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0);
 /**
@@ -139,6 +158,7 @@ const isEmpty = (body) => body === null ||
  * membership, seals and stamps are known without a kind, with an empty body.
  */
 export function kindsOf(kinds) {
+    const diffs = new Map(kinds.flatMap((k) => (k.diffs ? [[k.concept, k.diffs.read]] : [])));
     const byName = named(kinds);
     return {
         content: (concept, { entity, body }) => {
@@ -153,6 +173,7 @@ export function kindsOf(kinds) {
         },
         shapes: Object.fromEntries(kinds.flatMap((k) => (k.shape ? [[k.concept, k.shape]] : []))),
         plain: new Set(kinds.flatMap((k) => (k.plain ? [k.concept] : []))),
+        ...(diffs.size > 0 && { diffs }),
     };
 }
 /**
@@ -212,6 +233,10 @@ export function changedKinds(kinds, saved) {
             out.push(`${name} no longer has its text cleaned for a model: keep its agentic`);
         if (!was.agentic && k.agentic)
             out.push(`${name} now has its text cleaned for a model, which reads old records otherwise: begin ${next(name)}`);
+        if (canonicalJson(was.archetype ?? null) !== canonicalJson(k.archetype ?? null))
+            out.push(was.archetype
+                ? `${name} no longer merges as it did, so old records would come to something else: keep its archetype, or begin ${next(name)}`
+                : `${name} now says how its records merge: save what describedKinds says of it`);
         // By the old samples, whatever samples it has now.
         for (const s of was.samples) {
             const reads = sampled(k.read, s.given);

@@ -5,8 +5,8 @@
  *
  * @module
  */
-import type { Clue } from '../kernel/filter.js';
-import type { Part } from '../kernel/log.js';
+import type { Clue } from './filter.js';
+import type { Part } from './log.js';
 /**
  * The rows of a part, as `log.parts` gives it, that can match: those of the shortest list among the
  * clues and the entities. Every row when there is nothing to go by.

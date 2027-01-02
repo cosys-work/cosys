@@ -70,13 +70,16 @@
 #![allow(clippy::useless_conversion)]
 
 pub mod arrays;
+mod archetype;
 mod bits;
 mod choice;
 mod columns;
 mod content;
 mod couch;
+mod diff;
 mod disk;
 mod engine;
+mod frames;
 mod graph;
 mod index;
 mod interest;
@@ -84,6 +87,7 @@ mod json;
 mod kinds;
 mod large_sets;
 mod log;
+mod backup;
 mod mailbox;
 mod members;
 #[cfg(feature = "postgres")]
@@ -95,23 +99,31 @@ mod rocks;
 mod s3;
 mod sealed;
 mod seals;
+pub mod semiring;
 pub mod series;
 mod signed;
 mod sql;
+mod receipts;
+mod ring;
+mod stolen;
 mod store;
 mod tile;
 #[cfg(feature = "typeql")]
 mod typeql;
 mod vault;
 pub mod vectors;
+mod versions;
 mod views;
 mod words;
 
+pub use archetype::{Archetype, Product, Shape};
 pub use choice::{copy_store, Choice};
 pub use columns::{Among, Cells, Columns, Reading};
 pub use couch::{Couch, Http};
+pub use diff::{diff_of, is_diff, with_diff, NotADiff, WHOLE_OF, WHOLE_VERSION};
 pub use disk::Encrypted;
 pub use engine::{Engine, EngineError, Entry, MemoryEngine};
+pub use frames::Frames;
 pub use graph::{Graph, Way};
 pub use index::{About, Arrival, Index, MemoryIndex, SqlIndex};
 pub use interest::{covers, Interest, Lack};
@@ -121,9 +133,11 @@ pub use large_sets::{
     difference_of_large_sets, order_of_large_sets, LargeSet, LargeSetDifference, LargeSetHead, LargeSetRange, LargeSetSource, Order,
 };
 pub use log::{
-    Accepted, Change, Content, Door, Heads, Latest, Log, LogError, Moved, Parts, Past, Place, Progress, Projection, Pulled, Row, Scan, Served, Verdict, Verified,
+    Accepted, Change, Content, Door, Folded, Heads, Latest, Log, LogError, Moved, Parts, Past, Place, Progress, Projection, Pulled, Row, Scan, Served, Verdict, Verified,
     MADE_FROM,
 };
+pub use backup::{BackedUp, Backup, Checked, Folder, Restored, BACKUP_DAYS};
+pub use receipts::{erasure_receipt, receipt_of, Erasure, ANSWERS, ERASED, ERASURE_RECEIPT, REMAINS};
 pub use mailbox::{Keeper, Mailbox, MemoryKeeper, Reached, Synced};
 #[cfg(feature = "postgres")]
 /// Where a Postgres is, read from its address.
@@ -145,9 +159,14 @@ pub use signed::{
     SIGNATURE,
 };
 pub use sql::{SqlEngine, SqlVault};
+pub use ring::{devices_of, Device, Standing};
+#[doc(hidden)]
+pub use ring::{read_hand_over, write_hand_over, HandOver};
+pub use stolen::{report_of, Settled, StolenKeys, STOLEN, STOLEN_KEY};
 pub use tile::{Tile, TileError};
 #[cfg(feature = "typeql")]
 pub use typeql::{Answer, Facts, Term, TypeqlError, Types, Value};
 pub use vault::{Keys, MemoryVault, Vault, VaultError};
+pub use versions::{VersionedTable, VersionedTables};
 pub use views::View;
 pub use words::{parse_words, Found, Words};

@@ -17,6 +17,7 @@ import { PenError, type Rec } from '@cosys/meta';
 import type { Scan, Store } from '@cosys/prismql';
 
 import type { Part, Range, Readable } from '../kernel/log';
+import { proposed } from '../kernel/lookup';
 import type { Tile } from '../kernel/tile';
 import type { Grid } from './arrays';
 import { blockCells, isBlock } from './blocks';
@@ -269,6 +270,9 @@ export function withViews(
   // Its rows are taken back by a later version, and nothing in a row says so.
   if (latest !== undefined)
     throw new PenError(`${latest} shows latest versions only, and cannot be a concept`);
+  const merged = Object.keys(views).find((n) => views[n]?.merged !== undefined);
+  if (merged !== undefined)
+    throw new PenError(`${merged} shows what records come to, and cannot be a concept`);
   return {
     ...(store.signs && { signs: store.signs }),
     ...(store.mark && { mark: store.mark }),
@@ -294,7 +298,10 @@ export function withViews(
           : ((s.entities && (await log.partsAbout?.(view.concept, s.entities))) ??
             (await log.parts([view.concept])));
         await brought(parts, view.each, pieces);
-        for (const { tile, rows } of parts) {
+        const about = from || !s.entities ? null : new Set(s.entities);
+        for (const part of parts) {
+          const { tile } = part;
+          const rows = proposed(part, [], about);
           const all = rowsOfEach(tile, view.each);
           const cells = Object.entries(view.columns).map(([n, c]) => [n, all.cell(c)] as const);
           for (const at of rows)

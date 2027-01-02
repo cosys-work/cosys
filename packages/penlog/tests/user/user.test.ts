@@ -13,7 +13,7 @@ import { memoryVault } from '../../src/kernel/vault.ts';
 import { decodeTile, encodeTile, type Shapes } from '../../src/kernel/tile.ts';
 import { among, rowsIn, type Among } from '../../src/user/answer.ts';
 import { holds, type Json } from '../../src/user/json.ts';
-import { proposed } from '../../src/user/lookup.ts';
+import { proposed } from '../../src/kernel/lookup.ts';
 import { slice } from '../../src/user/arrays.ts';
 import { containing, heads, versions } from '../../src/user/modes.ts';
 import { parquetFiles, parquetOf } from '../../src/user/parquet.ts';

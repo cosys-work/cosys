@@ -37,7 +37,10 @@ import { columnsOf, laid, type Laid } from './columns.ts';
 import { Following, joined } from './follow.ts';
 import type { Pieces } from './files.ts';
 import { byThen, frontierIn, readFor } from './frontier.ts';
+import { marked } from './marked.ts';
+import { mergedFits, Values } from './merged.ts';
 import { judge, type Join, type Verdict, type Way } from './plan.ts';
+import { gathered, type Derived, type Origin } from './provenance.ts';
 import { cutOf, existing, lostIn, only, type Cell, type Column, type Table } from './table.ts';
 import type { Hit } from './vectors.ts';
 import { boundsOn, brought, isKept, placesIn, rowsOf, rowsOfEach } from './views.ts';
@@ -168,6 +171,8 @@ const CLOCK =
 
 /** Answers and plans kept at hand. */
 const KEPT = 256;
+/** The column that `derive` adds to each table. */
+const MARK = '@record';
 
 /**
  * SQL over the records of a log, as the tables you name. Each plan is judged before it runs, so an answer
@@ -184,14 +189,18 @@ export class Sql {
   /** What the engine holds of each tile, by the table it is read as. It goes when the tile does. */
   private readonly batches = new WeakMap<Tile, Map<string, Batch>>();
   private readonly none = new Map<string, Batch>();
+  /** For each table of merged values, those of the last question. */
+  private readonly values = new Map<string, Values>();
   /** Counts the times answers had to be forgotten. */
   private epoch = 0;
 
   constructor(private readonly o: SqlOptions) {
+    for (const [name, table] of Object.entries(o.tables)) mergedFits(name, table);
     this.shape = canonicalJson(o.tables);
     o.log.onLost?.(() => {
       this.epoch++;
       this.answers.clear();
+      this.values.clear();
     });
   }
 
@@ -199,12 +208,17 @@ export class Sql {
   async judge(query: string | Uint8Array, given: readonly string[] = []): Promise<Verdict> {
     const plan = await this.planOf(query, given);
     const verdict = judge(plan);
-    const latest =
-      verdict.standing === 'free' && verdict.reads.find((r) => this.o.tables[r.table]?.frontier);
-    if (latest)
+    const moves =
+      verdict.standing === 'free' &&
+      verdict.reads.find(
+        ({ table }) => this.o.tables[table]?.frontier || this.o.tables[table]?.merged,
+      );
+    if (moves)
       return {
         standing: 'close',
-        why: `a later version can replace one in ${latest.table}`,
+        why: this.o.tables[moves.table]?.merged
+          ? `a later record can change what one in ${moves.table} comes to`
+          : `a later version can replace one in ${moves.table}`,
         tables: [...new Set(verdict.reads.map((r) => r.table))],
       };
     if (typeof query !== 'string' || verdict.standing === 'close' || !CLOCK.test(query))
@@ -389,6 +403,71 @@ export class Sql {
     };
   }
 
+  /**
+   * Every way to derive each row of a settled answer: its provenance, which `readAs` reads through any semiring. The engine
+   * finds them all at once, by a plan that passes the ids of the records along (`marked`).
+   *
+   * `where` asks for the rows that hold these values, in columns that are no total. More than `most` (1,000) ways are refused. So is a
+   * condition on a total, such as `having count(*) >= 3`: `why` takes those. What a search found names no record here.
+   */
+  async derive(
+    query: string | Uint8Array,
+    options: Pick<AskOptions, 'asOf' | 'given'> & {
+      readonly where?: SqlRow;
+      readonly most?: number;
+    } = {},
+  ): Promise<Derived | { readonly kind: 'refusal'; readonly reason: string }> {
+    const { given = {}, asOf, most = 1000, where = {} } = options;
+    const refused = (reason: string) => ({ kind: 'refusal', reason }) as const;
+    const plan = await this.planOf(query, Object.keys(given));
+    const verdict = await this.judge(query, Object.keys(given));
+    if (verdict.standing !== 'free')
+      return refused(`only a row that stays has records behind it: ${verdict.why}`);
+    const read = [...new Set(verdict.reads.map((r) => r.table))];
+    const names = read.filter((n) => !Object.hasOwn(given, n));
+    const found = read.filter((n) => Object.hasOwn(given, n));
+    const loose = found.find((n) => given[n]?.standing === 'as-held');
+    if (loose !== undefined) return refused(`${loose} may still change`);
+    const own = new Set(names);
+    const way = marked(plan, (n) => own.has(n), { mark: MARK, most: most + 1, where });
+    if (typeof way === 'string')
+      return refused(`the records behind a row cannot be followed: ${way}`);
+    if (new Set(way.columns.map((c) => c.name)).size !== way.columns.length)
+      return refused('two columns of the answer have one name');
+    const content = this.contentOf(verdict);
+    const time: Ranges = asOf === undefined ? {} : { '@stamp': [null, asOf] };
+    const held = await this.held(names, verdict, time, content);
+    const hits = Object.fromEntries(found.map((n) => [n, tableOfHits(given[n]?.value ?? [])]));
+    const rows = await this.run(way.plan, held, hits, true);
+    if (rows.length > most)
+      return refused(
+        `there are more than ${most} ways; ask for fewer rows with where, or for more`,
+      );
+    const all = gathered(rows, way);
+    const named = new Set(all.flatMap((r) => r.ways.flatMap((w) => w.records)));
+    const sources = new Map<string, Origin>();
+    for (const parts of held.values())
+      for (const { tile, rows: those } of parts)
+        for (const at of those) {
+          const id = tile.ids[at] as string;
+          if (!named.has(id)) continue;
+          const [author, stamp] = [tile.authors[at] as string, tile.stamps[at] as number];
+          sources.set(id, { id, concept: tile.concept, author, stamp });
+        }
+    const lost = [lostOf(held, content), ...found.map((n) => given[n] as Lost)];
+    const of = (which: 'redacted' | 'moved'): string[] =>
+      [...new Set(lost.flatMap((x) => x[which]))].sort();
+    return {
+      kind: 'response',
+      standing: 'settled',
+      rows: all,
+      sources,
+      totals: way.columns.flatMap((c) => (c.total ? [c.name] : [])),
+      redacted: of('redacted'),
+      moved: of('moved'),
+    };
+  }
+
   /** Whether a redaction takes something from what is read here, if only how many rows there are. */
   private readsContent({ table, columns }: { table: string; columns: readonly string[] }): boolean {
     const each = this.o.tables[table]?.each;
@@ -424,9 +503,16 @@ export class Sql {
     return plan;
   }
 
-  private tableOf(name: string, parts: readonly Part[]): Tables[string] {
-    const { each, ...table } = this.o.tables[name] as Table;
-    const columns = Object.entries(table.columns);
+  /** A table's columns. Marked, it has one more, with the id of the record. */
+  private columnsOf(name: string, mark: boolean): Table['columns'] {
+    const { columns } = this.o.tables[name] as Table;
+    if (mark && Object.hasOwn(columns, MARK)) throw new Error(`${name} has a column ${MARK}`);
+    return mark ? { ...columns, [MARK]: { path: '@id', type: 'text' } } : columns;
+  }
+
+  private tableOf(name: string, parts: readonly Part[], mark = false): Tables[string] {
+    const { each } = this.o.tables[name] as Table;
+    const columns = Object.entries(this.columnsOf(name, mark));
     const defs = columns.map(([, c]) => c);
     return {
       columns: columns.map(([n, c]) => [n, c.type] as const),
@@ -447,21 +533,23 @@ export class Sql {
     );
   }
 
-  private batchesOf(name: string, parts: readonly Part[]): readonly BatchPart[] {
+  private batchesOf(name: string, parts: readonly Part[], mark = false): readonly BatchPart[] {
     const { hold } = this.o.engine as Required<PlanEngine>;
-    const { columns, each } = this.o.tables[name] as Table;
+    const { each } = this.o.tables[name] as Table;
+    const columns = this.columnsOf(name, mark);
+    const as = mark ? `${name} ${MARK}` : name;
     if (parts.length === 0) {
       // Without a row, a batch still says what the columns are.
-      const none = this.none.get(name) ?? this.batchOf(this.tableOf(name, []).columns, []);
-      this.none.set(name, none);
+      const none = this.none.get(as) ?? this.batchOf(this.tableOf(name, [], mark).columns, []);
+      this.none.set(as, none);
       return [{ batch: none }];
     }
     return parts.map(({ tile, rows }) => {
       let held = this.batches.get(tile);
       if (!held) this.batches.set(tile, (held = new Map()));
-      let batch = held.get(name);
+      let batch = held.get(as);
       const all = rowsOfEach(tile, each);
-      if (!batch) held.set(name, (batch = hold(all.count, columnsOf(all, columns))));
+      if (!batch) held.set(as, (batch = hold(all.count, columnsOf(all, columns))));
       return rows.length === tile.count
         ? { batch }
         : { batch, rows: Uint32Array.from(placesIn(all, rows)) };
@@ -472,18 +560,36 @@ export class Sql {
     plan: Uint8Array,
     parts: ReadonlyMap<string, readonly Part[]>,
     given: Tables = {},
+    mark = false,
   ): Promise<readonly SqlRow[]> {
     const { engine } = this.o;
+    const own: [string, readonly Part[]][] = [];
+    const more: Record<string, Tables[string]> = { ...given };
+    for (const [name, those] of parts) {
+      const table = this.o.tables[name] as Table;
+      if (table.merged) more[name] = this.valuesOf(name, table, those);
+      else own.push([name, those]);
+    }
     if (engine.hold && engine.runBatches) {
-      const held = [...parts].map(([n, ps]) => [n, this.batchesOf(n, ps)] as const);
-      const more = Object.entries(given).map(
+      const held = own.map(([n, ps]) => [n, this.batchesOf(n, ps, mark)] as const);
+      const made = Object.entries(more).map(
         ([n, t]) => [n, [{ batch: this.batchOf(t.columns, t.rows) }]] as const,
       );
-      return engine.runBatches(Object.fromEntries([...held, ...more]), plan);
+      return engine.runBatches(Object.fromEntries([...held, ...made]), plan);
     }
     if (!engine.runSubstrait) throw new Error('this engine runs no plans');
-    const tables = [...parts].map(([n, ps]) => [n, this.tableOf(n, ps)] as const);
-    return engine.runSubstrait({ ...Object.fromEntries(tables), ...given }, plan);
+    const tables = own.map(([n, ps]) => [n, this.tableOf(n, ps, mark)] as const);
+    return engine.runSubstrait({ ...Object.fromEntries(tables), ...more }, plan);
+  }
+
+  /** What each entity in these parts comes to, for a table that asks for it. */
+  private valuesOf(name: string, table: Table, parts: readonly Part[]): Tables[string] {
+    let values = this.values.get(name);
+    if (!values) this.values.set(name, (values = new Values(table)));
+    return {
+      columns: Object.entries(table.columns).map(([n, c]) => [n, c.type] as const),
+      rows: values.of(parts),
+    };
   }
 
   /** The tiles each table needs. Bounds the plan puts on a packed number leave tiles out unread. */
@@ -586,12 +692,13 @@ export class Sql {
   async ready(): Promise<void> {
     const names = Object.keys(this.o.tables);
     for (const n of names) {
-      const { concept } = this.o.tables[n] as Table;
-      const table = `"${n.replaceAll('"', '""')}"`;
-      for (const query of [`select * from ${table}`, `select count(*) c from ${table}`])
+      const table = this.o.tables[n] as Table;
+      const named = `"${n.replaceAll('"', '""')}"`;
+      for (const query of [`select * from ${named}`, `select count(*) c from ${named}`])
         await this.run(await this.planOf(query, []), new Map(names.map((x) => [x, []])));
-      const parts = await this.o.log.parts([concept]);
-      if (this.o.engine.hold) this.batchesOf(n, parts);
+      const parts = await this.o.log.parts([table.concept]);
+      if (table.merged) this.valuesOf(n, table, parts);
+      else if (this.o.engine.hold) this.batchesOf(n, parts);
       else this.tableOf(n, parts);
     }
   }

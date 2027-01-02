@@ -5,11 +5,11 @@
  * @module
  */
 import { cluesOf } from '../kernel/filter.js';
-import { closedRows } from '../kernel/log.js';
-import { proposed } from './lookup.js';
+import { closedRows, SUPERSEDES } from '../kernel/log.js';
+import { proposed } from '../kernel/lookup.js';
 import { matches } from './json.js';
 import { cutOf, lostIn, only } from './table.js';
-export const SUPERSEDES = 'supersedes';
+export { SUPERSEDES };
 export const settled = (value, parts) => ({
     standing: 'settled',
     value,

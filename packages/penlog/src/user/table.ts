@@ -6,6 +6,7 @@
  */
 
 import { bytesToHex, sha256Bytes } from '@cosys/crypto';
+import type { Archetype, ArchetypeName } from '@cosys/meta';
 import { canonicalJson, type HeldCut } from '@cosys/prismql';
 
 import { closedRows, type Lost, type Part } from '../kernel/log.ts';
@@ -40,6 +41,11 @@ export interface Table {
    * query of such a table is never settled unless it is asked under a close.
    */
   readonly frontier?: 'head' | 'tips';
+  /**
+   * A row for each entity, with what its records come to by this archetype, as `value` of `records` gives it. A column's path goes into that, or is
+   * `@entity`. As with `frontier`, a query of it is never settled unless it is asked under a close.
+   */
+  readonly merged?: Archetype | ArchetypeName;
 }
 
 /** What one place in a table holds. `null` stands for a value that is missing or of another type. */
