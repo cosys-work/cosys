@@ -1,6 +1,6 @@
 {
   "name": "@cosys/inq",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "InQ, a database written in ink and read with queries: records are added and never changed, every answer says whether it can still change, and devices that write apart come to agree. Built on PenLog.",
   "ring": [
     "MA"

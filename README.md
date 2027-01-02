@@ -3,7 +3,7 @@
 The source of the `@cosys` TypeScript packages, exactly as they are published to JSR and npm. Most are the shared layer under the apps we build at [cosys.work](https://cosys.work): cryptography, an append-only record, logging, QR codes, peer-to-peer sync, posts, and bridges to other systems. `@cosys/func` and `@cosys/graphoidal` stand on their own, as a small standard library and a course. `@cosys/parquet`, `@cosys/arrow-flight` and `@cosys/datafusion` open Apache Arrow's tools to TypeScript, through Rust addons in `crates/`. None of them is tied to one domain.
 
 <!-- cosys-counts -->
-**23 packages and 11 crates.** The packages are 22 under `@cosys` and the `cosyswork` toolkit. 10 of the crates are on crates.io.
+**24 packages and 11 crates.** The packages are 23 under `@cosys` and the `cosyswork` toolkit. 10 of the crates are on crates.io.
 
 ### Packages
 
