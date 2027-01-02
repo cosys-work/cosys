@@ -11,6 +11,7 @@ import {
   createCouchMailbox,
   createDirectoryClient,
   createProvisioningClient,
+  pairScope,
   type DeviceIdentity,
   type Mailbox,
   type MailboxAddress,
@@ -129,7 +130,7 @@ export function createBridgeNetwork(options: BridgeNetworkOptions): BridgeNetwor
 
     depositTo(patient) {
       const recipient = hexToBytes(patient);
-      const scope = { kind: 'peer' as const, peerKey: identity.publicKey };
+      const scope = pairScope(identity, { recipient, depositor: identity.publicKey });
       return createCouchMailbox({
         server: mailboxUrl,
         recipientKey: recipient,
@@ -143,7 +144,13 @@ export function createBridgeNetwork(options: BridgeNetworkOptions): BridgeNetwor
     inbound(patients) {
       return [
         collect(intake),
-        ...patients.map((patient) => collect({ kind: 'peer', peerKey: hexToBytes(patient) })),
+        ...patients.map((patient) => 
+          collect(
+            pairScope(identity, {
+              recipient: identity.publicKey,
+              depositor: hexToBytes(patient),
+            }),
+          )),
       ];
     },
   };

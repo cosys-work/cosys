@@ -6,6 +6,14 @@ package was released at one version. Since then each has its own, and a release 
 
 The entries up to 1.3.2 also name changes in the other packages.
 
+## 1.3.3
+
+- **`@cosys/record`: four kinds in the kernel map** (`kernel-ops.ts`). `clinic:operation_note` and
+  `clinic:transfer` (an operation's note and a move between wards) and `clinic:kept_record` (a record a
+  clinic keeps and hands her phone) are each an `emit`. `handover_answer`, her answer taking or leaving
+  that record, is a `consent`, as a grant is. A release of `@cosys/record` gives every package this
+  version.
+
 ## 1.3.2
 
 - **`@cosys/peer`: a service that stamps nothing is left unasked for an hour** (`mailbox-stamp.ts`).

@@ -17,9 +17,11 @@ export { DESIGN_DOCUMENT, FRAME_WINDOW_MS, VALIDATE_DOC_UPDATE } from './rules.t
 export {
   createMailboxService,
   DEPOSIT_QUOTA,
+  depositorEntry,
   MAILBOXES_PER_ADDRESS_PER_DAY,
   MAX_BODY_BYTES,
   pairingCodeDigest,
+  pairName,
   type Answer,
   type Challenge,
   type CouchAnswer,

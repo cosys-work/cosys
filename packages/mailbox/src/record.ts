@@ -29,14 +29,23 @@ export interface DirectoryRecord {
   readonly mailboxKey: string;
   readonly mailboxCertificate: string;
   readonly endpoint: unknown;
-  /** The keys that may write to them. */
+  /** Who may write to them: an entry for each, which says nobody's key (`depositorEntry`). */
   readonly deposits: readonly string[];
-  /** Mailboxes several people share, by group id, with the keys in each. */
+  /** Mailboxes several people share, by group id, with an entry for each person in it. */
   readonly groups?: Readonly<Record<string, readonly string[]>>;
   /** One-time codes that open one group. */
   readonly intake?: { readonly group: string; readonly offers: readonly Offer[] };
   readonly operators?: readonly string[];
   readonly onTopics?: boolean;
+  /** The rotation by which they moved to another key. Kept as it was signed, and not judged here. */
+  readonly movedTo?: {
+    readonly id: string;
+    readonly from: string;
+    readonly to: string;
+    readonly at: string;
+    readonly fromSignature: string;
+    readonly toSignature: string;
+  };
   readonly nostr?: string;
   readonly nostrProof?: string;
   readonly updatedAt: string;
@@ -114,6 +123,18 @@ export function directoryRecordBytes(record: DirectoryRecord): Uint8Array {
           }),
       ...(record.operators === undefined ? {} : { operators: [...record.operators] }),
       ...(record.onTopics === true ? { onTopics: true } : {}),
+      ...(record.movedTo === undefined
+        ? {}
+        : {
+            movedTo: {
+              id: record.movedTo.id,
+              from: record.movedTo.from,
+              to: record.movedTo.to,
+              at: record.movedTo.at,
+              fromSignature: record.movedTo.fromSignature,
+              toSignature: record.movedTo.toSignature,
+            },
+          }),
       ...(record.nostr === undefined ? {} : { nostr: record.nostr }),
       ...(record.nostrProof === undefined ? {} : { nostrProof: record.nostrProof }),
       updatedAt: record.updatedAt,

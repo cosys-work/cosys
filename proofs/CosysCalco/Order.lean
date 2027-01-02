@@ -13,6 +13,8 @@ The definition *Monotone box*, the theorem *Order independence*, the proposition
 quiescence, on non-monotone conditions and on growing wiring, and the proposition *Rounds are a
 fair schedule* of *Collaboration Is Composition*.
 
+The last section, on the *stable point*, is not in the paper. It is about folds that are not monotone.
+
 A monotone box is log-determined, so we read it at the level of logs. `Out L` is the set of records
 the box has emitted once its log is `L`. On an input `r` at log `L` the box emits what
 `Out (L ∪ {r})` adds, and its log becomes `L ∪ {r} ∪ Out (L ∪ {r})`. This is the receive rule of
@@ -1086,5 +1088,308 @@ theorem nonmono [Countable ι] [Countable R] (N : LogNet ι R) (hP : ∀ w u, Mo
     · rw [hpre _ n hn]
       exact fun h => ho (N.emitted_mono π u hn h)
     · exact (late n (by omega)).2
+
+section stable
+
+/-!
+## The stable point
+
+The theorems above are about monotone boxes. A fold over rows put in the order of their stamps is
+not monotone: a row that comes late lands in the past. Computers that share their rows agree on
+such a fold, and it never changes again, over the rows up to the *stable point*: the earliest, over
+the computers on a roster, of the latest stamp heard from each.
+
+A computer stamps a row after everything it has stamped or promised. When `c` hears from `e` at `t`,
+`e` has handed over every row it holds, and it stamps nothing at or before `t` again. A single row
+may reach a computer in any other way, such as through a mailbox, and it is heard from nobody then.
+-/
+
+variable {D T : Type} [LinearOrder T]
+
+/-- Computers that keep stamped rows. `who r` is the computer that stamped `r`. -/
+structure Desks (D R T : Type) where
+  /-- The rows each computer holds. -/
+  held : D → Set R
+  /-- `heard c d`: the latest stamp at which `c` has heard from `d`, by itself or through others. -/
+  heard : D → D → T
+  /-- Each computer stamps nothing at or before its floor again. -/
+  floor : D → T
+
+/-- What can happen: a computer stamps a row, its clock moves forward, one row reaches it, or it
+hears from another. -/
+inductive Desks.Step (who : R → D) (stamp : R → T) : Desks D R T → Desks D R T → Prop
+  | sign (x : Desks D R T) (r : R) (h : x.floor (who r) < stamp r) :
+      Step who stamp x
+        { x with
+          held := Function.update x.held (who r) (x.held (who r) ∪ {r})
+          floor := Function.update x.floor (who r) (stamp r) }
+  | tick (x : Desks D R T) (d : D) (t : T) (h : x.floor d ≤ t) :
+      Step who stamp x { x with floor := Function.update x.floor d t }
+  | row (x : Desks D R T) (c e : D) (r : R) (h : r ∈ x.held e) :
+      Step who stamp x { x with held := Function.update x.held c (x.held c ∪ {r}) }
+  | hear (x : Desks D R T) (c e : D) (t : T) (h : x.floor e ≤ t) :
+      Step who stamp x
+        { held := Function.update x.held c (x.held c ∪ x.held e)
+          heard := Function.update x.heard c
+            fun d => x.heard c d ⊔ Function.update (x.heard e) e t d
+          floor := Function.update x.floor e t }
+
+namespace Desks
+
+variable {who : R → D} {stamp : R → T}
+
+/-- Any number of steps. -/
+abbrev Run (who : R → D) (stamp : R → T) := Relation.ReflTransGen (Step (D := D) who stamp)
+
+/-- What holds from the start on: a row anybody holds is held by the computer that stamped it, at
+or before its floor; nobody has heard from a computer past its floor; and what was heard was held. -/
+structure Sound (who : R → D) (stamp : R → T) (x : Desks D R T) : Prop where
+  own : ∀ c, ∀ r ∈ x.held c, r ∈ x.held (who r) ∧ stamp r ≤ x.floor (who r)
+  le_floor : ∀ c d, x.heard c d ≤ x.floor d
+  all : ∀ c, ∀ r ∈ x.held (who r), stamp r ≤ x.heard c (who r) → r ∈ x.held c
+
+/-- Computers that hold nothing yet, and have heard nobody past their floors. -/
+theorem Sound.of_empty {x : Desks D R T} (h : ∀ c, x.held c = ∅)
+    (hf : ∀ c d, x.heard c d ≤ x.floor d) : Sound who stamp x :=
+  ⟨fun c r hr => by simp [h] at hr, hf, fun c r hr => by simp [h] at hr⟩
+
+theorem Step.held_mono {x y : Desks D R T} (h : Step who stamp x y) (c : D) :
+    x.held c ⊆ y.held c := by
+  intro r hr
+  cases h <;> simp only [Function.update_apply] <;> (try split_ifs with hc) <;>
+    (try subst hc) <;> simp_all
+
+theorem Step.floor_mono {x y : Desks D R T} (h : Step who stamp x y) (d : D) :
+    x.floor d ≤ y.floor d := by
+  cases h with
+  | sign r h => simp only [Function.update_apply]; split_ifs with hd
+                · subst hd; exact h.le
+                · exact le_rfl
+  | tick e t h => simp only [Function.update_apply]; split_ifs with hd
+                  · subst hd; exact h
+                  · exact le_rfl
+  | row c e r h => exact le_rfl
+  | hear c e t h => simp only [Function.update_apply]; split_ifs with hd
+                    · subst hd; exact h
+                    · exact le_rfl
+
+/-- A computer adds no row of its own at or before its floor. -/
+theorem Step.own_new {x y : Desks D R T} (hx : Sound who stamp x) (h : Step who stamp x y) {r : R}
+    (hr : r ∈ y.held (who r)) (hs : stamp r ≤ x.floor (who r)) : r ∈ x.held (who r) := by
+  cases h with
+  | sign q h =>
+    simp only [Function.update_apply] at hr
+    split_ifs at hr with hd
+    · rcases hr with hr | hr
+      · rw [hd]; exact hr
+      · rw [Set.mem_singleton_iff] at hr; subst hr; exact absurd hs (not_le.mpr h)
+    · exact hr
+  | tick d t h => exact hr
+  | row c e q h =>
+    simp only [Function.update_apply] at hr
+    split_ifs at hr with hd
+    · rcases hr with hr | hr
+      · rw [hd]; exact hr
+      · rw [Set.mem_singleton_iff] at hr; subst hr; exact (hx.own e r h).1
+    · exact hr
+  | hear c e t h =>
+    simp only [Function.update_apply] at hr
+    split_ifs at hr with hd
+    · rcases hr with hr | hr
+      · rw [hd]; exact hr
+      · exact (hx.own e r hr).1
+    · exact hr
+
+theorem Step.sound {x y : Desks D R T} (hx : Sound who stamp x) (h : Step who stamp x y) :
+    Sound who stamp y := by
+  have hm := h.held_mono
+  have hf := h.floor_mono
+  have keep : ∀ c, ∀ r ∈ x.held c, r ∈ y.held (who r) ∧ stamp r ≤ y.floor (who r) := fun c r hr =>
+    ⟨hm _ (hx.own c r hr).1, (hx.own c r hr).2.trans (hf _)⟩
+  have all : ∀ c, ∀ r ∈ y.held (who r), stamp r ≤ x.heard c (who r) → r ∈ y.held c :=
+    fun c r hr hs => hm c (hx.all c r (h.own_new hx hr (hs.trans (hx.le_floor c _))) hs)
+  cases h with
+  | sign q h =>
+    refine ⟨fun c r hr => ?_, fun c d => (hx.le_floor c d).trans (hf d), all⟩
+    by_cases hq : r = q
+    · subst hq; simp
+    · refine keep c r ?_
+      simp only [Function.update_apply] at hr
+      split_ifs at hr with hd
+      · rcases hr with hr | hr
+        · rw [hd]; exact hr
+        · exact absurd hr hq
+      · exact hr
+  | tick e t h => exact ⟨keep, fun c d => (hx.le_floor c d).trans (hf d), all⟩
+  | row c e q h =>
+    refine ⟨fun b r hr => ?_, hx.le_floor, all⟩
+    simp only [Function.update_apply] at hr
+    split_ifs at hr with hd
+    · rcases hr with hr | hr
+      · exact keep c r hr
+      · rw [Set.mem_singleton_iff] at hr; subst hr; exact keep e r h
+    · exact keep b r hr
+  | hear c e t h =>
+    refine ⟨fun b r hr => ?_, fun b d => ?_, fun b r hr hs => ?_⟩
+    · simp only [Function.update_apply] at hr
+      split_ifs at hr with hd
+      · rcases hr with hr | hr
+        · exact keep c r hr
+        · exact keep e r hr
+      · exact keep b r hr
+    · have hb := (hx.le_floor b d).trans (hf d)
+      by_cases hd : b = c
+      · subst hd
+        simp only [Function.update_self]
+        refine sup_le hb ?_
+        by_cases he : d = e
+        · subst he; simp
+        · rw [Function.update_of_ne he]; exact (hx.le_floor e d).trans (hf d)
+      · simp only [Function.update_of_ne hd]; exact hb
+    · by_cases hd : b = c
+      · subst hd
+        simp only [Function.update_self, le_sup_iff] at hs
+        rcases hs with hs | hs
+        · exact all b r hr hs
+        · simp only [Function.update_self]
+          refine Or.inr ?_
+          by_cases he : who r = e
+          · simp only [Function.update_apply] at hr
+            split_ifs at hr with hb
+            · rcases hr with hr | hr
+              · rw [← he, hb]; exact hr
+              · exact hr
+            · rw [← he]; exact hr
+          · rw [Function.update_of_ne he] at hs
+            exact hx.all e r ((Step.hear x b e t h).own_new hx hr (hs.trans (hx.le_floor e _))) hs
+      · simp only [Function.update_of_ne hd] at hs
+        exact all b r hr hs
+
+theorem Run.sound {x y : Desks D R T} (hx : Sound who stamp x) (h : Run who stamp x y) :
+    Sound who stamp y := by
+  induction h with
+  | refl => exact hx
+  | tail _ h ih => exact h.sound ih
+
+theorem Run.held_mono {x y : Desks D R T} (h : Run who stamp x y) (c : D) :
+    x.held c ⊆ y.held c := by
+  induction h with
+  | refl => exact subset_rfl
+  | tail _ h ih => exact ih.trans (h.held_mono c)
+
+theorem Run.own_new {x y : Desks D R T} (hx : Sound who stamp x) (h : Run who stamp x y) {r : R}
+    (hr : r ∈ y.held (who r)) (hs : stamp r ≤ x.floor (who r)) : r ∈ x.held (who r) := by
+  induction h with
+  | refl => exact hr
+  | tail hxy h ih =>
+    refine ih (h.own_new (Run.sound hx hxy) hr (hs.trans ?_))
+    clear ih hr h
+    induction hxy with
+    | refl => exact le_rfl
+    | tail _ h ih => exact ih.trans (h.floor_mono _)
+
+/-- The rows `c` holds that the computers on the roster stamped at or before `s`. -/
+def upTo (who : R → D) (stamp : R → T) (x : Desks D R T) (roster : Finset D) (c : D) (s : T) :
+    Set R := {r | r ∈ x.held c ∧ who r ∈ roster ∧ stamp r ≤ s}
+
+/-- The stable point of `c`: the earliest, over the roster, of the latest stamp heard from each. -/
+def stable (x : Desks D R T) (roster : Finset D) (h : roster.Nonempty) (c : D) : T :=
+  roster.inf' h (x.heard c)
+
+/-- Up to what both have heard from everybody on the roster, two computers hold the same rows of the
+roster, and the one may be looked at long after the other. -/
+theorem upTo_eq {x y : Desks D R T} (hx : Sound who stamp x) (h : Run who stamp x y)
+    (roster : Finset D) {c c' : D} {s : T} (hc : ∀ d ∈ roster, s ≤ x.heard c d)
+    (hc' : ∀ d ∈ roster, s ≤ y.heard c' d) :
+    upTo who stamp x roster c s = upTo who stamp y roster c' s := by
+  ext r
+  constructor
+  · rintro ⟨hr, hd, hs⟩
+    exact ⟨(h.sound hx).all c' r (h.held_mono _ (hx.own c r hr).1) (hs.trans (hc' _ hd)), hd, hs⟩
+  · rintro ⟨hr, hd, hs⟩
+    have hx' := hs.trans (hc _ hd)
+    exact ⟨hx.all c r (h.own_new hx ((h.sound hx).own c' r hr).1
+      (hx'.trans (hx.le_floor c _))) hx', hd, hs⟩
+
+/-- A computer's stable point never moves back. -/
+theorem stable_mono {x y : Desks D R T} (h : Run who stamp x y) (roster : Finset D)
+    (hr : roster.Nonempty) (c : D) : stable x roster hr c ≤ stable y roster hr c := by
+  have hm : ∀ d, x.heard c d ≤ y.heard c d := by
+    intro d
+    induction h with
+    | refl => exact le_rfl
+    | tail _ h ih =>
+      refine ih.trans ?_
+      cases h with
+      | sign => exact le_rfl
+      | tick => exact le_rfl
+      | row => exact le_rfl
+      | hear b e t h =>
+        by_cases hb : c = b
+        · subst hb; simp
+        · simp [Function.update_of_ne hb]
+  exact Finset.le_inf' _ _ fun d hd => (Finset.inf'_le _ hd).trans (hm d)
+
+/-- `l` is the timeline of `S`: its rows, each once, in the order `lt`. -/
+def Timeline (lt : R → R → Prop) (S : Set R) (l : List R) : Prop :=
+  l.Pairwise lt ∧ ∀ r, r ∈ l ↔ r ∈ S
+
+/-- A set has one timeline. -/
+theorem Timeline.unique {lt : R → R → Prop} [Std.Asymm lt] {S : Set R}
+    {l l' : List R} (h : Timeline lt S l) (h' : Timeline lt S l') : l = l' := by
+  have nd : ∀ {m : List R}, m.Pairwise lt → m.Nodup := fun hm =>
+    hm.imp fun {a b} hab he => by subst he; exact Std.Asymm.asymm (r := lt) a a hab hab
+  refine List.Perm.eq_of_pairwise (le := lt) ?_ h.1 h'.1
+    ((List.perm_ext_iff_of_nodup (nd h.1) (nd h'.1)).2 fun r => (h.2 r).trans (h'.2 r).symm)
+  intro a b _ _ hab hba
+  exact absurd hba (Std.Asymm.asymm (r := lt) a b hab)
+
+end Desks
+
+/-- **The stable point.** Take a computer's stable point, or any earlier stamp. Every fold of the
+timeline of the roster's rows up to it, monotone or not, gives the same then and at any later time,
+on that computer and on every other whose stable point has reached it. -/
+theorem stable_point {who : R → D} {stamp : R → T} {lt : R → R → Prop} [Std.Asymm lt] {x y : Desks D R T} (hx : x.Sound who stamp) (h : Desks.Run who stamp x y)
+    {roster : Finset D} (hr : roster.Nonempty) {c c' : D} {s : T} (hc : s ≤ x.stable roster hr c)
+    (hc' : s ≤ y.stable roster hr c') {l l' : List R}
+    (hl : Desks.Timeline lt (x.upTo who stamp roster c s) l)
+    (hl' : Desks.Timeline lt (y.upTo who stamp roster c' s) l') {β : Type} (f : β → R → β)
+    (b : β) : l.foldl f b = l'.foldl f b := by
+  rw [Desks.upTo_eq hx h roster (fun d hd => hc.trans (Finset.inf'_le _ hd))
+    (fun d hd => hc'.trans (Finset.inf'_le _ hd))] at hl
+  rw [hl.unique hl']
+
+/-- On one computer nothing at or before its stable point ever changes. -/
+theorem stable_point_final {who : R → D} {stamp : R → T} {x y : Desks D R T}
+    (hx : x.Sound who stamp) (h : Desks.Run who stamp x y) {roster : Finset D}
+    (hr : roster.Nonempty) (c : D) :
+    x.upTo who stamp roster c (x.stable roster hr c)
+      = y.upTo who stamp roster c (x.stable roster hr c) :=
+  Desks.upTo_eq hx h roster (fun _ hd => Finset.inf'_le _ hd)
+    (fun _ hd => (Desks.stable_mono h roster hr c).trans (Finset.inf'_le _ hd))
+
+/-- Past the stable point the rows can change. Computer `false` stamped a row 2 and has not heard from
+`true`, which then stamps one 1. That row reaches `false` and lands before its own, so a fold that
+asks which row is first answers differently. -/
+theorem before_stable_point_changes :
+    ∃ x y : Desks Bool (Bool × ℕ) ℕ, x.Sound Prod.fst Prod.snd ∧ Desks.Run Prod.fst Prod.snd x y ∧
+      x.upTo Prod.fst Prod.snd {false, true} false 2 = {(false, 2)} ∧
+      y.upTo Prod.fst Prod.snd {false, true} false 2 = {(true, 1), (false, 2)} := by
+  let start : Desks Bool (Bool × ℕ) ℕ := ⟨fun _ => ∅, fun _ _ => 0, fun _ => 0⟩
+  have h0 : start.Sound Prod.fst Prod.snd := .of_empty (fun _ => rfl) fun _ _ => le_rfl
+  have s1 := Desks.Step.sign (who := Prod.fst) (stamp := Prod.snd) start (false, 2) (by simp [start])
+  refine ⟨_, _, s1.sound h0, .tail (.single (.sign _ (true, 1) ?_)) (.row _ false true (true, 1) ?_),
+    ?_, ?_⟩
+  · simp [start]
+  · simp [start]
+  · ext ⟨a, n⟩
+    simp only [Desks.upTo, Set.mem_ofPred_eq, start]
+    cases a <;> simp
+    omega
+  · ext ⟨a, n⟩
+    simp only [Desks.upTo, Set.mem_ofPred_eq, start]
+    cases a <;> simp <;> omega
+
+end stable
 
 end Cosys.Calco

@@ -25,6 +25,8 @@ export const KIND_OPERATIONS: Readonly<Record<string, string>> = {
   assert: 'emit',
   // Her adoption of a release consents to it; a later one replaces it (ADR-21 §7, PLAN M62-3).
   adopt: 'consent',
+  // Her answer to a kept record a clinic hands her phone takes it or leaves it, as a grant does (PLAN M68-2).
+  handover_answer: 'consent',
 
   // Bridges: rows a bridge writes as it relays.
   'bridge:ack': 'emit',
@@ -102,9 +104,13 @@ export const KIND_OPERATIONS: Readonly<Record<string, string>> = {
   'clinic:form': 'emit',
   'clinic:injection_map': 'emit',
   'clinic:invoice': 'pay',
+  // A record the clinic keeps and hands her phone, and takes back, adds to her record (PLAN M68-2).
+  'clinic:kept_record': 'emit',
   'clinic:lab_result': 'emit',
   'clinic:measurement': 'emit',
   'clinic:message': 'emit',
+  // An operation's note and a move between wards add to her record (PLAN M87-8).
+  'clinic:operation_note': 'emit',
   'clinic:order_status': 'emit',
   'clinic:payment': 'pay',
   'clinic:perio_chart': 'emit',
@@ -120,6 +126,7 @@ export const KIND_OPERATIONS: Readonly<Record<string, string>> = {
   'clinic:service_request': 'emit',
   'clinic:checkpoint': 'emit',
   'clinic:slots': 'book',
+  'clinic:transfer': 'emit',
   'clinic:treatment_plan': 'emit',
   'clinic:veto': 'approve',
   'clinic:visit': 'emit',

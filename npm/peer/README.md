@@ -77,13 +77,13 @@ Rows only parse once their kind is registered. The substrate's own kinds (`tombs
 ### CouchDB mailbox (`couch/`)
 
 - `CouchClient` reaches CouchDB with `fetch` only (`_bulk_docs`, `_changes`, `_purge`, attachments, a local checkpoint). It takes a `TokenSource` callback and an optional injected `fetch` (`CouchClientOptions`) and throws `CouchError` with the HTTP status. Every response is parsed as untrusted.
-- `createCouchMailbox(options)` implements `Mailbox` over one CouchDB database per relationship (`CouchMailboxOptions`, `MailboxScope` of `peer` or `group`). `mailboxDatabaseName(recipientKey, scope)` names that database; `MAX_DEPOSIT_BYTES` bounds one deposit.
+- `createCouchMailbox(options)` implements `Mailbox` over one CouchDB database per relationship (`CouchMailboxOptions`, `MailboxScope` of `peer` or `group`). `pairScope(own, { recipient, depositor })` makes the scope of the mailbox two people share, with a secret that only they can work out from their two keys. For the few keys that sign but can share no secret, it is a mailbox that stays empty, so one such key does not stop a run over several people. `mailboxDatabaseName(recipientKey, scope)` names the database with it, so that nobody else can ask whether it exists; `MAX_DEPOSIT_BYTES` bounds one deposit.
 - `createProvisioningClient({ server })` is the client of a provisioning service: it signs a server nonce with the device key and receives a short-lived token scoped to one database and one role (`MailboxTarget`, `MailboxRole` of `deposit` or `collect`). Its methods are `token`, `tokenSource`, `depositWithCode` (one frame into a bridge's intake by a pairing code, `IntakeTarget`), `purge`, `registerPushToken` and `poke`, plus the telemetry-mailbox calls below. `poke` asks the service to wake a recipient's phone and sends only signed identifiers, no content. `ProvisioningError` carries the status and body; `SigningKey`, `ErasureAnswer` and `ProvisioningClient` are its types.
 - `createPilotClient`, `sealPilotFrame` and `openPilotFrame` handle a deposit-only mailbox for opt-in telemetry, named per telemetry key (`PILOT_MAILBOX_PREFIX`, `pilotMailboxName`), with consent, revoke, one idempotent deposit per document id, and erasure by capability (`PilotClient`, `PilotClientOptions`, `PilotDepositResult`).
 
 ### Directory
 
-- `signDirectoryRecord` and `verifyDirectoryRecord` sign and check a `DirectoryRecord`: where an identity's mailbox is, its certified mailbox key, its endpoint id, who may deposit, any groups, and an optional bridge intake (`DirectoryIntake`). A record must be signed by the identity it describes and its mailbox name must match that key.
+- `signDirectoryRecord` and `verifyDirectoryRecord` sign and check a `DirectoryRecord`: where an identity's mailbox is, its certified mailbox key, its endpoint id, who may deposit, any groups, and an optional bridge intake (`DirectoryIntake`). You give `deposits` as identity keys, and the record holds an entry for each that only that depositor and the record's owner can recognise, since anybody may read a record. `listsDepositor(own, record)` says whether it lists you. A record must be signed by the identity it describes and its mailbox name must match that key.
 - `createDirectoryClient({ server })` returns `lookup(identityKey)`, which refuses any record it cannot verify or that is older than `maxAgeMs` (default seven days), and `publish(identity, record)` (`DirectoryClientOptions`). The directory is trusted for availability, never for keys.
 
 ### Grants, levels and revocation
@@ -269,8 +269,8 @@ import {
   createCouchMailbox,
   createDirectoryClient,
   createProvisioningClient,
+  pairScope,
   sealForMailbox,
-  type MailboxScope,
 } from '@cosys/peer';
 
 // Every address is your configuration; the package has none built in.
@@ -283,7 +283,7 @@ const to = {
   mailboxKey: fromBase64(record.mailboxKey),
   certificate: fromBase64(record.mailboxCertificate),
 };
-const scope: MailboxScope = { kind: 'peer', peerKey: me.publicKey };
+const scope = pairScope(me, { recipient: peerKey, depositor: me.publicKey });
 const mailbox = createCouchMailbox({
   server: config.mailbox,
   recipientKey: peerKey,

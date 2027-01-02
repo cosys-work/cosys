@@ -1,6 +1,6 @@
 {
   "name": "@cosys/record",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "The base of an append-only record: timestamps, references, tombstones, and registries of kinds, roles and claims.",
   "ring": [
     "MA"

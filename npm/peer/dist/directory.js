@@ -4,6 +4,7 @@ import { environment } from './environment.js';
 import { OPERATOR_ID } from './operator-directory.js';
 import { verifyRotation } from './account/rotation.js';
 import { withoutTrailingSlashes } from './server-url.js';
+import { depositorEntries } from './couch/pair.js';
 /**
  * Fields a record signed before 2026-10-30 may carry, which nothing reads any more (see the note
  * in `DirectoryRecord`). Kept in the signed bytes when present so such a record still verifies.
@@ -86,10 +87,23 @@ function operatorIdsOk(ids) {
 /**
  * Signs a record with the device's identity key. The `identity` and `mailbox` fields are filled in
  * from the key, so a device cannot sign a record naming another identity's mailbox.
+ *
+ * `deposits`, and the members of each group, are given as identity keys in hex. What is signed is an
+ * entry for each (`couch/pair.ts`), so a record never carries the keys. A key no mailbox could be made
+ * for is left out.
  */
 export function signDirectoryRecord(identity, record) {
     const full = {
         ...record,
+        deposits: depositorEntries(identity, record.deposits),
+        ...(record.groups === undefined
+            ? {}
+            : {
+                groups: Object.fromEntries(Object.entries(record.groups).map(([id, members]) => [
+                    id,
+                    depositorEntries(identity, members),
+                ])),
+            }),
         identity: bytesToHex(identity.publicKey),
         mailbox: `mbx-${bytesToHex(identity.publicKey)}`,
     };

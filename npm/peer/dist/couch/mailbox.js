@@ -1,6 +1,7 @@
 import { CouchClient } from './client.js';
 import { bytesToHex, fromBase64, toBase64 } from '../deps.js';
 import { environment } from '../environment.js';
+import { pairName } from './pair.js';
 import { frameDigest } from '../mailbox-stamp.js';
 import { withoutTrailingSlashes } from '../server-url.js';
 /**
@@ -19,7 +20,7 @@ export function mailboxDatabaseName(recipientKey, scope) {
         }
         return `mbx-${recipient}-g${scope.groupId}`;
     }
-    return `mbx-${recipient}-${bytesToHex(scope.peerKey)}`;
+    return `mbx-${recipient}-${pairName(scope.pass)}`;
 }
 const MAX_DEPOSIT_BASE64 = 131_072;
 /** The largest sealed blob `deposit` accepts, in raw bytes: what base64 of the cap decodes to. */

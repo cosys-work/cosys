@@ -33,7 +33,10 @@ import type { Mailbox, MailboxReceipt } from '../mailbox.js';
  */
 export type MailboxScope = {
     readonly kind: 'peer';
+    /** Who deposits into it. */
     readonly peerKey: Uint8Array;
+    /** The secret the two share, which names the mailbox (`pairScope` makes the whole scope). */
+    readonly pass: Uint8Array;
 } | {
     readonly kind: 'group';
     readonly groupId: string;
