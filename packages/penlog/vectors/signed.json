@@ -1,5 +1,5 @@
 {
- "about": "Signed records of PenLog, for every implementation. Take all of good and odd, refuse all of refused. A signature is judged by ZIP-215. message is what was signed, key opens the record, and tile holds the note@1 records of good.",
+ "about": "Signed records of PenLog (ADR-51 §8), for every implementation. Take all of good and odd, refuse all of refused. A signature is judged by ZIP-215. message is what was signed, key opens the record, and tile holds the note@1 records of good.",
  "good": [
   {
    "record": {

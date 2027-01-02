@@ -47,5 +47,34 @@ export interface Read {
     /** Whole-number bounds the plan puts on a column it reads: tiles outside them hold no answer. */
     readonly bounds: Readonly<Record<string, readonly [low: number | null, high: number | null]>>;
 }
+export type Field = {
+    readonly no: number;
+    readonly bytes: Uint8Array | null;
+    readonly int: bigint;
+};
+export declare class NotFree extends Error {
+}
+export declare const no: (why: string) => never;
+export declare function fields(b: Uint8Array): Field[];
+/** A message whose every field is one of `known`; a field not known may change what it means. */
+export declare class Message {
+    readonly all: readonly Field[];
+    constructor(bytes: Uint8Array, what: string, known: readonly number[]);
+    many(n: number): Uint8Array[];
+    maybe(n: number): Uint8Array | undefined;
+    one(n: number, what: string): Uint8Array;
+    int(n: number): number;
+    /** Repeated whole numbers, packed or not. */
+    ints(n: number): number[];
+}
+export declare const text: (b: Uint8Array) => string;
+type Functions = ReadonlyMap<number, string>;
+/** The column a plain field reference names. */
+export declare function fieldOf(selection: Uint8Array): number;
+/** The column that an expression is, or `null` when it is anything more. */
+export declare function plainColumn(expr: Uint8Array): number | null;
+/** The functions a plan names, by the numbers it calls them by. */
+export declare const functionsOf: (plan: Message) => Functions;
 /** Judges a Substrait plan's bytes. */
 export declare function judge(plan: Uint8Array): Verdict;
+export {};

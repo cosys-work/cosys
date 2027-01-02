@@ -71,7 +71,7 @@ impl Cells {
     }
 
     /// Adds numbers at the end, in a wider kind first when this one does not hold them.
-    fn extend(&mut self, xs: &[f64]) {
+    pub(crate) fn extend(&mut self, xs: &[f64]) {
         while !self.holds(xs) {
             let all = self.numbers();
             *self = match self {
@@ -274,7 +274,7 @@ fn is_plain(key: &str) -> bool {
 }
 
 /// Whether two objects on the way to a path are there, and what lies at its end.
-fn value_at<'v>(body: &'v Value, path: &str) -> Option<&'v Value> {
+pub(crate) fn value_at<'v>(body: &'v Value, path: &str) -> Option<&'v Value> {
     path.split('.').try_fold(body, |at, key| at.as_object()?.get(key))
 }
 

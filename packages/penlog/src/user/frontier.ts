@@ -2,7 +2,7 @@
  * The latest version of each entity, and a flat file of them for a report.
  *
  * A record is out of date once another that is held says it `supersedes` it. What has come and what has
- * been superseded both only grow, so the frontier, which is one less the other, comes out the same in
+ * been superseded or ended both only grow, so the frontier, which is one less the other, comes out the same in
  * whatever order records arrive. It is not settled itself: a record that comes later may
  * supersede one in it. Ask a snapshot of the log, or in SQL under a close, for one that stays as it is.
  *
@@ -14,19 +14,22 @@ import { canonicalJson } from '@cosys/prismql';
 
 import type { Part, Readable } from '../kernel/log.ts';
 import { asHeld, type AsHeld } from './answer.ts';
+import { endedIn } from './ended.ts';
 import { parquetOf } from './parquet.ts';
 import { existing, only, type Cell, type Column } from './table.ts';
 
 /**
- * `tips` is every version that nothing supersedes. An entity has more than one when two people changed it
+ * `tips` is every version that nothing supersedes or ends. An entity has more than one when two people changed it
  * apart. `head` is one of them, the same on every device that holds the same records: the one with the
  * longest line of versions behind it, then the latest stamp, then the greatest id.
  */
 export type Frontier = 'head' | 'tips';
 
 const SUPERSEDES = 'supersedes';
+/** What a record of another concept says when it may take one out of the frontier. */
+const TAKES_OUT = [SUPERSEDES, 'asks'];
 
-/** Of `parts`, the rows in the frontier. `all` is every record that may supersede one of them. */
+/** Of `parts`, the rows in the frontier. `all` is every record that may supersede or end one of them. */
 export function frontierIn(
   parts: readonly Part[],
   all: readonly Part[],
@@ -43,6 +46,7 @@ export function frontierIn(
       before.set(tile.ids[at] as string, old);
       for (const id of old) superseded.add(id);
     }
+  for (const id of endedIn(all)) superseded.add(id);
   const left = parts.map((p) => only(p, (at) => !superseded.has(p.tile.ids[at] as string)));
 
   /** Held versions on the longest line back from a record, itself included. */
@@ -190,11 +194,11 @@ export async function flatFrontier(log: Readable, q: ExportQuery): Promise<AsHel
   return asHeld({ columns, rows: cells }, readFor([q.concept], all));
 }
 
-/** What a frontier of these concepts is read from: their records, and those of others that supersede. */
+/** What a frontier of these concepts is read from: their records, and those of others that supersede or ask for one to be ended. */
 export const readFor = (concepts: readonly string[], all: readonly Part[]): Part[] =>
   all.flatMap((p) => {
     if (concepts.includes(p.tile.concept)) return [p];
-    const part = only(existing(p), (at) => p.tile.refs(at).some((x) => x.role === SUPERSEDES));
+    const part = only(existing(p), (at) => p.tile.refs(at).some((x) => TAKES_OUT.includes(x.role)));
     return part.rows.length > 0 ? [part] : [];
   });
 

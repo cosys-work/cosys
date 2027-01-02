@@ -4,7 +4,7 @@
  *
  * @module
  */
-import { type Rec } from '@cosys/meta';
+import { type Archetype, type ArchetypeName, type Parsed, type Rec } from '@cosys/meta';
 import type { Content, Draft } from './sealed.js';
 import type { Shape, Shapes } from './tile.js';
 /** What Zod, Valibot, ArkType and others give alike (standardschema.dev), as far as it is used here. */
@@ -52,7 +52,7 @@ export type RecOf<Out> = Omit<Rec, 'body'> & {
  * A kind of record, as `kind` defines it. Give it to `kindsOf` to open a log that takes it, and to `records`
  * to read and write its records with their types.
  */
-export interface Kind<In = never, Out = unknown> {
+export interface Kind<In = never, Out = unknown, A extends Archetype | undefined = Archetype | undefined> {
     /** Its name and version, as in `reading@1`. */
     readonly concept: string;
     /** A record of it to append. The door reads the body before it is sealed. */
@@ -66,6 +66,10 @@ export interface Kind<In = never, Out = unknown> {
     readonly plain?: boolean;
     /** Whether a model reads its text, or wrote it. */
     readonly agentic?: boolean;
+    /** The kind that a whole body is read with, when a record of this one may hold only what changed (`withDiffs`). */
+    readonly diffs?: Kind<In, Out, A>;
+    /** How its records of one entity merge. */
+    readonly archetype?: A;
     /** What a build keeps of it. */
     readonly described: Described;
 }
@@ -80,6 +84,8 @@ export interface Described {
     readonly plain?: true;
     /** There when a model reads its text, or wrote it. */
     readonly agentic?: true;
+    /** How its records of one entity merge, when it says so. */
+    readonly archetype?: Archetype;
 }
 /**
  * What a kind made of one of its samples. A build that saved it can tell when the kind begins to read the
@@ -97,7 +103,7 @@ export interface Sample {
  *
  * A body with a field that the schema would leave out is refused, so that nothing is lost without a word.
  */
-export declare function kind<In, Out>(concept: string, o: {
+export declare function kind<In, Out, const A extends Archetype | ArchetypeName | undefined = undefined>(concept: string, o: {
     readonly body: Schema<In, Out>;
     /** Fields that get a packed column. */
     readonly shape?: Shape;
@@ -121,9 +127,16 @@ export declare function kind<In, Out>(concept: string, o: {
      * space. Words that read as orders are kept, as `parseWords` tells.
      */
     readonly agentic?: boolean;
+    /**
+     * How its records of one entity merge: `versioned('categorical')`, `'monoidal'`, or a `product` of parts. `value` of `records` then gives what
+     * they come to, and a body that cannot be merged so is refused. Only a kind with versions, or one that leaves this out, has `replace`.
+     */
+    readonly archetype?: A;
     /** A JSON Schema of the body, for a schema that cannot give its own. */
     readonly describes?: Readonly<Record<string, unknown>>;
-}): Kind<In, Out>;
+}): Kind<In, Out, ArchetypeOf<A>>;
+/** The archetype of a kind by what it was given: a plain name stands for its case. */
+type ArchetypeOf<A> = A extends undefined ? undefined : Extract<Parsed<A>, Archetype>;
 /**
  * For `PenLog.open`, sealed or not: the reader of these kinds and no others, the columns of each, and which are written open. Changes of
  * membership, seals and stamps are known without a kind, with an empty body.
@@ -132,6 +145,7 @@ export declare function kindsOf(kinds: readonly Kind[]): {
     readonly content: (concept: string, given: Content) => Content | null;
     readonly shapes: Shapes;
     readonly plain: ReadonlySet<string>;
+    readonly diffs?: ReadonlyMap<string, (body: unknown) => unknown>;
 };
 /** What is used of a codec of `@cosys/macer`. */
 export interface ConceptCodec {

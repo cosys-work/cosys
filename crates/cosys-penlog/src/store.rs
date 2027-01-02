@@ -20,8 +20,10 @@ use crate::tile::{size_in, Tile};
 /// A tile holds at most this many records, and about this much text.
 const MOST_RECORDS: usize = 4096;
 pub(crate) const MOST_BYTES: usize = 1 << 20;
-/// Tiles kept at hand, by the size of their bytes.
-const CACHE: usize = 64 << 20;
+/// How much memory the tiles kept at hand may take, unless the program says otherwise.
+const CACHE: usize = 256 << 20;
+/// About how much more a tile takes in memory than its bytes, where its records are small.
+const IN_MEMORY: usize = 6;
 /// Times a write is done again when another program on the same store wrote first.
 const TRIES: usize = 5;
 /// Numbered writes read at once.
@@ -76,6 +78,13 @@ pub(crate) fn same(a: &Record, b: &Record) -> bool {
 impl Store {
     pub(crate) fn new(engine: Box<dyn Engine>) -> Self {
         Store { engine, tiles: Mutex::new(Cache::default()), writing: Mutex::new(()), known: AtomicU64::new(0) }
+    }
+
+    /// How much memory the tiles kept at hand may take from now on.
+    pub(crate) fn set_memory(&self, most: usize) {
+        let mut cache = lock(&self.tiles);
+        cache.most = most;
+        cache.trim(0);
     }
 
     // Writing.
@@ -173,9 +182,14 @@ impl Store {
         })
     }
 
-    /// Notes that keys came for these records, so that whoever follows the log looks at them again.
-    pub(crate) fn note_keys(&self, records: &[String]) -> Result<(), LogError> {
-        self.exclusive(|| Ok(self.engine.write(&[self.numbered(self.last()? + 1, "keys", records.to_vec())?])?))
+    /// Notes that keys are coming for these records, or that they came, so that whoever follows the log looks at them again. Gives the
+    /// number of the write.
+    pub(crate) fn note_keys(&self, records: &[String]) -> Result<u64, LogError> {
+        self.exclusive(|| {
+            let n = self.last()? + 1;
+            self.engine.write(&[self.numbered(n, "keys", records.to_vec())?])?;
+            Ok(n)
+        })
     }
 
     /// Packs a concept's small tiles into large ones. The small ones stay, and are no longer read in a scan.
@@ -279,12 +293,17 @@ impl Store {
 
     /// The tiles that came in the writes after one number, up to another.
     pub(crate) fn came(&self, after: u64, up_to: u64) -> Result<Vec<String>, LogError> {
+        Ok(self.events(after, up_to)?.into_iter().flat_map(|event| event.tiles).collect())
+    }
+
+    /// What each write after one number brought, up to another.
+    pub(crate) fn events(&self, after: u64, up_to: u64) -> Result<Vec<Event>, LogError> {
         let mut out = Vec::new();
         for from in (after + 1..=up_to).step_by(READ as usize) {
             let numbers: Vec<u64> = (from..=up_to.min(from + READ - 1)).collect();
             let keys: Vec<String> = numbers.iter().map(|&n| number(n)).collect();
             for (n, found) in numbers.into_iter().zip(self.engine.read(&keys)?) {
-                out.extend(read_write(n, &found.ok_or(LogError::Damaged)?)?.1.tiles);
+                out.push(read_write(n, &found.ok_or(LogError::Damaged)?)?.1);
             }
         }
         Ok(out)
@@ -383,11 +402,40 @@ impl Store {
 
     /// The tiles to read for these concepts, or for all.
     pub(crate) fn parts(&self, concepts: Option<&[String]>, among: Among) -> Result<Vec<Part>, LogError> {
-        self.open(&self.live(concepts, among)?)
+        let mut out = Vec::new();
+        self.each_of_parts(concepts, among, |parts| {
+            out.extend_from_slice(parts);
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// Gives what `parts` would, a share at a time.
+    pub(crate) fn each_of_parts(&self, concepts: Option<&[String]>, among: Among, mut with: impl FnMut(&[Part]) -> Result<(), LogError>) -> Result<(), LogError> {
+        let (names, metas): (Vec<String>, Vec<Meta>) = self.live(concepts, among)?.into_iter().unzip();
+        self.in_shares(&names, |from, tiles| {
+            let parts: Vec<Part> = tiles.into_iter().zip(&metas[from..]).map(|(tile, meta)| (tile.clone(), rows_of(&tile, meta))).collect();
+            with(&parts)
+        })
     }
 
     /// Where these records are. One that is not held is left out.
     pub(crate) fn places<'i>(&self, ids: impl Iterator<Item = &'i str>, among: Among) -> Result<Vec<Part>, LogError> {
+        let mut out = Vec::new();
+        self.each_of_places(ids, among, |parts| {
+            out.extend_from_slice(parts);
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// Where these records are, a share at a time. One that is not held is left out.
+    pub(crate) fn each_of_places<'i>(
+        &self,
+        ids: impl Iterator<Item = &'i str>,
+        among: Among,
+        mut with: impl FnMut(&[Part]) -> Result<(), LogError>,
+    ) -> Result<(), LogError> {
         let ids: BTreeSet<&str> = ids.collect();
         let keys: Vec<String> = ids.iter().map(|id| key(&["r", id])).collect();
         let mut by_tile: BTreeMap<String, Vec<usize>> = BTreeMap::new();
@@ -399,12 +447,30 @@ impl Store {
             }
             by_tile.entry(tile.to_owned()).or_default().push(at as usize);
         }
-        let names: Vec<String> = by_tile.keys().cloned().collect();
-        let parts: Vec<Part> = self.load(&names)?.into_iter().zip(by_tile.into_values()).collect();
-        if parts.iter().any(|(tile, rows)| rows.iter().any(|&at| at >= tile.records.len())) {
-            return Err(LogError::Damaged);
+        let (names, rows): (Vec<String>, Vec<Vec<usize>>) = by_tile.into_iter().unzip();
+        self.in_shares(&names, |from, tiles| {
+            let parts: Vec<Part> = tiles.into_iter().zip(rows[from..].iter().cloned()).collect();
+            if parts.iter().any(|(tile, rows)| rows.iter().any(|&at| at >= tile.records.len())) {
+                return Err(LogError::Damaged);
+            }
+            with(&parts)
+        })
+    }
+
+    /// Loads tiles so many at a time that they take about as much memory as may be kept, and says where each share begins. A
+    /// tile's size is known once it is read, so the first share is cut as if each were full, and the next by those before.
+    fn in_shares(&self, names: &[String], mut with: impl FnMut(usize, Vec<Arc<Tile>>) -> Result<(), LogError>) -> Result<(), LogError> {
+        let most = lock(&self.tiles).most;
+        let (mut from, mut read) = (0_usize, 0_usize);
+        while from < names.len() {
+            let each = read.checked_div(from).map_or(MOST_BYTES, |each| each.max(1));
+            let to = names.len().min(from + (most / IN_MEMORY / each).max(1));
+            let tiles = self.load(&names[from..to])?;
+            read += tiles.iter().map(|tile| tile.bytes.len()).sum::<usize>();
+            with(from, tiles)?;
+            from = to;
         }
-        Ok(parts)
+        Ok(())
     }
 
     /// The tile that brought each of these records. One that is not held is left out.
@@ -421,9 +487,13 @@ impl Store {
     }
 
     pub(crate) fn held<'i>(&self, ids: impl Iterator<Item = &'i str>) -> Result<HashMap<String, Record>, LogError> {
-        let parts = self.places(ids, None)?;
-        let records = parts.iter().flat_map(|(tile, rows)| rows.iter().map(|&at| tile.records[at].clone()));
-        Ok(records.map(|r| (r.id.clone(), r)).collect())
+        let mut out = HashMap::new();
+        self.each_of_places(ids, None, |parts| {
+            let records = parts.iter().flat_map(|(tile, rows)| rows.iter().map(|&at| &tile.records[at]));
+            out.extend(records.map(|r| (r.id.clone(), r.clone())));
+            Ok(())
+        })?;
+        Ok(out)
     }
 
     /// The ids of the records that point at one, with this role or with any.
@@ -446,13 +516,24 @@ impl Store {
         Ok(seen)
     }
 
-    /// Notes that tiles held here are elsewhere under these names.
-    pub(crate) fn note_seen(&self, names: impl Iterator<Item = String>) -> Result<(), LogError> {
+    /// What was noted of each of these sheets of keys in a mailbox: the first bytes of each step on it.
+    pub(crate) fn on_sheets(&self, names: &[String]) -> Result<Vec<Option<Vec<u8>>>, LogError> {
+        Ok(self.engine.read(&names.iter().map(|name| key(&["h", name])).collect::<Vec<_>>())?)
+    }
+
+    /// Notes that tiles held here are elsewhere under these names, and what is on these sheets.
+    pub(crate) fn note_seen(&self, names: impl Iterator<Item = String>, sheets: BTreeMap<String, Vec<u8>>) -> Result<(), LogError> {
         let names: Vec<String> = names.collect();
         self.exclusive(|| {
             // Some are noted already when another mailbox takes the place of the one they were sent to.
             let new = names.iter().zip(self.seen(&names, None)?).filter(|(_, seen)| !seen);
-            let notes: Vec<Entry> = new.map(|(name, _)| (key(&["x", name]), Vec::new())).collect();
+            let mut notes: Vec<Entry> = new.map(|(name, _)| (key(&["x", name]), Vec::new())).collect();
+            let sheet_names: Vec<String> = sheets.keys().cloned().collect();
+            let held = self.on_sheets(&sheet_names)?;
+            notes.extend(sheets.iter().zip(held).filter(|(_, held)| held.is_none()).map(|((name, on), _)| (key(&["h", name]), on.clone())));
+            if notes.is_empty() {
+                return Ok(());
+            }
             Ok(self.engine.write(&notes)?)
         })
     }
@@ -662,30 +743,42 @@ fn last_of(key: &str) -> Result<String, LogError> {
 }
 
 /// Tiles read lately. The one not used for longest goes first.
-#[derive(Default)]
 struct Cache {
-    held: HashMap<String, (Arc<Tile>, u64)>,
+    /// Each with when it was last used and the memory it takes.
+    held: HashMap<String, (Arc<Tile>, u64, usize)>,
     clock: u64,
     size: usize,
+    most: usize,
+}
+
+impl Default for Cache {
+    fn default() -> Self {
+        Cache { held: HashMap::new(), clock: 0, size: 0, most: CACHE }
+    }
 }
 
 impl Cache {
     fn get(&mut self, id: &str) -> Option<Arc<Tile>> {
         self.clock += 1;
-        let (tile, used) = self.held.get_mut(id)?;
+        let (tile, used, _) = self.held.get_mut(id)?;
         *used = self.clock;
         Some(tile.clone())
     }
     fn put(&mut self, tile: Arc<Tile>) {
         self.clock += 1;
-        self.size += tile.bytes.len();
-        if let Some((old, _)) = self.held.insert(tile.id.clone(), (tile, self.clock)) {
-            self.size -= old.bytes.len();
+        let memory = tile.memory();
+        self.size += memory;
+        if let Some((_, _, old)) = self.held.insert(tile.id.clone(), (tile, self.clock, memory)) {
+            self.size -= old;
         }
-        while self.size > CACHE && self.held.len() > 1 {
-            let oldest = self.held.iter().min_by_key(|(_, (_, used))| *used).map(|(id, _)| id.clone());
-            if let Some((old, _)) = oldest.and_then(|id| self.held.remove(&id)) {
-                self.size -= old.bytes.len();
+        self.trim(1);
+    }
+    /// Lets go of the oldest while there is too much, but for this many.
+    fn trim(&mut self, least: usize) {
+        while self.size > self.most && self.held.len() > least {
+            let oldest = self.held.iter().min_by_key(|(_, (_, used, _))| *used).map(|(id, _)| id.clone());
+            if let Some((_, _, old)) = oldest.and_then(|id| self.held.remove(&id)) {
+                self.size -= old;
             }
         }
     }
@@ -717,6 +810,32 @@ mod tests {
             assert_eq!(store.number_of(Some(&point)).unwrap(), Some(n + 1));
             assert_eq!(store.number_of(Some(&format!("{point}0"))).unwrap(), None);
         }
+    }
+
+    #[test]
+    fn no_more_is_kept_at_hand_than_was_asked_for() {
+        let mut cache = Cache::default();
+        let tile = |n: i64| {
+            let body = json!("x".repeat(1000));
+            let record =
+                Record { id: format!("r{n}"), concept: "note@1".into(), author: "a".into(), stamp: n, entity: String::new(), refs: vec![], body };
+            Arc::new(Tile::pack(vec![record]).unwrap())
+        };
+        let tiles: Vec<_> = (0..10).map(tile).collect();
+        let one = tiles[0].memory();
+        tiles.iter().for_each(|tile| cache.put(tile.clone()));
+        assert_eq!((cache.held.len(), cache.size), (10, 10 * one));
+        cache.get(&tiles[0].id);
+        cache.most = 3 * one;
+        cache.trim(0);
+        let left = |cache: &Cache| -> Vec<bool> { tiles.iter().map(|tile| cache.held.contains_key(&tile.id)).collect() };
+        assert_eq!(left(&cache), [true, false, false, false, false, false, false, false, true, true]);
+        // The newest stays though it is too large, or a search of one large tile would read it again each time.
+        cache.most = 0;
+        cache.put(tiles[4].clone());
+        assert_eq!((left(&cache)[4], cache.held.len()), (true, 1));
+        cache.trim(0);
+        assert_eq!((cache.held.len(), cache.size), (0, 0));
     }
 
     #[test]

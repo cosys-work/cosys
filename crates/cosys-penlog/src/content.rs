@@ -15,7 +15,7 @@ const BLOCK: usize = 64;
 const LEAST: usize = 16;
 
 /// The narrowest kind that holds every number exactly, and the numbers in it, the least byte first.
-fn packed(items: &[Value]) -> Option<(&'static str, Vec<u8>)> {
+pub(crate) fn packed(items: &[Value]) -> Option<(&'static str, Vec<u8>)> {
     // As JavaScript has them: every number is a double, and there is one zero.
     let xs: Vec<f64> = items.iter().map(|x| x.as_f64().filter(|x| x.is_finite()).map(|x| x + 0.0)).collect::<Option<_>>()?;
     let whole = xs.iter().all(|x| x.trunc() == *x);

@@ -83,6 +83,11 @@ export declare class Groups {
      * Whether such a record counts is for a seal (`Seals`), or for the app to show.
      */
     mayWrite(r: Head): DoorAnswer;
+    /**
+     * What a door says of a record that only a manager may write, as a report that a key was stolen is. It names its `epoch`, and
+     * its author has to manage the group as of then.
+     */
+    mayManage(r: Head): DoorAnswer;
     /** The epoch of these changes and all they knew, or `null` while one of them is not here. */
     epoch(changes: readonly string[]): Epoch | null;
     /** The epoch of every change of a group that is known here, or `null` when it is not. */

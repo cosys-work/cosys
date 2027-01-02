@@ -5,11 +5,11 @@
  * @module
  */
 import type { HeldCut } from '@cosys/prismql';
-import { type Lost, type Part, type Readable } from '../kernel/log.js';
+import { SUPERSEDES, type Lost, type Part, type Readable } from '../kernel/log.js';
 import type { Tile } from '../kernel/tile.js';
 import { type Json } from './json.js';
 import { type RowsOf } from './table.js';
-export declare const SUPERSEDES = "supersedes";
+export { SUPERSEDES };
 /** An answer that no later record takes back. More may be added to it. */
 export interface Settled<T> extends Lost {
     readonly standing: 'settled';

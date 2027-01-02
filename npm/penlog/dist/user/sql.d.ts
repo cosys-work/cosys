@@ -19,6 +19,7 @@ import { type Laid } from './columns.js';
 import { Following } from './follow.js';
 import type { Pieces } from './files.js';
 import { type Verdict, type Way } from './plan.js';
+import { type Derived } from './provenance.js';
 import { type Cell, type Column, type Table } from './table.js';
 import type { Hit } from './vectors.js';
 type Tables = Readonly<Record<string, {
@@ -146,6 +147,8 @@ export declare class Sql {
     /** What the engine holds of each tile, by the table it is read as. It goes when the tile does. */
     private readonly batches;
     private readonly none;
+    /** For each table of merged values, those of the last question. */
+    private readonly values;
     /** Counts the times answers had to be forgotten. */
     private epoch;
     constructor(o: SqlOptions);
@@ -169,15 +172,33 @@ export declare class Sql {
     why(query: string | Uint8Array, row: SqlRow, options?: Pick<AskOptions, 'asOf' | 'given'> & {
         readonly most?: number;
     }): Promise<Why>;
+    /**
+     * Every way to derive each row of a settled answer: its provenance, which `readAs` reads through any semiring. The engine
+     * finds them all at once, by a plan that passes the ids of the records along (`marked`).
+     *
+     * `where` asks for the rows that hold these values, in columns that are no total. More than `most` (1,000) ways are refused. So is a
+     * condition on a total, such as `having count(*) >= 3`: `why` takes those. What a search found names no record here.
+     */
+    derive(query: string | Uint8Array, options?: Pick<AskOptions, 'asOf' | 'given'> & {
+        readonly where?: SqlRow;
+        readonly most?: number;
+    }): Promise<Derived | {
+        readonly kind: 'refusal';
+        readonly reason: string;
+    }>;
     /** Whether a redaction takes something from what is read here, if only how many rows there are. */
     private readsContent;
     /** Whether a redaction leaves this column: the record's own fields, but for its entity. */
     private isKept;
     private planOf;
+    /** A table's columns. Marked, it has one more, with the id of the record. */
+    private columnsOf;
     private tableOf;
     private batchOf;
     private batchesOf;
     private run;
+    /** What each entity in these parts comes to, for a table that asks for it. */
+    private valuesOf;
     /** The tiles each table needs. Bounds the plan puts on a packed number leave tiles out unread. */
     private held;
     /** Leaves in each table that asks for it only the latest versions, by what `all` supersedes. */

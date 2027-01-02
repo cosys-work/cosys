@@ -50,6 +50,32 @@ pub struct Tile {
 }
 
 impl Tile {
+    /// About how much memory it takes, with its records read. That is several times its bytes.
+    pub(crate) fn memory(&self) -> usize {
+        /// What a piece of memory costs beside what is in it.
+        const EACH: usize = 16;
+        fn text(x: &str) -> usize {
+            x.len() + EACH
+        }
+        fn value(x: &Value) -> usize {
+            match x {
+                Value::String(x) => text(x),
+                Value::Array(all) => all.iter().map(value).sum::<usize>() + all.len() * size_of::<Value>() + EACH,
+                // A map is made of nodes with room for 11, which are more than half full once there are several.
+                Value::Object(all) => {
+                    all.iter().map(|(k, v)| text(k) + value(v)).sum::<usize>()
+                        + all.len().div_ceil(8) * (11 * size_of::<(String, Value)>() + EACH)
+                }
+                _ => 0,
+            }
+        }
+        let record = |r: &Record| {
+            let refs: usize = r.refs.iter().map(|x| size_of::<Relation>() + text(&x.role) + text(&x.target)).sum();
+            size_of::<Record>() + text(&r.id) + text(&r.concept) + text(&r.author) + text(&r.entity) + refs + value(&r.body)
+        };
+        self.bytes.len() + self.records.iter().map(record).sum::<usize>()
+    }
+
     /// Packs records, in the order of their stamps and ids. The same records give the same bytes.
     pub fn pack(mut records: Vec<Record>) -> Result<Tile, TileError> {
         let concept = records.first().ok_or(TileError::Records)?.concept.clone();

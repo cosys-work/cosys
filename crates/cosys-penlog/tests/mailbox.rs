@@ -280,7 +280,10 @@ proptest! {
                     }
                 }
                 3 => device.log.cut("note@1").unwrap(),
-                _ => drop(device.sync(&Cut(&keeper, AtomicIsize::new(some)))),
+                // A sync that came to the end left everything there, whatever it looked at.
+                _ => if device.sync(&Cut(&keeper, AtomicIsize::new(some))).is_ok() {
+                    prop_assert_eq!(device.log.push(&Mailbox::new(&keeper, &shared())), Ok(0));
+                },
             }
         }
         for _ in 0..3 {
@@ -297,6 +300,141 @@ proptest! {
         let quiet = devices[0].sync(&keeper).unwrap();
         prop_assert_eq!((quiet.pulled.taken, quiet.keys, quiet.sent), (0, 0, 0));
     }
+}
+
+/// As a backup of the mailbox would bring it back, without the last that a device left.
+struct Older(MemoryKeeper, AtomicIsize);
+impl Keeper for Older {
+    fn list(&self) -> Result<Vec<String>, String> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.list()
+    }
+    fn since(&self, after: Option<&str>) -> Result<Tail, String> {
+        self.0.since(after)
+    }
+    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.0.get(name)
+    }
+    fn put(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        self.0.put(name, bytes)
+    }
+    fn remove(&self, name: &str) -> Result<(), String> {
+        self.0.remove(name)
+    }
+}
+
+#[test]
+fn a_sync_looks_only_at_what_came_and_still_fills_a_mailbox_that_lost_something() {
+    let (keeper, mut desktop) = (Older(MemoryKeeper::default(), AtomicIsize::new(0)), Device::new());
+    let here = |device: &Device| device.log.push(&Mailbox::new(&keeper.0, &shared())).unwrap();
+    for n in 0..5 {
+        desktop.save(n);
+        assert_eq!(desktop.sync(&keeper).unwrap().sent, 1);
+    }
+    let listed = keeper.1.load(Ordering::Relaxed);
+    assert_eq!(desktop.sync(&keeper).unwrap().sent, 0);
+    assert_eq!(keeper.1.load(Ordering::Relaxed), listed);
+    // What came from elsewhere is left there too.
+    let (phone, tiles) = (Device::new(), MemoryRemote::default());
+    phone.save(9);
+    phone.log.push(&tiles).unwrap();
+    desktop.log.pull(&tiles, None).unwrap();
+    assert_eq!(desktop.sync(&keeper).unwrap().sent, 1);
+    // The last that came is gone: seen at once.
+    let tile = |keeper: &Older, at: usize| keeper.0.list().unwrap().into_iter().filter(|name| !name.starts_with("k-")).nth(at).unwrap();
+    keeper.0.remove(&tile(&keeper, 2)).unwrap();
+    keeper.0.remove(&tile(&keeper, 4)).unwrap();
+    assert_eq!(desktop.sync(&keeper).unwrap().sent, 2);
+    assert_eq!(here(&desktop), 0);
+    // An earlier one is gone: seen within a hundred calls.
+    keeper.0.remove(&tile(&keeper, 1)).unwrap();
+    let sent: usize = (0..100).map(|_| desktop.sync(&keeper).unwrap().sent).sum();
+    assert_eq!((sent, here(&desktop)), (1, 0));
+    // What an earlier version kept is read, and the mailbox compared whole once.
+    let mut old = desktop.reached.as_ref().unwrap().to_json();
+    for name in ["left", "mark", "sinceWhole"] {
+        old.as_object_mut().unwrap().remove(name).unwrap();
+    }
+    desktop.reached = Some(Reached::from_json(&old).unwrap());
+    keeper.0.remove(&tile(&keeper, 1)).unwrap();
+    assert_eq!(desktop.sync(&keeper).unwrap().sent, 1);
+}
+
+#[test]
+fn an_erasure_reads_only_the_sheets_that_it_changes() {
+    struct Reads(MemoryKeeper, AtomicIsize);
+    impl Keeper for Reads {
+        fn list(&self) -> Result<Vec<String>, String> {
+            self.0.list()
+        }
+        fn since(&self, after: Option<&str>) -> Result<Tail, String> {
+            self.0.since(after)
+        }
+        fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+            self.1.fetch_add(name.starts_with("k-") as isize, Ordering::Relaxed);
+            self.0.get(name)
+        }
+        fn put(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
+            self.0.put(name, bytes)
+        }
+        fn remove(&self, name: &str) -> Result<(), String> {
+            self.0.remove(name)
+        }
+    }
+    /// As a log that was written before it noted what is on a sheet.
+    struct Unnoted(MemoryEngine);
+    impl Engine for Unnoted {
+        fn read(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, EngineError> {
+            let read = self.0.read(keys)?;
+            Ok(keys.iter().zip(read).map(|(key, found)| found.filter(|_| !key.starts_with("h/"))).collect())
+        }
+        fn range(&self, prefix: &str) -> Result<Vec<Entry>, EngineError> {
+            self.0.range(prefix)
+        }
+        fn write(&self, entries: &[Entry]) -> Result<(), EngineError> {
+            let kept: Vec<Entry> = entries.iter().filter(|(key, _)| !key.starts_with("h/")).cloned().collect();
+            self.0.write(&kept)
+        }
+    }
+    let vault = Arc::new(MemoryVault::default());
+    let parts = Parts {
+        engine: Box::new(Unnoted(MemoryEngine::default())),
+        vault: Box::new(vault.clone()),
+        door: Box::new(Open),
+        signer: Some(Box::new(MemorySigner::from_secret([1; 32]))),
+        interest: None,
+    };
+    let mut old = Device { log: Log::open(parts).unwrap(), vault, reached: None };
+    let (keeper, mut desktop, mut phone) = (Reads(MemoryKeeper::default(), AtomicIsize::new(0)), Device::new(), Device::new());
+    let ids: Vec<String> = (0..6)
+        .map(|n| {
+            let id = desktop.save(n);
+            desktop.sync(&keeper).unwrap();
+            id
+        })
+        .collect();
+    phone.sync(&keeper).unwrap();
+    old.sync(&keeper).unwrap();
+    let copy: Vec<(String, Vec<u8>)> = keeper.0.list().unwrap().into_iter().map(|name| (name.clone(), keeper.0.get(&name).unwrap().unwrap())).collect();
+    let reads = |device: &mut Device| {
+        keeper.1.store(0, Ordering::Relaxed);
+        device.sync(&keeper).unwrap();
+        keeper.1.load(Ordering::Relaxed)
+    };
+    // One that the device left, one that it read, and one that it knows nothing of: that one reads them all.
+    for (device, id, read) in [(&mut desktop, &ids[1], 1), (&mut phone, &ids[2], 1), (&mut old, &ids[3], 4)] {
+        device.log.redact(std::slice::from_ref(id), 9).unwrap();
+        assert_eq!((reads(device), found_in(&keeper.0, std::slice::from_ref(id))), (read, 0));
+    }
+    reads(&mut phone);
+    // Put back as it was, the mailbox has those keys again until a device next syncs.
+    for name in keeper.0.list().unwrap() {
+        keeper.0.remove(&name).unwrap();
+    }
+    copy.iter().for_each(|(name, bytes)| keeper.0.put(name, bytes).unwrap());
+    assert_eq!(found_in(&keeper.0, &ids), 6);
+    phone.sync(&keeper).unwrap();
+    assert_eq!(found_in(&keeper.0, &ids), 3);
 }
 
 /// A database that answers as CouchDB does, for the statuses that a real one gives rarely.
@@ -327,6 +465,10 @@ fn a_couchdb_is_made_when_missing_and_a_lost_point_reads_it_whole() {
     // Another device removed it between the two requests.
     let (http, _) = answering(&[(200, r#"{"_rev":"1-a"}"#), (409, "{}"), (404, "{}")]);
     Couch::at(http).remove("k-1").unwrap();
+    let (http, asked) = answering(&[(200, "{}"), (404, "{}"), (500, "{}")]);
+    let couch = Couch::at(http);
+    assert_eq!([0; 3].map(|_| couch.has("a")), [Ok(true), Ok(false), Err("CouchDB get: 500".into())]);
+    assert_eq!(asked.lock().unwrap()[0], "GET /a");
 }
 
 /// The same content has the same name and bytes in both languages, so a tile that one device wrote in either is

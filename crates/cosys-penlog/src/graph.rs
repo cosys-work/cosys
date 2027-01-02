@@ -29,6 +29,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::log::{Log, LogError, Past, Row, Scan};
+use crate::semiring::Link;
 use crate::signed::{ATTEST, COMMITMENT, KEY_MOVE, SIGNATURE};
 
 /// Which way to go from a record.
@@ -98,6 +99,17 @@ impl Graph {
         }
         found.sort();
         found
+    }
+
+    /// These links for [`crate::semiring::paths`], each said by the record it goes out from and with a weight of one.
+    pub fn along(&self, way: Way, roles: Option<&[&str]>) -> Vec<Link> {
+        let taken = self.links.iter().filter(|link| roles.is_none_or(|of| of.contains(&link.1.as_str())));
+        taken
+            .map(|link| {
+                let (from, to) = ends(link, way);
+                Link { record: link.0.clone(), from: from.to_owned(), to: to.to_owned(), weight: 1.0 }
+            })
+            .collect()
     }
 
     /// Every record some steps away. One of `ids` is among them only when a link leads back to it.

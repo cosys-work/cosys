@@ -4,6 +4,7 @@
  *
  * @module
  */
+import type { Archetype, ArchetypeName } from '@cosys/meta';
 import { type HeldCut } from '@cosys/prismql';
 import { type Lost, type Part } from '../kernel/log.js';
 import type { Each } from './views.js';
@@ -35,6 +36,11 @@ export interface Table {
      * query of such a table is never settled unless it is asked under a close.
      */
     readonly frontier?: 'head' | 'tips';
+    /**
+     * A row for each entity, with what its records come to by this archetype, as `value` of `records` gives it. A column's path goes into that, or is
+     * `@entity`. As with `frontier`, a query of it is never settled unless it is asked under a close.
+     */
+    readonly merged?: Archetype | ArchetypeName;
 }
 /** What one place in a table holds. `null` stands for a value that is missing or of another type. */
 export type Cell = string | number | boolean | null;

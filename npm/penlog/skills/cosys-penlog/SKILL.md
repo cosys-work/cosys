@@ -271,9 +271,7 @@ taken; // => 14
 ```
 
 Keep `place`, which is plain JSON, and give it to the next pull from the same source. That pull asks only for what
-came since. A place
-that no longer fits, because either side was restored from a backup, costs a full list and misses nothing. S3 is always
-listed whole.
+came since. A place that no longer fits, because either side was restored from a backup, costs a full list and misses nothing. S3 is always listed whole.
 
 Another device can be pulled from too. Your app carries the calls between the two, and decides who may ask:
 
@@ -376,7 +374,7 @@ give `putFile` a store of your own when files must be cleared to save space.
 
 ## Redact
 
-Only one program may have a sealed log open. A sealed log seals each record's entity and body under a key of its own, which is kept in a vault apart
+Several programs may have one sealed log open, and should share the store for `copies`. A sealed log seals each record's entity and body under a key of its own, which is kept in a vault apart
 from the log. The concept, author, stamp and refs stay readable. To redact a record is to move its key to
 the null group: the move is added to the log and the key is destroyed.
 
@@ -451,41 +449,37 @@ await sql.ask('select avg(degrees) a from reading', { under: 'december' }); // e
 
 - Make an id the hash of the record's content. Otherwise the first record to arrive under an id wins.
 - Give `append` many records at once, and call `cut` now and then.
-- Check the author in `door`, and what a record holds with `...kindsOf(kinds)`, in any log. Both also judge what is pulled. A field
-  the schema does not know is refused, and so is a delete by `@cosys/prismql` without `delete: true` on the kind, or without the [request it answers](../../../prismql/README.md#delete-at-a-request). A plain log wants `Kind.read(body)`. See [the README](../../README.md#say-what-a-record-holds).
+- Check the author in `door`, and what a record holds with `...kindsOf(kinds)`, in any log. Both also judge what is pulled. A field the schema does not know is refused, and so is a delete by `@cosys/prismql` without `delete: true` on the kind, or without the [request it answers](../../../prismql/README.md#delete-at-a-request). A plain log wants `Kind.read(body)`. See [the README](../../README.md#say-what-a-record-holds).
 - A sealed log's `door` cannot see inside. Without kinds, read each concept in `content`: `null` for one you do not know. Never change what a concept accepts: begin `reading@2`. A body `{ '@invalid': why }` could not be read: say so.
 - Look at `refused` after a `pull`. A tile is taken whole or not at all.
-- When people join and leave, judge authors with `Groups` in the door, `changeOf` for a change and `inEpoch` on every
-  other record. Give it the groups you trust, since anyone can begin one, and `learn` the held `MEMBERSHIP` records
-  when the log is opened. It says that an author belonged as of the epoch named, and not that they still do.
-- When it matters which records count, such as those of somebody who was removed, seal them: `sealOf` lists them, the signers
-  agree with `stampOf`, and `Seals` answers. `null` means not settled yet. Never show it as refused. Ask `mayAgree` before agreeing. The rules
-  are provisional. To add one, pass `[{ name, judge }]` to `Seals` second: it can only refuse, and answers from the seal alone.
-- When the grant that allows a record may still be on its way, have `door` return `NOT_YET`. An `append` then throws a
-  `NotYetError`, and a `pull` lists the tile in `waiting` and asks for it again when given its `place`.
+- When people join and leave, judge authors with `Groups` in the door, `changeOf` for a change and `inEpoch` on every other record. Give it the groups you trust, since anyone can begin one, and `learn` the held `MEMBERSHIP` records when the log is opened. It says that an author belonged as of the epoch named, and not that they still do.
+- Give a sealed log `stolen: new StolenKeys((r) => groups.mayManage(r))`, and keep one managing key off every device. When a key is stolen, append `reportOf(key, { counts })` with what `signedBy(key)` gives. What it signs later waits. Never let an app count such records by itself: a manager decides.
+- When it matters which records count, such as those of somebody who was removed, seal them: `sealOf` lists them, the signers agree with `stampOf`, and `Seals` answers. `null` means not settled yet. Never show it as refused. Ask `mayAgree` before agreeing. The rules are provisional. To add one, pass `[{ name, judge }]` to `Seals` second: it can only refuse, and answers from the seal alone.
+- When the grant that allows a record may still be on its way, have `door` return `NOT_YET`. An `append` then throws a `NotYetError`, and a `pull` lists the tile in `waiting` and asks for it again when given its `place`.
 - On a server or on RocksDB, wrap the engine in `encryptedEngine({ under, key })` and keep the key in the system's keystore.
 - Call `sql.ready()` when the app opens, and not before each question.
-- To keep an answer on a screen up to date, hold one `sql.follow(query)` and call `next()` after records came. When it says
-  `anew`, drop every row of before: some of them may have been redacted.
-- To save a change made on a screen, append what `edited(log, table, { id, set, stamp })` gives. Do not build the new
-  version from the row, which may show only part of the record. When it throws that a later version is held, show that one.
-- To take away content for good, redact every version that holds it.
-- When someone doubts a row, `sql.why(query, row)` names the records and authors behind it. It asks many times, so never call
-  it for every row. To answer only from people a reader trusts, read `writtenBy(log, authors)`.
+- To keep an answer on a screen up to date, hold one `sql.follow(query)` and call `next()` after records came. When it says `anew`, drop every row of before: some of them may have been redacted.
+- To save a change made on a screen, append what `edited(log, table, { id, set, stamp })` gives. Do not build the new version from the row, which may show only part of the record. When it throws that a later version is held, show that one.
+- For a screen that searches by what is in the records, name a [table of versions](../../README.md#tables-of-versions) and call its `follow()` after every write. Give it an encrypted file of its own, and never write to it. With a PrismQL schema, `versionedReads` makes them all, and `offers: { drizzle: drizzleWith(sqlite) }` reads them [with Drizzle or Prisma](../../README.md#read-them-with-drizzle-or-prisma).
+- To take away content for good, redact every version that holds it. For large bodies that change a little at a time, use [`withDiffs` and `diffRecords`](../../README.md#versions-that-hold-only-what-changed). Versions after a redacted one stay readable.
+- When someone doubts a row, `sql.derive(query, { where: row })` gives every way it came about, and `readAs` reads them through a semiring. `sql.why(query, row)` also takes a `having`, and is slow. To answer only from people a reader trusts, read `writtenBy(log, authors)`.
 - To write and read through a schema with access rules, [give the log to PrismQL](../../README.md#create-and-ask-with-prismql).
 - Never turn a deferral into an empty result. Show that it waits, or ask with `asHeld`.
 - `text` columns take any value as JSON. A number with a fraction is `real`, from `@cosys/datafusion` 0.3.
 - Give a sealed log a second store as `copies`, so that a start does not open every record again. Never give it the log's own.
 - Give `PenLog.open` a `vault` for anything a person may ask to have erased: that makes it a sealed log. A plain log cannot redact.
+- Name a kind's `archetype` when its records merge: `'monoidal'` adds up, `'algebraic'` takes the greatest or the union, `'least'`, `'any'`, `'every'` and `'ranked'` (highest `rank`) join their own way, `versioned(…)` keeps the latest, `product({…})` does each part its own way. `records(log, Kind).value(entity)` then gives the value, a SQL table with `merged` holds it for every entity, and only a versioned kind has `replace`.
+- To pass a sealed log between one person's devices, call `log.sync(new Mailbox(couchKeeper({ fetch, url }), key), reached)` and keep the `reached` it gives. It carries the keys too, which `push` does not.
+- So that a lost device reads nothing newer, give each device its own signing key in a group, and the mailbox `{ secret, members: devicesOf(groups, group, stolen) }` in place of a key. `standing` is `'waits'` until another device has handed it the key.
+- Back up with `log.backUp(new Backup(keeper, key), Date.now())` each day and `log.restore(backup)`. Never copy the vault's file: an old copy brings back what was erased. Erased records stay in a backup for 31 days.
+- Answer a request to erase with `redact`, then `receiptOf(log, ids, { stamp, answers, backupDays: backup.days })`, and append what it gives. Call it a receipt, never a proof.
 - Show `redacted` and `moved` with an answer that has them: those records exist, and it went without them.
-- Give what is made from a record, such as an embedding or a transcript, a `made-from` ref. Look at `left` after a
-  `move` or a `redact`.
+- Give what is made from a record, such as an embedding or a transcript, a `made-from` ref. Look at `left` after a `move` or a `redact`.
 - Wait for `putFile` or `putBlock` before you append the record that names it. Never show or log its `fileKey`.
 - Before an embedder sends text to a service, ask whether that text may leave the device.
 - Tie an agent's tools to one `entity` when it works for one. Never pass on a field the agent need not see.
 - After a `move`, send `handover` to the new owner over a secret channel, and call `handed` once they have it.
-- Bundle RocksDB with a desktop app and offer Postgres or SQLite later, through `copyStore`. Use SQLite on a phone and
-  DuckDB for data analysis. CouchDB and S3 are mailboxes and never hold a log.
+- Bundle RocksDB with a desktop app and offer Postgres or SQLite later, through `copyStore`. Use SQLite on a phone and DuckDB for data analysis. CouchDB and S3 are mailboxes and never hold a log.
 - Never put a name in a ref's target or a commitment. Neither is sealed.
 - Refuse in `door` any key that is not on the roll. A sealed log has checked the signature by then; a plain log checks none.
 - Ask before keeping sensitive records in it. A stolen signing key can redact what it owns, and the log cannot tell when it was stolen.

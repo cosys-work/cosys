@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::diff::WHOLE_VERSION;
+use crate::stolen::STOLEN_KEY;
 use crate::signed::{hex, ATTEST, COMMITMENT, KEY_MOVE, SIGNATURE};
 use crate::tile::Tile;
 
@@ -52,7 +54,7 @@ impl Interest {
     /// With the log's own records of keys, signatures and commitments, so that an erasure reaches every
     /// device, whatever it asks for.
     pub(crate) fn with_own(mut self) -> Interest {
-        self.concepts.extend([COMMITMENT, ATTEST, KEY_MOVE, SIGNATURE].map(str::to_owned));
+        self.concepts.extend([COMMITMENT, ATTEST, KEY_MOVE, SIGNATURE, STOLEN_KEY, WHOLE_VERSION].map(str::to_owned));
         self
     }
 

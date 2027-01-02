@@ -11,6 +11,7 @@
  * | `b/<piece>` | a piece of a file, encrypted (`files.ts`) |
  * | `w/<tile>/<kind>/<n>` | what a reader noted of a tile (`notes.ts`). It can be made again, and is not copied to another store |
  * | `x/<tile>` | that the tile was taken, so it is not fetched again |
+ * | `h/<sheet>` | which keys are on a sheet in a mailbox: the first 8 bytes of each step (`mailbox.ts`) |
  * | `m/<concept>/<tile>` | what this device worked out about a tile: counts, zones, repeats |
  * | `v/<concept>/<tile>` | that larger tiles now hold this tile's records |
  * | `r/<record>` | where a record is |
@@ -62,21 +63,31 @@ function turnedAway(id, said) {
  * picture. It says something of the other's content, so a redaction or a move of that one reaches it.
  */
 export const MADE_FROM = 'made-from';
+/** The role of a ref to a record that this one takes the place of. */
+export const SUPERSEDES = 'supersedes';
 /** Records are looked up one by one when they are fewer than one in this many. */
 const FEW = 20;
 const bodiesOf = (tile) => Array.from({ length: tile.count }, (_, at) => tile.body(at));
-const everyRows = new WeakMap();
-/** The places of all of a tile's records. */
-function everyRow(tile) {
-    let rows = everyRows.get(tile);
-    if (!rows)
-        everyRows.set(tile, (rows = Array.from({ length: tile.count }, (_, at) => at)));
+/** How many sizes of tile have their list of rows kept. */
+const SIZES = 64;
+const everyRows = new Map();
+/** The places of all the records of a tile with so many. Tiles of one size share the list, since each read asks for it. */
+function everyRow(count) {
+    let rows = everyRows.get(count);
+    if (!rows) {
+        if (everyRows.size === SIZES)
+            everyRows.clear();
+        everyRows.set(count, (rows = Object.freeze(Array.from({ length: count }, (_, at) => at))));
+    }
     return rows;
 }
 /** The places of a tile's records that no other tile gave before it. */
 function rowsBut({ count, repeats }) {
+    const rows = everyRow(count);
+    if (repeats.length === 0)
+        return rows;
     const not = new Set(repeats);
-    return Array.from({ length: count }, (_, at) => at).filter((at) => !not.has(at));
+    return rows.filter((at) => !not.has(at));
 }
 /** All the closed rows of a part, whatever the reason. None when nothing in it is closed. */
 export const closedRows = (closed) => closed ? [...closed.sealed, ...closed.redacted, ...closed.moved, ...closed.invalid] : [];
@@ -148,6 +159,11 @@ export class Log {
     /** The highest number known to be written, and whether it was the last when we looked. */
     number = 0;
     sure = false;
+    /** The highest number that another program may have written. */
+    others = 0;
+    /** For each tile, the write that brought it: known from the first time somebody asks for the past, up to `broughtTo`. */
+    brought = new Map();
+    broughtTo = 0;
     writes = new Together((given) => this.writeAll(given), MOST_RECORDS);
     constructor(options) {
         this.engine = options.engine;
@@ -286,8 +302,17 @@ export class Log {
             else
                 above = middle;
         }
-        this.number = Math.max(this.number, low);
+        if (low > this.number)
+            this.others = this.number = low;
         return low;
+    }
+    /**
+     * Whether another program wrote something after the write with this number. It costs one look for the number after the last.
+     * @internal
+     */
+    async isBehind(at) {
+        await this.lastNumber();
+        return this.others > at;
     }
     /** Changes with what is held, whichever program wrote it: every write that brings a record or a key has a number. */
     mark = async () => String(await this.lastNumber());
@@ -326,7 +351,10 @@ export class Log {
         }
         return out;
     }
-    /** The number a point stands for, or `null` when it is not in this log's past. */
+    /**
+     * The number a point stands for, or `null` when it is not in this log's past.
+     * @internal
+     */
     async numberOf(point) {
         if (point === null)
             return 0;
@@ -336,26 +364,85 @@ export class Log {
         const [found] = await this.engine.read([numberKey(n)]);
         return found && pointOf(n, parse(found)) === point ? n : null;
     }
+    /** Learns which write brought each tile, up to this one. */
+    async bringUp(n) {
+        const from = this.broughtTo;
+        if (n <= from)
+            return;
+        for (const [i, { tiles = [] }] of (await this.writesOf(from, n)).entries())
+            for (const tile of tiles)
+                if (!this.brought.has(tile))
+                    this.brought.set(tile, from + i + 1);
+        this.broughtTo = Math.max(this.broughtTo, n);
+    }
+    /**
+     * The number of the write that a point names. To ask for a point that is not in this log is an error.
+     * @internal
+     */
+    async numberAt(point) {
+        const n = await this.numberOf(point);
+        if (n === null)
+            throw new PenError(`${point} is not a point in this log`);
+        return n;
+    }
+    /**
+     * The number of the write that brought each of these records. One that is not held is left out.
+     * @internal
+     */
+    async cameAt(ids) {
+        await this.bringUp(await this.lastNumber());
+        const out = new Map();
+        for (const [i, found] of (await this.engine.read(ids.map((id) => key('r', id)))).entries()) {
+            const n = found && this.brought.get(parse(found)[0]);
+            if (n)
+                out.set(ids[i], n);
+        }
+        return out;
+    }
+    /**
+     * The records that the writes after a number brought, and those that keys came for.
+     * @internal
+     */
+    async touchedSince(n) {
+        const writes = await this.writesOf(n, await this.lastNumber());
+        const tiles = await this.load([...new Set(writes.flatMap((w) => w.tiles ?? []))]);
+        const ids = [...tiles.flatMap((t) => t.ids), ...writes.flatMap((w) => w.keys ?? [])];
+        return this.scan({ ids: [...new Set(ids)] });
+    }
     /**
      * Notes that keys came for these records, so that whoever follows the log looks at them again.
      * @internal
      */
     noteKeys(records) {
-        return this.exclusive(() => this.writeNumbered([], { keys: records }));
+        return this.exclusive(async () => {
+            await this.writeNumbered([], { keys: records });
+            return this.number;
+        });
     }
     /**
-     * The number of the last write, and the tiles that the writes after another number brought.
+     * The number of the last write, and what the writes after another number brought: tiles, and by the number of its write each
+     * list of records that keys were named for.
      * @internal
      */
     async since(after) {
         const at = await this.lastNumber();
         const writes = after === null ? [] : await this.writesOf(after, at);
-        return { at, tiles: writes.flatMap((w) => w.tiles ?? []) };
+        return {
+            at,
+            tiles: writes.flatMap((w) => w.tiles ?? []),
+            keys: writes.flatMap((w, i) => (w.keys ? [[(after ?? 0) + i + 1, w.keys]] : [])),
+        };
     }
     // Points in the log, and what it held at each.
     /** The point this log has reached, or `null` when nothing was written yet. It means nothing to another log. */
     async point() {
-        const n = await this.lastNumber();
+        return this.pointAt(await this.lastNumber());
+    }
+    /**
+     * The point of the write with this number.
+     * @internal
+     */
+    async pointAt(n) {
         const [last] = await this.writesOf(Math.max(0, n - 1), n);
         return last ? pointOf(n, last) : null;
     }
@@ -378,10 +465,9 @@ export class Log {
      * goes on unchanged while the log is written to and cut.
      */
     async asOf(point) {
-        const n = await this.numberOf(point);
-        if (n === null)
-            throw new PenError(`${point} is not a point in this log`);
-        const among = new Set((await this.writesOf(0, n)).flatMap((w) => w.tiles ?? []));
+        const n = await this.numberAt(point);
+        await this.bringUp(n);
+        const among = { has: (tile) => (this.brought.get(tile) ?? Infinity) <= n };
         return {
             parts: (concepts, ranges, clues) => this.partsIn(among, concepts, ranges, clues),
             found: (concepts, ranges) => this.foundIn(among, concepts, ranges),
@@ -644,9 +730,8 @@ export class Log {
     async open(found) {
         const tiles = await this.load(found.map((x) => x.id));
         return tiles.map((tile, i) => {
-            const repeats = new Set(found[i].meta.repeats);
-            const rows = everyRow(tile);
-            return { tile, rows: repeats.size ? rows.filter((at) => !repeats.has(at)) : rows };
+            const { repeats } = found[i].meta;
+            return { tile, rows: rowsBut({ count: tile.count, repeats }) };
         });
     }
     async load(ids) {
@@ -672,20 +757,66 @@ export class Log {
     /** Sends the remote every tile whose records it may lack. Safe to repeat, and to stop halfway. */
     async push(remote) {
         const there = new Set(await remote.list());
+        const mine = await this.unsent((id) => there.has(remote.nameOf(id)));
+        await each(mine, async (id) => remote.put(id, await this.bytesOf(id)));
+        return { sent: mine.length };
+    }
+    /**
+     * The tiles whose records a store with these may lack, in the order of their names as in the crate.
+     * @internal
+     */
+    async unsent(there) {
         const all = new Map((await this.engine.range(under('m'))).map(([k, v]) => [lastOf(k), parse(v)]));
         // A tile made by a cut says nothing new once the tiles it was made from have been sent.
         const known = (id) => {
             const from = all.get(id)?.from ?? [];
-            return there.has(remote.nameOf(id)) || (from.length > 0 && from.every(known));
+            return there(id) || (from.length > 0 && from.every(known));
         };
-        const mine = (await this.live()).filter(({ id }) => !known(id));
-        await each(mine, async ({ id }) => {
-            const [bytes] = await this.engine.read([key('t', id)]);
-            if (!bytes)
-                throw new TileError(`tile ${id} is named and not held`);
-            await remote.put(id, bytes);
+        return (await this.live()).flatMap(({ id }) => (known(id) ? [] : [id])).sort();
+    }
+    /** @internal */
+    async bytesOf(id) {
+        const [bytes] = await this.engine.read([key('t', id)]);
+        if (!bytes)
+            throw new TileError(`tile ${id} is named and not held`);
+        return bytes;
+    }
+    /**
+     * The last tile that came, and the point of the last write, which may have brought only keys.
+     * @internal
+     */
+    async newest() {
+        const last = await this.lastNumber();
+        for (let n = last; n > 0; n -= READ)
+            for (const { tiles = [] } of (await this.writesOf(Math.max(0, n - READ), n)).reverse())
+                if (tiles.length > 0)
+                    return { tile: tiles.at(-1), point: await this.pointAt(last) };
+        return { tile: null, point: await this.pointAt(last) };
+    }
+    /**
+     * Notes the names under which a mailbox has tiles that are held here, so that they are not fetched back, and what is on
+     * sheets of its keys.
+     * @internal
+     */
+    noteSent(names, sheets) {
+        const notes = [
+            ...names.map((name) => [key('x', name), NOTHING]),
+            ...[...sheets].map(([name, on]) => [key('h', name), on]),
+        ];
+        return this.exclusive(async () => {
+            // Some are noted already when another mailbox takes the place of the one they were sent to.
+            const held = await this.engine.read(notes.map(([name]) => name));
+            const fresh = notes.filter((_, i) => held[i] === null);
+            if (fresh.length > 0)
+                await this.engine.write(fresh);
         });
-        return { sent: mine.length };
+    }
+    /**
+     * What was noted of these sheets, or `null` for one that was not.
+     * @internal
+     */
+    async onSheets(names) {
+        return [...(await this.engine.read(names.map((name) => key('h', name))))];
     }
     /**
      * This log as a source for another device, which asks for what follows the point it last had. The app
@@ -865,7 +996,7 @@ export class Log {
         const unwanted = [];
         arrived.forEach(({ name, bytes }, at) => mayFail(at, () => {
             const tile = decodeTile(bytes);
-            if (remote.nameOf(tile.id) !== name)
+            if (remote.nameOf(tile.id) !== name && !remote.mayName?.(tile.id, name))
                 throw new TileError(`the bytes named ${name} are tile ${tile.id}`);
             if (this.interest && !this.wants(tile)) {
                 unwanted.push(passedBy(name, this.interest));

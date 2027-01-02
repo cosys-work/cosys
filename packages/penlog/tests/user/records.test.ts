@@ -52,6 +52,63 @@ describe('the records of a kind', () => {
     expect((await readings.latest('b')).others).toEqual([]);
   });
 
+  it('are read as they were at a point, and brought up from one after a restart', async () => {
+    const at = { engine: memoryEngine(), vault: memoryVault() };
+    const before = await opened(1, at);
+    const readings = records(before, Reading);
+    await readings.addAll([one('a', 1), one('b', 1)]);
+    const then = await before.snapshot('first');
+    const start = await readings.latestSince(null);
+    expect([...start.entities.keys()]).toEqual(['a', 'b']);
+    await readings.replace(one('a', 2));
+    const gone = await readings.add(one('c', 3));
+
+    const again = records(await opened(1, at), Reading);
+    const since = await again.latestSince(start.point);
+    expect([...since.entities].map(([entity, x]) => [entity, x.value?.body.n])).toEqual([
+      ['a', 2],
+      ['c', 3],
+    ]);
+    expect((await again.latest('a', { at: then })).value?.body.n).toBe(1);
+    expect((await again.latest('c', { at: then })).value).toBeNull();
+    expect(await again.latest('a', { at: null })).toMatchObject({ value: null, point: null });
+    await expect(again.latest('a', { at: '9.none' })).rejects.toThrow('not a point in this log');
+
+    // One that was redacted is closed in the past too, and it is no longer known whom it was about.
+    const log = await opened(1, at);
+    const now = await log.point();
+    await log.redact([gone], { stamp: 9 });
+    const last = await records(log, Reading).latestSince(now);
+    expect([last.entities.size, last.closed]).toEqual([0, [gone]]);
+    expect(await records(log, Reading).latest('c', { at: now })).toMatchObject({
+      ...{ value: null, redacted: [gone] },
+    });
+  });
+
+  it('are read as of a stamp, where a correction that came late counts', async () => {
+    const [here, there, sent] = [await opened(1), await opened(2), memoryRemote()];
+    const readings = records(here, Reading);
+    const first = await readings.add({ ...one('a', 1), stamp: 10 });
+    await readings.replace({ ...one('a', 3), stamp: 30 });
+    const body = async (asOf: number) => (await readings.latest('a', { asOf })).value?.body.n;
+    expect([await body(9), await body(10), await body(29), await body(30)]).toEqual([
+      ...[undefined, 1, 1, 3],
+    ]);
+    const held = await here.point();
+
+    // Written at 20 on another device, and here only now.
+    await here.push(sent);
+    await there.pull(sent);
+    const refs = [{ role: 'supersedes', target: first }];
+    const late = await records(there, Reading).add({ ...one('a', 2), stamp: 20, refs });
+    await there.push(sent);
+    await here.pull(sent);
+    await here.accept(await there.keys([late]));
+    expect([await body(19), await body(20), await body(29)]).toEqual([1, 2, 2]);
+    expect((await readings.latest('a', { at: held })).value?.body.n).toBe(3);
+    await expect(readings.latest('a', { at: held, asOf: 20 } as never)).rejects.toThrow('not both');
+  });
+
   it('are watched: what is told adds up to all that can be read, whatever happens', async () => {
     let hidden = 0;
     for (let seed = 0; seed < 5; seed++) {

@@ -8,7 +8,20 @@
 export * from './kernel/engine.ts';
 export * from './kernel/disk.ts';
 export * from './kernel/tile.ts';
-export * from './kernel/remote.ts';
+export {
+  couchKeeper,
+  couchRemote,
+  encrypted,
+  memoryRemote,
+  s3Keeper,
+  s3Remote,
+  type Fetch,
+  type Remote,
+  type Tail,
+  type TileSource,
+} from './kernel/remote.ts';
+export { Backup, BACKUP_DAYS, type BackedUp, type Restored } from './kernel/backup.ts';
+export { Mailbox, memoryKeeper, type Keeper, type Reached, type Synced } from './kernel/mailbox.ts';
 export type { Clue } from './kernel/filter.ts';
 export { PenLog, type OpensPenLog, type PlainOptions } from './kernel/open.ts';
 export {
@@ -47,6 +60,7 @@ export {
   type Lack,
   type Takes,
 } from './kernel/interest.ts';
+export { WHOLE_OF, WHOLE_VERSION } from './kernel/wholes.ts';
 export * from './kernel/vault.ts';
 export {
   KEY_MOVE,
@@ -60,10 +74,22 @@ export {
   type Verified,
 } from './kernel/sealed.ts';
 export * from './kernel/seals.ts';
+export { devicesOf, type Device } from './kernel/ring.ts';
+export * from './kernel/stolen.ts';
 export * from './kernel/kinds.ts';
+export type { Merged } from './kernel/archetypes.ts';
 export { parseWords, type Found as FoundInWords, type Words } from './kernel/words.ts';
 export { signerOf, type NativeCheck, type Signer } from './kernel/signed.ts';
 export * from './user/plan.ts';
+export {
+  ANSWERS,
+  ERASED,
+  ERASURE_RECEIPT,
+  ErasureReceipt,
+  receiptOf,
+  REMAINS,
+  type Receipt,
+} from './user/receipts.ts';
 export {
   cutOf,
   existing,
@@ -77,6 +103,14 @@ export {
 } from './user/table.ts';
 export { edited, type Edit } from './user/edit.ts';
 export { withViews, type Each } from './user/views.ts';
+export { VersionedTables, type RowRunner, type VersionedTable } from './user/versioned.ts';
+export {
+  tablesOf,
+  versionedReads,
+  type Offer,
+  type Offered,
+  type VersionedReads,
+} from './user/reads.ts';
 export { Following, streamed, type Came, type Newly } from './user/follow.ts';
 export * from './user/sql.ts';
 export type { Among, AsHeld, Current, Settled } from './user/answer.ts';
@@ -121,7 +155,24 @@ export { sparse, type SparseBlock } from './user/sparse.ts';
 export { blockCells, isBlock, putBlock, type BlockOptions, type BlockRef } from './user/blocks.ts';
 export { shrunk, smaller, type Shown, type Smaller } from './user/zoom.ts';
 export * from './user/modes.ts';
-export { records, type Latest, type Records, type Seen } from './user/records.ts';
+export {
+  records,
+  type Latest,
+  type LatestSince,
+  type Records,
+  type Seen,
+  type Value,
+} from './user/records.ts';
+export { diffOf, isDiff, withDiff, type Diff, type DiffParts, type Path } from './kernel/diff.ts';
+export {
+  diffRecords,
+  withDiffs,
+  type DiffOptions,
+  type DiffRecords,
+  type Unmade,
+  type Without,
+} from './user/diff-records.ts';
+export { changedLeaves, frame, stacked, type Frames } from './user/frames.ts';
 export * from './user/series.ts';
 export {
   nearest,
@@ -170,3 +221,16 @@ export {
 } from './user/graph.ts';
 export * from './user/typedb.ts';
 export { writtenBy } from './user/why.ts';
+export {
+  COUNTED,
+  levelOf,
+  levels,
+  readAs,
+  SETS,
+  trusting,
+  type Derivation,
+  type Derived,
+  type DerivedRow,
+  type Reading,
+  type Origin,
+} from './user/provenance.ts';

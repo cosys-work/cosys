@@ -1,5 +1,5 @@
 {
-  "about": "What parseWords finds in a text that a model will read, for every implementation.",
+  "about": "What packages/ai/src/words.ts (TApp and Care) and apps/soma/crates/soma-kernel/src/ai.rs (SOMA) both answer about words that go to a model (ADR-05 §V7, ADR-25 §14).",
   "marks": [
     "bos",
     "eos",

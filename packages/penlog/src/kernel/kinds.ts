@@ -5,10 +5,19 @@
  * @module
  */
 
-import { PenError, type Rec } from '@cosys/meta';
+import {
+  PenError,
+  parseArchetype,
+  type Archetype,
+  type ArchetypeName,
+  type Parsed,
+  type Rec,
+} from '@cosys/meta';
 import { canonicalJson } from '@cosys/prismql';
 
+import { misfit } from './archetypes.ts';
 import { MEMBERSHIP } from './members.ts';
+import { STOLEN_KEY } from './stolen.ts';
 import type { Content, Draft } from './sealed.ts';
 import { SEAL, STAMP } from './seals.ts';
 import type { Shape, Shapes } from './tile.ts';
@@ -52,7 +61,11 @@ export type RecOf<Out> = Omit<Rec, 'body'> & { readonly body: Out };
  * A kind of record, as `kind` defines it. Give it to `kindsOf` to open a log that takes it, and to `records`
  * to read and write its records with their types.
  */
-export interface Kind<In = never, Out = unknown> {
+export interface Kind<
+  In = never,
+  Out = unknown,
+  A extends Archetype | undefined = Archetype | undefined,
+> {
   /** Its name and version, as in `reading@1`. */
   readonly concept: string;
   /** A record of it to append. The door reads the body before it is sealed. */
@@ -66,6 +79,10 @@ export interface Kind<In = never, Out = unknown> {
   readonly plain?: boolean;
   /** Whether a model reads its text, or wrote it. */
   readonly agentic?: boolean;
+  /** The kind that a whole body is read with, when a record of this one may hold only what changed (`withDiffs`). */
+  readonly diffs?: Kind<In, Out, A>;
+  /** How its records of one entity merge. */
+  readonly archetype?: A;
   /** What a build keeps of it. */
   readonly described: Described;
 }
@@ -81,6 +98,8 @@ export interface Described {
   readonly plain?: true;
   /** There when a model reads its text, or wrote it. */
   readonly agentic?: true;
+  /** How its records of one entity merge, when it says so. */
+  readonly archetype?: Archetype;
 }
 /**
  * What a kind made of one of its samples. A build that saved it can tell when the kind begins to read the
@@ -101,7 +120,7 @@ const VERSIONED = /^[^\s@]+@[1-9]\d*$/;
  *
  * A body with a field that the schema would leave out is refused, so that nothing is lost without a word.
  */
-export function kind<In, Out>(
+export function kind<In, Out, const A extends Archetype | ArchetypeName | undefined = undefined>(
   concept: string,
   o: {
     readonly body: Schema<In, Out>;
@@ -127,13 +146,24 @@ export function kind<In, Out>(
      * space. Words that read as orders are kept, as `parseWords` tells.
      */
     readonly agentic?: boolean;
+    /**
+     * How its records of one entity merge: `versioned('categorical')`, `'monoidal'`, or a `product` of parts. `value` of `records` then gives what
+     * they come to, and a body that cannot be merged so is refused. Only a kind with versions, or one that leaves this out, has `replace`.
+     */
+    readonly archetype?: A;
     /** A JSON Schema of the body, for a schema that cannot give its own. */
     readonly describes?: Readonly<Record<string, unknown>>;
   },
-): Kind<In, Out> {
+): Kind<In, Out, ArchetypeOf<A>> {
   if (!VERSIONED.test(concept))
     throw new PenError(`${concept} has no version, as reading@1 has, so it could never change`);
   const { validate, vendor, jsonSchema } = o.body['~standard'];
+  const archetype = o.archetype === undefined ? undefined : parsed(concept, o.archetype);
+  const checked = (value: Out): Out => {
+    const why = archetype && misfit(archetype, value);
+    if (why) throw new PenError(why);
+    return value;
+  };
   const read = (body: unknown): Out => {
     const found = validate(body);
     if (found instanceof Promise) {
@@ -149,13 +179,13 @@ export function kind<In, Out>(
       throw new PenError(
         `${lost.join(' and ')} would be left out, since ${concept} does not keep ${lost.length > 1 ? 'them' : 'it'}`,
       );
-    if (!o.agentic) return found.value;
+    if (!o.agentic) return checked(found.value);
     // Checked once more, since text of nothing but unseen characters is now empty, and would be kept and never read again.
     const clean = validate(cleaned(found.value));
     if (clean instanceof Promise) throw new PenError(`the schema of ${concept} answers late`);
     if (clean.issues)
       throw new PenError(`without what nobody can see in it, ${clean.issues.map(told).join('; ')}`);
-    return clean.value;
+    return checked(clean.value);
   };
   const described = (): Described => {
     const { $schema: _, ...schema } = o.describes ?? ownWords(concept, vendor, jsonSchema);
@@ -166,6 +196,7 @@ export function kind<In, Out>(
       ...(o.delete && { delete: true as const }),
       ...(o.plain && { plain: true as const }),
       ...(o.agentic && { agentic: true as const }),
+      ...(archetype && { archetype }),
     };
   };
   return {
@@ -182,10 +213,22 @@ export function kind<In, Out>(
     ...(o.delete && { delete: true }),
     ...(o.plain && { plain: true }),
     ...(o.agentic && { agentic: true }),
+    ...(archetype && { archetype: archetype as never }),
     get described() {
       return described();
     },
   };
+}
+
+/** The archetype of a kind by what it was given: a plain name stands for its case. */
+type ArchetypeOf<A> = A extends undefined ? undefined : Extract<Parsed<A>, Archetype>;
+
+function parsed(concept: string, given: Archetype | ArchetypeName): Archetype {
+  try {
+    return parseArchetype(given);
+  } catch (e) {
+    throw new PenError(`${concept}: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -261,7 +304,7 @@ function sampled(read: (body: unknown) => unknown, given: unknown): Sample {
 }
 
 /** PenLog's own records that a log keeps like any other. They say all they have to say in their refs. */
-const IN_REFS: ReadonlySet<string> = new Set([MEMBERSHIP, SEAL, STAMP]);
+const IN_REFS: ReadonlySet<string> = new Set([MEMBERSHIP, SEAL, STAMP, STOLEN_KEY]);
 const isEmpty = (body: unknown): boolean =>
   body === null ||
   (typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0);
@@ -274,7 +317,9 @@ export function kindsOf(kinds: readonly Kind[]): {
   readonly content: (concept: string, given: Content) => Content | null;
   readonly shapes: Shapes;
   readonly plain: ReadonlySet<string>;
+  readonly diffs?: ReadonlyMap<string, (body: unknown) => unknown>;
 } {
+  const diffs = new Map(kinds.flatMap((k) => (k.diffs ? [[k.concept, k.diffs.read]] : [])));
   const byName = named(kinds);
   return {
     content: (concept, { entity, body }) => {
@@ -286,6 +331,7 @@ export function kindsOf(kinds: readonly Kind[]): {
     },
     shapes: Object.fromEntries(kinds.flatMap((k) => (k.shape ? [[k.concept, k.shape]] : []))),
     plain: new Set(kinds.flatMap((k) => (k.plain ? [k.concept] : []))),
+    ...(diffs.size > 0 && { diffs }),
   };
 }
 
@@ -363,6 +409,12 @@ export function changedKinds(
     if (!was.agentic && k.agentic)
       out.push(
         `${name} now has its text cleaned for a model, which reads old records otherwise: begin ${next(name)}`,
+      );
+    if (canonicalJson(was.archetype ?? null) !== canonicalJson(k.archetype ?? null))
+      out.push(
+        was.archetype
+          ? `${name} no longer merges as it did, so old records would come to something else: keep its archetype, or begin ${next(name)}`
+          : `${name} now says how its records merge: save what describedKinds says of it`,
       );
     // By the old samples, whatever samples it has now.
     for (const s of was.samples) {

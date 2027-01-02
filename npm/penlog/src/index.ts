@@ -8,7 +8,20 @@
 export * from './kernel/engine';
 export * from './kernel/disk';
 export * from './kernel/tile';
-export * from './kernel/remote';
+export {
+  couchKeeper,
+  couchRemote,
+  encrypted,
+  memoryRemote,
+  s3Keeper,
+  s3Remote,
+  type Fetch,
+  type Remote,
+  type Tail,
+  type TileSource,
+} from './kernel/remote';
+export { Backup, BACKUP_DAYS, type BackedUp, type Restored } from './kernel/backup';
+export { Mailbox, memoryKeeper, type Keeper, type Reached, type Synced } from './kernel/mailbox';
 export type { Clue } from './kernel/filter';
 export { PenLog, type OpensPenLog, type PlainOptions } from './kernel/open';
 export {
@@ -47,6 +60,7 @@ export {
   type Lack,
   type Takes,
 } from './kernel/interest';
+export { WHOLE_OF, WHOLE_VERSION } from './kernel/wholes';
 export * from './kernel/vault';
 export {
   KEY_MOVE,
@@ -60,10 +74,22 @@ export {
   type Verified,
 } from './kernel/sealed';
 export * from './kernel/seals';
+export { devicesOf, type Device } from './kernel/ring';
+export * from './kernel/stolen';
 export * from './kernel/kinds';
+export type { Merged } from './kernel/archetypes';
 export { parseWords, type Found as FoundInWords, type Words } from './kernel/words';
 export { signerOf, type NativeCheck, type Signer } from './kernel/signed';
 export * from './user/plan';
+export {
+  ANSWERS,
+  ERASED,
+  ERASURE_RECEIPT,
+  ErasureReceipt,
+  receiptOf,
+  REMAINS,
+  type Receipt,
+} from './user/receipts';
 export {
   cutOf,
   existing,
@@ -77,6 +103,14 @@ export {
 } from './user/table';
 export { edited, type Edit } from './user/edit';
 export { withViews, type Each } from './user/views';
+export { VersionedTables, type RowRunner, type VersionedTable } from './user/versioned';
+export {
+  tablesOf,
+  versionedReads,
+  type Offer,
+  type Offered,
+  type VersionedReads,
+} from './user/reads';
 export { Following, streamed, type Came, type Newly } from './user/follow';
 export * from './user/sql';
 export type { Among, AsHeld, Current, Settled } from './user/answer';
@@ -121,7 +155,24 @@ export { sparse, type SparseBlock } from './user/sparse';
 export { blockCells, isBlock, putBlock, type BlockOptions, type BlockRef } from './user/blocks';
 export { shrunk, smaller, type Shown, type Smaller } from './user/zoom';
 export * from './user/modes';
-export { records, type Latest, type Records, type Seen } from './user/records';
+export {
+  records,
+  type Latest,
+  type LatestSince,
+  type Records,
+  type Seen,
+  type Value,
+} from './user/records';
+export { diffOf, isDiff, withDiff, type Diff, type DiffParts, type Path } from './kernel/diff';
+export {
+  diffRecords,
+  withDiffs,
+  type DiffOptions,
+  type DiffRecords,
+  type Unmade,
+  type Without,
+} from './user/diff-records';
+export { changedLeaves, frame, stacked, type Frames } from './user/frames';
 export * from './user/series';
 export {
   nearest,
@@ -170,3 +221,16 @@ export {
 } from './user/graph';
 export * from './user/typedb';
 export { writtenBy } from './user/why';
+export {
+  COUNTED,
+  levelOf,
+  levels,
+  readAs,
+  SETS,
+  trusting,
+  type Derivation,
+  type Derived,
+  type DerivedRow,
+  type Reading,
+  type Origin,
+} from './user/provenance';

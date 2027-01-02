@@ -2,7 +2,7 @@
  * The latest version of each entity, and a flat file of them for a report.
  *
  * A record is out of date once another that is held says it `supersedes` it. What has come and what has
- * been superseded both only grow, so the frontier, which is one less the other, comes out the same in
+ * been superseded or ended both only grow, so the frontier, which is one less the other, comes out the same in
  * whatever order records arrive. It is not settled itself: a record that comes later may
  * supersede one in it. Ask a snapshot of the log, or in SQL under a close, for one that stays as it is.
  *
@@ -12,12 +12,12 @@ import type { Part, Readable } from '../kernel/log.js';
 import { type AsHeld } from './answer.js';
 import { type Cell, type Column } from './table.js';
 /**
- * `tips` is every version that nothing supersedes. An entity has more than one when two people changed it
+ * `tips` is every version that nothing supersedes or ends. An entity has more than one when two people changed it
  * apart. `head` is one of them, the same on every device that holds the same records: the one with the
  * longest line of versions behind it, then the latest stamp, then the greatest id.
  */
 export type Frontier = 'head' | 'tips';
-/** Of `parts`, the rows in the frontier. `all` is every record that may supersede one of them. */
+/** Of `parts`, the rows in the frontier. `all` is every record that may supersede or end one of them. */
 export declare function frontierIn(parts: readonly Part[], all: readonly Part[], which: Frontier): {
     parts: Part[];
     tips: ReadonlyMap<string, number>;
@@ -47,7 +47,7 @@ export interface ExportQuery {
  * the bodies, such as `address.city`.
  */
 export declare function flatFrontier(log: Readable, q: ExportQuery): Promise<AsHeld<Flat>>;
-/** What a frontier of these concepts is read from: their records, and those of others that supersede. */
+/** What a frontier of these concepts is read from: their records, and those of others that supersede or ask for one to be ended. */
 export declare const readFor: (concepts: readonly string[], all: readonly Part[]) => Part[];
 /**
  * CSV by RFC 4180, with the names first. A text that a spreadsheet would run as a formula gets a `'` in front,

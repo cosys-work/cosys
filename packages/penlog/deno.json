@@ -1,13 +1,18 @@
 {
   "name": "@cosys/penlog",
-  "version": "1.3.3",
+  "version": "1.4.0",
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
+    "./drizzle": "./src/drizzle.ts",
+    "./prisma": "./src/prisma.ts",
     "./node": "./src/node.ts",
     "./testing": "./src/testing.ts"
   },
-  "imports": {},
+  "imports": {
+    "drizzle-orm": "npm:drizzle-orm@^0.45.2",
+    "drizzle-orm/": "npm:/drizzle-orm@^0.45.2/"
+  },
   "publish": {
     "include": [
       "src/**/*.ts",

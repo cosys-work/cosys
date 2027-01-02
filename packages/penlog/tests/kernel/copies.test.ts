@@ -102,6 +102,45 @@ describe('copies of opened tiles', () => {
     }
   }, 60_000);
 
+  it('are made before anybody asks, a tile at a time', async () => {
+    const d = device();
+    const without = await start(d, false);
+    const ids: string[] = [];
+    for (let batch = 0; batch < 4; batch++) ids.push(...(await without.append(drafts(batch))));
+    // One too small for a copy.
+    await without.append([draft(1, 9)]);
+    expect(await without.warm()).toBe(false);
+    const before = await answer(without, {});
+
+    const names = async () => (await d.copies.range('k/')).length;
+    const first = await start(d);
+    expect(await first.warm()).toBe(true);
+    expect(await names()).toBe(1);
+    // Stopped here, and gone on with after another start.
+    const log = await start(d);
+    let calls = 0;
+    while (await log.warm()) calls++;
+    expect(calls).toBe(3);
+    expect(await names()).toBe(4);
+
+    const engine = counted(d.engine);
+    const copies = counted(d.copies);
+    const next = await start({ ...d, engine, copies });
+    engine.tiles = 0;
+    expect((await answer(next, { entity: 'sensor:2:3' })).rows).toHaveLength(6);
+    // The copy that holds it, and the small tile that has none.
+    expect([engine.tiles, copies.tiles]).toEqual([1, 1]);
+    expect(await answer(next, {})).toEqual(before);
+
+    // A redaction takes its copy, and the next call makes one without the record.
+    await next.redact([ids[5] as string], { stamp: 1 });
+    expect(await next.warm()).toBe(true);
+    expect(await next.warm()).toBe(false);
+    const last = await start(d);
+    expect(await answer(last, {})).toEqual(await answer(await start(d, false), {}));
+    expect((await answer(last, {})).redacted).toEqual([ids[5]]);
+  });
+
   it('spare a search the tiles that cannot match', async () => {
     const d = device();
     const log = await start(d);

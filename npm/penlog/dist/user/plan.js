@@ -9,12 +9,12 @@
  *
  * @module
  */
-class NotFree extends Error {
+export class NotFree extends Error {
 }
-const no = (why) => {
+export const no = (why) => {
     throw new NotFree(why);
 };
-function fields(b) {
+export function fields(b) {
     const out = [];
     let at = 0;
     const varint = () => {
@@ -58,7 +58,7 @@ function fields(b) {
     return out;
 }
 /** A message whose every field is one of `known`; a field not known may change what it means. */
-class Message {
+export class Message {
     all;
     constructor(bytes, what, known) {
         this.all = fields(bytes);
@@ -105,7 +105,7 @@ class Message {
         });
     }
 }
-const text = (b) => new TextDecoder().decode(b);
+export const text = (b) => new TextDecoder().decode(b);
 // Expressions.
 /** Functions of one row's own values: the same row gives the same value on every device, for ever. */
 const OF_ONE_ROW = new Set(`and or not equal not_equal lt lte gt gte is_null is_not_null is_true is_false is_not_true
@@ -177,7 +177,7 @@ function tagOf(expr, columns, fns) {
     }
 }
 /** The column a plain field reference names. */
-function fieldOf(selection) {
+export function fieldOf(selection) {
     const s = new Message(selection, 'a column', [1, 4]);
     if (s.many(4).length !== 1)
         return no('a column of an outer query');
@@ -185,7 +185,7 @@ function fieldOf(selection) {
     return new Message(segment.one(2, 'column'), 'a part of a column', [1]).int(1);
 }
 /** The column that an expression is, or `null` when it is anything more. */
-function plainColumn(expr) {
+export function plainColumn(expr) {
     const [kind, more] = fields(expr);
     return kind?.no === 2 && kind.bytes && !more ? fieldOf(kind.bytes) : null;
 }
@@ -291,12 +291,12 @@ class Judge {
                 const left = this.rel(m.one(2, 'input'));
                 const right = this.rel(m.one(3, 'input'));
                 const type = m.int(6);
-                if (type !== 1 && type !== 5)
+                if (type !== 1 && type !== 5 && type !== 8)
                     no('an outer or anti join gives a row because another is missing');
                 const pair = [...left.tags, ...right.tags];
                 for (const e of m.many(4))
                     this.condition(e, pair);
-                const tags = type === 1 ? pair : left.tags;
+                const tags = type === 1 ? pair : type === 5 ? left.tags : right.tags;
                 for (const e of m.many(5))
                     this.condition(e, tags);
                 const linear = type === 1 && left.linear && right.linear;
@@ -414,15 +414,17 @@ class Judge {
         });
     }
 }
+/** The functions a plan names, by the numbers it calls them by. */
+export const functionsOf = (plan) => new Map(plan.many(2).map((x) => {
+    const f = new Message(new Message(x, 'a declaration', [3]).one(3, 'function'), 'a function', [1, 2, 3, 4]);
+    return [f.int(2), text(f.maybe(3) ?? new Uint8Array(0)).replace(/:.*$/, '')];
+}));
 /** Judges a Substrait plan's bytes. */
 export function judge(plan) {
     let walk = new Judge(new Map());
     try {
         const p = new Message(plan, 'the plan', [1, 2, 3, 6, 8]);
-        const fns = new Map(p.many(2).map((x) => {
-            const f = new Message(new Message(x, 'a declaration', [3]).one(3, 'function'), 'a function', [1, 2, 3, 4]);
-            return [f.int(2), text(f.maybe(3) ?? new Uint8Array(0)).replace(/:.*$/, '')];
-        }));
+        const fns = functionsOf(p);
         walk = new Judge(fns);
         const relations = p.many(3);
         if (relations.length !== 1)

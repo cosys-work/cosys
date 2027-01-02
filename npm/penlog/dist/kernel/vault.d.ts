@@ -19,6 +19,14 @@ export interface Vault {
      * Safe to repeat. Throws when a trace is known to remain.
      */
     destroy(ids: readonly string[]): Promise<void>;
+    /**
+     * What the log noted last under this name, so that it need not go through all that was ever redacted when it opens. It
+     * belongs in the vault's own store: a vault that is put back as it was then says so, and the log destroys again what came
+     * back. Without this and `setNote` opening takes longer, and nothing else changes.
+     */
+    note?(name: string): Promise<Uint8Array | null>;
+    /** Notes this in place of what was noted before. A power cut may take it back, and never the keys destroyed before it. */
+    setNote?(name: string, note: Uint8Array): Promise<void>;
 }
 /**
  * A vault in memory, for tests. When the program ends the keys are gone, and nobody can read those records

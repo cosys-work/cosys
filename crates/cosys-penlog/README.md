@@ -8,7 +8,7 @@ This crate reads and writes the same files as [`@cosys/penlog`](https://www.npmj
 
 ```toml
 [dependencies]
-cosys-penlog = { version = "0.4", features = ["sqlcipher"] }
+cosys-penlog = { version = "0.5", features = ["sqlcipher"] }
 ```
 
 ## What is in it
@@ -20,7 +20,11 @@ cosys-penlog = { version = "0.4", features = ["sqlcipher"] }
 - `log.sync` brings one person's devices level through a CouchDB or S3 mailbox that cannot read them.
 - `log.heads` gives the latest version of a thing, now or as of an earlier point, without reading the older ones. `log.latest_since` says what changed since a write, for a subscription.
 - `Columns` holds what records say in memory, by column. `series`, `vectors` and `arrays` read from it: windows over time, the nearest vectors, a slice of a grid.
-- `Graph` answers which records lead to which.
+- `Graph` answers which records lead to which, and `semiring` says what the ways are worth.
+- `log.value` gives what the records of one thing come to, by the `Archetype` of their kind.
+- `Backup` keeps copies of a log with its keys, and `receipt_of` answers a request to erase.
+- `VersionedTables` keeps a table of versions for each concept, to ask in SQL.
+- Several programs may have one sealed log open, on SQLite or Postgres. Each shows what another redacted at its next read.
 
 The index learns of each record as it is saved, so the first question on the device that saved them does not wait for it. A device that has just synced makes its index at the first question, or before that if you call `log.warm()` until it returns `false`.
 
@@ -32,6 +36,14 @@ The index learns of each record as it is saved, so the first question on the dev
 | `rocksdb`   | RocksDB, under a layer that leaves only ciphertext on the disk.       |
 | `postgres`  | A Postgres on the same computer, under that layer too.                |
 | `typeql`    | Questions in TypeQL over a log, without TypeDB.                       |
+
+## From 0.4 to 0.5
+
+A log is stored as before. `Moved` has one more field, `kept`, and `Synced` has `standing`, so code that builds either by hand names them too. `Vault`, `Door` and `Keeper` have new methods with a default. Let a `Vault` of your own answer `note` and `set_note`: opening then reads only what is new.
+
+Update every device before you use `with_diffs`, `StolenKeys` or a key for each device in a log that devices share. A device on 0.4 cannot read a version that holds only what changed, and knows of no report of a stolen key. Two programs on one sealed log both need 0.5.
+
+Small records take less disk: 3,000 saved one at a time take 4.1 MB, where they took 5.6, and the journal beside them 2.5 MB, where it took 8.5, in one run.
 
 ## From 0.4.0 to 0.4.1
 
@@ -57,7 +69,7 @@ If you wrote an `Index` of your own, it has three more methods to answer, and tw
 
 ## Before you keep sensitive records in it
 
-A stolen signing key can redact what it owns, and a log cannot tell by itself which records came before the theft. Settle how your app handles that before you keep health or other sensitive records in it.
+A stolen signing key can redact what it owns. Another manager of the group, or a recovery key that is on no device, reports it with `report_of`, and what the key signs later then waits. What it had redacted comes back only from a `Backup`. So begin a person's group with a recovery key on paper, give each device a key of its own, and keep a backup before you keep health or other sensitive records in it.
 
 ## The other packages
 

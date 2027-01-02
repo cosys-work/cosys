@@ -8,7 +8,7 @@
  *
  * | key | holds |
  * | --- | --- |
- * | `k/<tile>/<shape>/<state>` | that a copy may have been made of a tile, in that state of its records |
+ * | `k/<tile>/<shape>/<state>` | that a copy may have been made of a tile, in that state of its records, and what it leans on |
  * | `i/<tile>` | which records the tile may hold (`filter.ts`) |
  * | `c/<hash of the key>` | the copy, encrypted |
  * | `f/<hash of the key>` | which values and entities it may hold, encrypted |
@@ -79,9 +79,10 @@ export class Copies {
     names() {
         this.known ??= this.engine.range('k/').then((all) => {
             const out = new Map();
-            for (const [k] of all) {
+            for (const [k, v] of all) {
                 const [, tile = '', shape, state] = k.split('/');
-                out.set(tile, (out.get(tile) ?? new Set()).add(`${shape}/${state}`));
+                const leans = v.length > 0 ? JSON.parse(decoder.decode(v)) : undefined;
+                out.set(tile, (out.get(tile) ?? new Map()).set(`${shape}/${state}`, leans));
             }
             return out;
         });
@@ -92,8 +93,8 @@ export class Copies {
     async keys(tiles, shape) {
         const names = await this.names();
         const asked = tiles.flatMap((tile) => [...(names.get(tile) ?? [])]
-            .filter((n) => n.startsWith(`${shape}/`))
-            .map((n) => [tile, `copy ${tile}/${n}`]));
+            .filter(([n]) => n.startsWith(`${shape}/`))
+            .map(([n]) => [tile, `copy ${tile}/${n}`]));
         if (asked.length === 0)
             return new Map();
         const held = await this.vault.get(asked.map(([, name]) => name));
@@ -138,7 +139,8 @@ export class Copies {
             if (!plain)
                 return [];
             const [rows = NOTHING, bytes = NOTHING] = split(plain);
-            return [[tile, { bytes, redacted: JSON.parse(decoder.decode(rows)) }]];
+            const said = JSON.parse(decoder.decode(rows));
+            return [[tile, { bytes, ...('redacted' in said ? said : { redacted: said }) }]];
         }));
     }
     /**
@@ -147,13 +149,21 @@ export class Copies {
      */
     async keep(tile, name, ids, copy, records) {
         const names = await this.names();
+        const { bytes, redacted, leans } = copy;
         if (!names.get(tile)?.has(name)) {
             const [noted] = await this.engine.read([`i/${tile}`]);
             await this.engine.write([
-                [`k/${tile}/${name}`, NOTHING],
-                ...(noted ? [] : [[`i/${tile}`, filterOf(ids.map((id) => ({ id })))]]),
+                [`k/${tile}/${name}`, leans ? encoder.encode(JSON.stringify(leans)) : NOTHING],
+                ...(noted
+                    ? []
+                    : [
+                        [
+                            `i/${tile}`,
+                            filterOf([...ids, ...(leans?.from ?? [])].map((id) => ({ id }))),
+                        ],
+                    ]),
             ]);
-            names.set(tile, (names.get(tile) ?? new Set()).add(name));
+            names.set(tile, (names.get(tile) ?? new Map()).set(name, leans));
         }
         const vaulted = `copy ${tile}/${name}`;
         await this.vault.put(new Map([[vaulted, randomKey()]]));
@@ -168,19 +178,23 @@ export class Copies {
         const parts = [
             filterOf(all.map((r) => r.body)),
             filterOf(all.map((r) => ({ entity: r.entity }))),
-            new Uint8Array([copy.redacted.length === 0 ? 1 : 0]),
+            new Uint8Array([redacted.length === 0 ? 1 : 0]),
         ];
-        const rows = encoder.encode(JSON.stringify(copy.redacted));
+        const rows = encoder.encode(JSON.stringify(leans ? { redacted, leans } : redacted));
         await this.engine.write([
-            [`c/${at}`, closed(key, 'c', joined([rows, copy.bytes]))],
+            [`c/${at}`, closed(key, 'c', joined([rows, bytes]))],
             [`f/${at}`, closed(key, 'f', joined(parts))],
         ]);
     }
-    /** The tiles with copies that may hold one of these records, and what those copies are called. */
+    /** The tiles with copies that may hold one of these records, and what those copies are called and lean on. */
     async holding(ids) {
         const out = new Map();
+        if (ids.size === 0)
+            return out;
+        // Another program may have made some since.
+        this.known = undefined;
         const names = await this.names();
-        if (ids.size === 0 || names.size === 0)
+        if (names.size === 0)
             return out;
         const tiles = [...names.keys()];
         const filters = await this.engine.read(tiles.map((t) => `i/${t}`));
@@ -188,7 +202,7 @@ export class Copies {
         tiles.forEach((tile, i) => {
             const filter = filters[i];
             if (!filter || clues.some((c) => mayMatch(filter, [c])))
-                out.set(tile, [...names.get(tile)]);
+                out.set(tile, names.get(tile));
         });
         return out;
     }
