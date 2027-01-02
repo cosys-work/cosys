@@ -27,10 +27,10 @@ export declare const match: <U extends Tag, B>(value: U, cases: Cases<U, B>) => 
 /** The names of the kernel's plain metatypes. */
 export type MetatypeName = 'temporal' | 'monetary' | 'medical' | 'cadastral' | 'organisational' | 'electoral' | 'cryptographic';
 /** The names of the kernel's plain archetypes. */
-export type ArchetypeName = 'ephemeral' | 'numerical' | 'monoidal' | 'categorical' | 'algebraic';
+export type ArchetypeName = 'ephemeral' | 'numerical' | 'monoidal' | 'categorical' | 'algebraic' | 'least' | 'any' | 'every' | 'ranked';
 /** The kernel's plain metatypes, in the order of their wire indices. */
 export declare const METATYPES: readonly MetatypeName[];
-/** The kernel's plain archetypes, in the order of their wire indices. */
+/** The kernel's plain archetypes, from the oldest on. */
 export declare const ARCHETYPES: readonly ArchetypeName[];
 type Plain<Name extends string> = Name extends string ? Tag<Name> : never;
 /** Several domains at once: a value keeps the invariants of each. `allOf` makes one. */
@@ -64,6 +64,14 @@ export declare const monoidal: Tag<'monoidal'>;
 export declare const categorical: Tag<'categorical'>;
 /** A composite with an operation of its own: a set, an interval, a polygon. */
 export declare const algebraic: Tag<'algebraic'>;
+/** The least of numbers: the earliest day, the lowest offer. */
+export declare const least: Tag<'least'>;
+/** True once one record says so: a fault that anyone reported. */
+export declare const any: Tag<'any'>;
+/** True while every record says so: a room that all have left. */
+export declare const every: Tag<'every'>;
+/** An object with a number in `rank`: the one of the highest rank. */
+export declare const ranked: Tag<'ranked'>;
 /** A plain name as the case it stands for, and any other value as it is. */
 export type Parsed<A> = A extends string ? Tag<A> : A;
 /** A concept with versions, of any shape. */

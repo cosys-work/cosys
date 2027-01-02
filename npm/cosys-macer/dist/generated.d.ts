@@ -49,6 +49,14 @@ export type PlainArchetype = {
     readonly $: 'categorical';
 } | {
     readonly $: 'algebraic';
+} | {
+    readonly $: 'least';
+} | {
+    readonly $: 'any';
+} | {
+    readonly $: 'every';
+} | {
+    readonly $: 'ranked';
 };
 /** The codec of `PlainArchetype`: its CBOR, its validity and its JSON. */
 export declare const PlainArchetypeCodec: Codec<PlainArchetype>;
@@ -87,6 +95,14 @@ export type Archetype = {
 } | {
     readonly $: 'versioned';
     readonly of: Shape;
+} | {
+    readonly $: 'least';
+} | {
+    readonly $: 'any';
+} | {
+    readonly $: 'every';
+} | {
+    readonly $: 'ranked';
 };
 /** The codec of `Archetype`: its CBOR, its validity and its JSON. */
 export declare const ArchetypeCodec: Codec<Archetype>;

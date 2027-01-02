@@ -105,6 +105,10 @@ describe('the kernel archetypes', () => {
         monoidal: () => 'm',
         categorical: () => 'c',
         algebraic: () => 'a',
+        least: () => 'l',
+        any: () => 'any',
+        every: () => 'every',
+        ranked: () => 'r',
         product: ({ parts }) => Object.keys(parts).join(),
         versioned: ({ of }) => `v ${of._tag}`,
       });

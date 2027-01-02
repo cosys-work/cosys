@@ -24,6 +24,45 @@ export const maxMerge = {
     commutative: true,
     idempotent: true,
 };
+/** Least: the minimum of numbers, a join. */
+export const minMerge = {
+    empty: Number.POSITIVE_INFINITY,
+    combine: (a, b) => Math.min(a, b),
+    commutative: true,
+    idempotent: true,
+};
+/** Any: true once one says so, a join. */
+export const anyMerge = {
+    empty: false,
+    combine: (a, b) => a || b,
+    commutative: true,
+    idempotent: true,
+};
+/** Every: true while each says so, a join. */
+export const everyMerge = {
+    empty: true,
+    combine: (a, b) => a && b,
+    commutative: true,
+    idempotent: true,
+};
+/**
+ * Ranked: the one of the highest rank, a join. Of two with one rank it is the one whose text comes last, so
+ * `textOf` has to give the same text for the same value on every device, as canonical JSON does.
+ */
+export const rankedMerge = (textOf) => ({
+    empty: null,
+    combine: (a, b) => {
+        if (!a)
+            return b;
+        if (!b)
+            return a;
+        if (a.rank !== b.rank)
+            return a.rank > b.rank ? a : b;
+        return textOf(a) >= textOf(b) ? a : b;
+    },
+    commutative: true,
+    idempotent: true,
+});
 /**
  * Monoidal: a sum. Commutative and associative but not idempotent, so it is applied to a set of
  * records (each counted once by id), never to a stream of deliveries.
@@ -93,6 +132,26 @@ export const ARCHETYPE_RULES = {
         sealWhen: 'its operation depends on order',
         coordinationFree: false,
     },
+    least: {
+        merges: 'the least of numbers, field by field',
+        sealWhen: 'never',
+        coordinationFree: true,
+    },
+    any: {
+        merges: 'true once one record says so, field by field',
+        sealWhen: 'never',
+        coordinationFree: true,
+    },
+    every: {
+        merges: 'true while every record says so, field by field',
+        sealWhen: 'never',
+        coordinationFree: true,
+    },
+    ranked: {
+        merges: 'the one of the highest rank, whole',
+        sealWhen: 'never',
+        coordinationFree: true,
+    },
 };
 /** The rule for merging and seals of any archetype, put together from those of its parts. */
 export function ruleOf(archetype) {
@@ -130,6 +189,10 @@ export function needsSeal(archetype, declared = {}) {
         monoidal: () => declared.bound === true,
         categorical: () => declared.competingArrowsAgree !== true,
         algebraic: () => declared.operationIsJoin !== true,
+        least: () => false,
+        any: () => false,
+        every: () => false,
+        ranked: () => false,
         product: ({ parts }) => Object.entries(parts).some(([name, part]) => needsSeal(part, declared.parts?.[name])),
         versioned: ({ of }) => declared.oneCurrent === true || needsSeal(of, declared),
     });

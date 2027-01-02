@@ -271,7 +271,11 @@ export type PlainArchetype =
   | { readonly $: 'numerical' }
   | { readonly $: 'monoidal' }
   | { readonly $: 'categorical' }
-  | { readonly $: 'algebraic' };
+  | { readonly $: 'algebraic' }
+  | { readonly $: 'least' }
+  | { readonly $: 'any' }
+  | { readonly $: 'every' }
+  | { readonly $: 'ranked' };
 
 /** The codec of `PlainArchetype`: its CBOR, its validity and its JSON. */
 export const PlainArchetypeCodec: Codec<PlainArchetype> = {
@@ -287,6 +291,14 @@ export const PlainArchetypeCodec: Codec<PlainArchetype> = {
         return sum(3, []);
       case 'algebraic':
         return sum(4, []);
+      case 'least':
+        return sum(5, []);
+      case 'any':
+        return sum(6, []);
+      case 'every':
+        return sum(7, []);
+      case 'ranked':
+        return sum(8, []);
     }
   },
   fromItem: (item) => {
@@ -302,6 +314,14 @@ export const PlainArchetypeCodec: Codec<PlainArchetype> = {
         return { $: 'categorical' };
       case 4:
         return { $: 'algebraic' };
+      case 5:
+        return { $: 'least' };
+      case 6:
+        return { $: 'any' };
+      case 7:
+        return { $: 'every' };
+      case 8:
+        return { $: 'ranked' };
       default:
         throw new MacerError(`no constructor ${index}`);
     }
@@ -318,6 +338,14 @@ export const PlainArchetypeCodec: Codec<PlainArchetype> = {
         return true;
       case 'algebraic':
         return true;
+      case 'least':
+        return true;
+      case 'any':
+        return true;
+      case 'every':
+        return true;
+      case 'ranked':
+        return true;
     }
   },
   toJson: (x) => {
@@ -332,6 +360,14 @@ export const PlainArchetypeCodec: Codec<PlainArchetype> = {
         return { $: 'categorical' };
       case 'algebraic':
         return { $: 'algebraic' };
+      case 'least':
+        return { $: 'least' };
+      case 'any':
+        return { $: 'any' };
+      case 'every':
+        return { $: 'every' };
+      case 'ranked':
+        return { $: 'ranked' };
     }
   },
   fromJson: (j) => {
@@ -347,6 +383,14 @@ export const PlainArchetypeCodec: Codec<PlainArchetype> = {
         return { $: 'categorical' };
       case 'algebraic':
         return { $: 'algebraic' };
+      case 'least':
+        return { $: 'least' };
+      case 'any':
+        return { $: 'any' };
+      case 'every':
+        return { $: 'every' };
+      case 'ranked':
+        return { $: 'ranked' };
       default:
         throw new MacerError(`no constructor ${String(o['$'])}`);
     }
@@ -460,7 +504,11 @@ export type Archetype =
   | { readonly $: 'categorical' }
   | { readonly $: 'algebraic' }
   | { readonly $: 'product'; readonly parts: readonly ShapePart[] }
-  | { readonly $: 'versioned'; readonly of: Shape };
+  | { readonly $: 'versioned'; readonly of: Shape }
+  | { readonly $: 'least' }
+  | { readonly $: 'any' }
+  | { readonly $: 'every' }
+  | { readonly $: 'ranked' };
 
 /** The codec of `Archetype`: its CBOR, its validity and its JSON. */
 export const ArchetypeCodec: Codec<Archetype> = {
@@ -480,6 +528,14 @@ export const ArchetypeCodec: Codec<Archetype> = {
         return sum(5, [[0, list(ShapePartCodec).toItem(x.parts)]]);
       case 'versioned':
         return sum(6, [[0, ShapeCodec.toItem(x.of)]]);
+      case 'least':
+        return sum(7, []);
+      case 'any':
+        return sum(8, []);
+      case 'every':
+        return sum(9, []);
+      case 'ranked':
+        return sum(10, []);
     }
   },
   fromItem: (item) => {
@@ -499,6 +555,14 @@ export const ArchetypeCodec: Codec<Archetype> = {
         return { $: 'product', parts: field(m, 0, list(ShapePartCodec)) };
       case 6:
         return { $: 'versioned', of: field(m, 0, ShapeCodec) };
+      case 7:
+        return { $: 'least' };
+      case 8:
+        return { $: 'any' };
+      case 9:
+        return { $: 'every' };
+      case 10:
+        return { $: 'ranked' };
       default:
         throw new MacerError(`no constructor ${index}`);
     }
@@ -519,6 +583,14 @@ export const ArchetypeCodec: Codec<Archetype> = {
         return ((e) => e.every((e) => ShapePartCodec.valid(e)))(x.parts);
       case 'versioned':
         return ((e) => ShapeCodec.valid(e))(x.of);
+      case 'least':
+        return true;
+      case 'any':
+        return true;
+      case 'every':
+        return true;
+      case 'ranked':
+        return true;
     }
   },
   toJson: (x) => {
@@ -537,6 +609,14 @@ export const ArchetypeCodec: Codec<Archetype> = {
         return { $: 'product', parts: list(ShapePartCodec).toJson(x.parts) };
       case 'versioned':
         return { $: 'versioned', of: ShapeCodec.toJson(x.of) };
+      case 'least':
+        return { $: 'least' };
+      case 'any':
+        return { $: 'any' };
+      case 'every':
+        return { $: 'every' };
+      case 'ranked':
+        return { $: 'ranked' };
     }
   },
   fromJson: (j) => {
@@ -556,6 +636,14 @@ export const ArchetypeCodec: Codec<Archetype> = {
         return { $: 'product', parts: list(ShapePartCodec).fromJson(o['parts']) };
       case 'versioned':
         return { $: 'versioned', of: ShapeCodec.fromJson(o['of']) };
+      case 'least':
+        return { $: 'least' };
+      case 'any':
+        return { $: 'any' };
+      case 'every':
+        return { $: 'every' };
+      case 'ranked':
+        return { $: 'ranked' };
       default:
         throw new MacerError(`no constructor ${String(o['$'])}`);
     }

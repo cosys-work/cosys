@@ -8,8 +8,10 @@ import {
   PenError,
   PenLog,
   Registry,
+  anyMerge,
   coordinationFree,
   doors,
+  everyMerge,
   forAll,
   gen,
   isJoin,
@@ -17,13 +19,17 @@ import {
   latestMerge,
   maxMerge,
   mergeLaws,
+  minMerge,
   monotoneView,
   needsSeal,
   orderFree,
   penGuard,
   penLaw,
+  product,
+  rankedMerge,
   read,
   readAsOf,
+  ruleOf,
   ruleRefusal,
   run,
   sealCounts,
@@ -31,6 +37,7 @@ import {
   sumMerge,
   unionMerge,
   type Concept,
+  type Merge,
   type Model,
   type Rec,
   type View,
@@ -187,6 +194,25 @@ describe('archetype: each merge is what it claims', () => {
     expect(isJoin(sumMerge)).toBe(false);
   });
 
+  it('least, any, every and ranked are joins', () => {
+    mergeLaws('min', minMerge, gen.int(-3, 3));
+    mergeLaws('any', anyMerge, (r) => r() < 0.5);
+    mergeLaws('every', everyMerge, (r) => r() < 0.5);
+    const ranks = rankedMerge<{ readonly rank: number; readonly name: string }>((x) => x.name);
+    mergeLaws('ranked', ranks, (r) =>
+      r() < 0.2 ? null : { rank: gen.int(1, 2)(r), name: `n${gen.int(1, 3)(r)}` },
+    );
+    expect([minMerge, anyMerge, everyMerge, ranks].every((m) => isJoin(m as Merge<unknown>))).toBe(
+      true,
+    );
+    const all = [
+      { rank: 2, name: 'a' },
+      { rank: 1, name: 'z' },
+      { rank: 2, name: 'b' },
+    ];
+    expect(all.reduce(ranks.combine, ranks.empty)).toEqual({ rank: 2, name: 'b' });
+  });
+
   it('a merge that lies about its equations fails its law, with the seed', () => {
     const minus = {
       empty: 0,
@@ -204,6 +230,14 @@ describe('archetype: each merge is what it claims', () => {
     expect(needsSeal('categorical')).toBe(true);
     expect(needsSeal('categorical', { competingArrowsAgree: true })).toBe(false);
     expect(needsSeal('algebraic', { operationIsJoin: true })).toBe(false);
+    const joins = ['least', 'any', 'every', 'ranked'] as const;
+    expect(joins.some((a) => needsSeal(a))).toBe(false);
+    expect(ruleOf(product({ first: 'least', open: 'any' })).coordinationFree).toBe(true);
+    expect(
+      needsSeal(product({ first: 'least', total: 'monoidal' }), {
+        parts: { total: { bound: true } },
+      }),
+    ).toBe(true);
   });
 });
 
