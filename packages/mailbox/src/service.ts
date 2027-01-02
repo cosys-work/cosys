@@ -81,6 +81,18 @@ export function pairingCodeDigest(ownerHex: string, code: string): string {
 const spentCodeId = (ownerHex: string, digest: string, depositorHex: string | null): string =>
   `intake-${ownerHex}-${digest}${depositorHex === null ? '' : `-${depositorHex}`}`;
 
+/**
+ * What a record lists for one depositor: a digest of the depositor's key with the pass that only the
+ * two of them can make. `@cosys/peer`'s `couch/pair.ts`, byte for byte, and `pairName` below too.
+ */
+export const depositorEntry = (depositorHex: string, passHex: string): string =>
+  createHash('sha256')
+    .update(`tapp-mailbox-entry/v1\n${depositorHex}\n${passHex}`, 'utf8')
+    .digest('hex');
+/** What the mailbox two people share is named by. It does not follow from the entry. */
+export const pairName = (passHex: string): string =>
+  createHash('sha256').update(`tapp-mailbox-name/v1\n${passHex}`, 'utf8').digest('hex');
+
 /** What a request is answered with. */
 export interface Answer {
   readonly status: number;
@@ -200,7 +212,11 @@ const fieldsOf = (body: unknown): Fields =>
 const refuse = (status: number, error: string): Answer => ({ status, body: { error } });
 const isKey = (value: unknown): value is string => typeof value === 'string' && hex64.test(value);
 
-/** The name of one mailbox: a relationship and not a person, or a group the recipient allowed. */
+/**
+ * The name of one mailbox: a relationship and not a person, or a group the recipient allowed. A
+ * relationship goes by a name only its two people can work out (`pairName`), so that CouchDB's answer
+ * about a name that exists tells nobody else that the two write to each other.
+ */
 const mailboxName = (recipientHex: string, scopeHex: string): string =>
   `mbx-${recipientHex}-${scopeHex}`;
 
@@ -452,18 +468,27 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
     const target = issued.role === 'collect' ? issued.identity : recipient;
     if (!isKey(target)) return refuse(400, 'no mailbox named');
 
+    // The secret the two people of a mailbox share. A depositor shows it for itself, and a collector
+    // names whom the mailbox is for.
+    const pass = isKey(body.pass) ? body.pass : null;
+    const depositor = issued.role === 'deposit' ? issued.identity : body.depositor;
+    const entry = pass !== null && isKey(depositor) ? depositorEntry(depositor, pass) : null;
     // Which of the recipient's mailboxes: the one for this peer, or a group they allowed.
-    const scopeHex = body.scope ?? (issued.role === 'deposit' ? issued.identity : null);
+    const scopeHex = body.scope ?? (pass === null ? null : pairName(pass));
     if (typeof scopeHex !== 'string' || !SCOPE.test(scopeHex))
       return refuse(400, 'that token names no mailbox');
+    const group = scopeHex.startsWith('g') ? scopeHex.slice(1) : null;
 
-    if (issued.role === 'deposit' && scopeHex !== issued.identity) {
+    if (issued.role === 'deposit') {
       // A group is a decision in the recipient's own signed record. The service reads it, and
       // cannot write it. A pairing code opens no token: `deposit` writes its one frame.
       const members =
-        (await readVerifiedRecord(target))?.record.groups?.[scopeHex.replace(/^g/, '')] ?? [];
-      if (!scopeHex.startsWith('g') || !members.includes(issued.identity))
-        return refuse(403, 'that mailbox is not one you may write to');
+        group === null ? [] : ((await readVerifiedRecord(target))?.record.groups?.[group] ?? []);
+      const mayWrite =
+        group === null
+          ? pass !== null && scopeHex === pairName(pass)
+          : entry !== null && members.includes(entry);
+      if (!mayWrite) return refuse(403, 'that mailbox is not one you may write to');
     }
 
     const database = mailboxName(target, scopeHex);
@@ -474,7 +499,7 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
     if (issued.role === 'deposit') {
       // Before the mailbox is made: a depositor nobody allowed gets no database on the way out.
       const allowed = (await readVerifiedRecord(target))?.record.deposits ?? [];
-      if (!allowed.includes(issued.identity))
+      if (entry === null || !allowed.includes(entry))
         return refuse(403, 'that mailbox has not allowed you to deposit');
       if (!(await withinQuota(database, issued.identity)))
         return refuse(429, 'this mailbox is holding enough from you already');
@@ -485,9 +510,13 @@ export function createMailboxService(options: MailboxServiceOptions): MailboxSer
       // Made for collection only where the collector's own record expects mail; otherwise anybody
       // could make databases without end.
       const own = (await readVerifiedRecord(issued.identity))?.record;
-      const expected = scopeHex.startsWith('g')
-        ? Array.isArray(own?.groups?.[scopeHex.slice(1)])
-        : (own?.deposits ?? []).includes(scopeHex);
+      const expected =
+        group !== null
+          ? Array.isArray(own?.groups?.[group])
+          : pass !== null &&
+            entry !== null &&
+            scopeHex === pairName(pass) &&
+            (own?.deposits ?? []).includes(entry);
       if (!expected)
         return { status: 404, body: { error: 'there is no mailbox here yet', empty: true } };
     }

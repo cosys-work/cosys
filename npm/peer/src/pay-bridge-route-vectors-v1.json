@@ -32,17 +32,19 @@
   "openRecordedAt": "2026-11-06T12:00:01.000Z",
   "challenge": {
     "nonce": "nonce-0123456789",
-    "database": "mbx-5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9-48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+    "database": "mbx-5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9-07a404826de38734283b0f63b55ed8cd99b0974b0566e02854bc2c7f212f7d8a",
     "groupDatabase": "mbx-5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9-g1",
     "role": "deposit",
-    "signature": "9Nd02O7EDxYE4n9eop0aDQzP5+87q4z5hwFb5c5QW8iFLWRFf9dxkNm97GUTisnUdVYqO137PoRlXDKI5k50CQ==",
+    "signature": "F6skqbsalCeXHub2JxpXnpZVX+ya/8lAN9mZh5/buqZ0egADiLa3oClqQCWxGv4fZunDZmdhmUVQjUL94BXEAw==",
     "token": {
       "identity": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
       "nonce": "nonce-0123456789",
-      "signature": "9Nd02O7EDxYE4n9eop0aDQzP5+87q4z5hwFb5c5QW8iFLWRFf9dxkNm97GUTisnUdVYqO137PoRlXDKI5k50CQ==",
+      "signature": "F6skqbsalCeXHub2JxpXnpZVX+ya/8lAN9mZh5/buqZ0egADiLa3oClqQCWxGv4fZunDZmdhmUVQjUL94BXEAw==",
       "role": "deposit",
       "recipient": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
-      "scope": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd"
+      "scope": "07a404826de38734283b0f63b55ed8cd99b0974b0566e02854bc2c7f212f7d8a",
+      "pass": "84dcdffa61661cc968ead03c70a9d422cfb6bf7b887ee27b87a27dc3065e2931",
+      "depositor": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd"
     }
   },
   "pairing": {
@@ -87,8 +89,8 @@
       "mailboxCertificate": "nlX0oHsjFl2EAH5ckFa/31wYELtr0/o1DaoehJ4A44GSCLQ4SFeCpCNVWfGB7uDoveZGoqeTGvPTIp0Kbj+GDA==",
       "endpoint": null,
       "deposits": [
-        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-        "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd"
+        "c66fd25b291b3df426e6e24bd3bb230daa60457a913104fa07819422a2344cfb",
+        "eac35ac9784961d25038e1f84eac55b3b9499be749262f89fc93e637eecb2ead"
       ],
       "groups": {
         "1": []
@@ -111,6 +113,6 @@
       "identity": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
       "mailbox": "mbx-5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9"
     },
-    "signature": "Zcmgl1Ph71fvZP3goxCvFrQ6vbSxjLHjflgmFZkwDFRvL836aY0tdV8ymQkJKXyDBNVkX/9fpWo2wsZqeolHDg=="
+    "signature": "kO2ioB0s+XknYPfBOdg1fg+n/mtMYAoxzFdDyKB0WtDsVD+kVQ5F7/0rgDTCeU8b5r/bICiDoff3zikhMBQhDA=="
   }
 }

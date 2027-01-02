@@ -5,6 +5,7 @@ import type { MailboxReceipt } from '../mailbox';
 import type { TokenSource } from './client';
 import { MAX_DEPOSIT_BYTES, mailboxDatabaseName, type MailboxScope } from './mailbox';
 import { environment } from '../environment';
+import { mailboxPass, pairName } from './pair';
 import { withoutTrailingSlashes } from '../server-url';
 
 /**
@@ -133,9 +134,24 @@ const challengeBytes = (parts: {
     `tapp-mailbox-challenge/v1\n${parts.nonce}\n${parts.identityHex}\n${parts.database}\n${parts.role}`,
   );
 
-/** How a scope is named in a request body: a peer's key, or `g` and a group id. */
+/** How a scope is named in a request body: as in the mailbox's own name, or `g` and a group id. */
 const scopeParam = (scope: MailboxScope): string =>
-  scope.kind === 'group' ? `g${scope.groupId}` : bytesToHex(scope.peerKey);
+  scope.kind === 'group' ? `g${scope.groupId}` : pairName(scope.pass);
+
+/**
+ * What shows the service that a depositor is on a record, or that a collector's own record expects
+ * this mailbox: the two people's pass, and who the depositor is (`pair.ts`).
+ */
+const passProof = (
+  identity: SigningKey,
+  target: MailboxTarget,
+): { readonly pass?: string; readonly depositor?: string } => {
+  if (target.scope.kind === 'peer')
+    return { pass: bytesToHex(target.scope.pass), depositor: bytesToHex(target.scope.peerKey) };
+  if (target.role === 'collect') return {};
+  const pair = { recipient: target.recipient, depositor: identity.publicKey };
+  return { pass: bytesToHex(mailboxPass(identity, pair)), depositor: bytesToHex(identity.publicKey) };
+};
 
 /**
  * A token is good for five minutes; this stops using one a little before that.
@@ -386,6 +402,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
         role: target.role,
         recipient: bytesToHex(target.recipient),
         scope: scopeParam(target.scope),
+        ...passProof(identity, target),
         ...(await passFields()),
       });
       if (typeof minted.token !== 'string') {
@@ -466,6 +483,7 @@ export function createProvisioningClient(options: ProvisioningOptions): Provisio
         nonce,
         signature,
         recipient: recipientHex,
+        pass: bytesToHex(mailboxPass(identity, { recipient, depositor: identity.publicKey })),
       });
       return answer.poked === true;
     },

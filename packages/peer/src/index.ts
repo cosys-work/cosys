@@ -132,6 +132,13 @@ export { CouchClient, CouchError } from './couch/client.ts';
 export type { CouchMailboxOptions, MailboxScope } from './couch/mailbox.ts';
 export { createCouchMailbox, mailboxDatabaseName, MAX_DEPOSIT_BYTES } from './couch/mailbox.ts';
 export {
+  depositorEntry,
+  listsDepositor,
+  mailboxPass,
+  pairScope,
+  type MailboxPair,
+} from './couch/pair.ts';
+export {
   createMailboxStamps,
   frameDigest,
   MAILBOX_STAMP_CONTEXT,

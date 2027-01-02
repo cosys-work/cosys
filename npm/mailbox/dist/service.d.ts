@@ -50,6 +50,13 @@ export declare const PURGE_CHUNK = 100;
  * printed for one opens nothing at another. `pairingCodeDigest` in `@cosys/peer`, byte for byte.
  */
 export declare function pairingCodeDigest(ownerHex: string, code: string): string;
+/**
+ * What a record lists for one depositor: a digest of the depositor's key with the pass that only the
+ * two of them can make. `@cosys/peer`'s `couch/pair.ts`, byte for byte, and `pairName` below too.
+ */
+export declare const depositorEntry: (depositorHex: string, passHex: string) => string;
+/** What the mailbox two people share is named by. It does not follow from the entry. */
+export declare const pairName: (passHex: string) => string;
 /** What a request is answered with. */
 export interface Answer {
     readonly status: number;

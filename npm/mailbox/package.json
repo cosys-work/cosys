@@ -1,6 +1,6 @@
 {
   "name": "@cosys/mailbox",
-  "version": "1.3.3",
+  "version": "2.0.0",
   "description": "The server side of the mailbox in @cosys/peer: signed sign-in, five-minute CouchDB tokens that open one mailbox in one direction, and the directory of signed records. It cannot read the mail. No dependencies.",
   "ring": [
     "transport"

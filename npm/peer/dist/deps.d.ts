@@ -45,7 +45,7 @@ export declare const x25519: {
     readonly fromEd25519Public: typeof x25519FromEd25519Public;
     readonly fromEd25519Secret: typeof x25519FromEd25519Secret;
 };
-export { hkdfSha256, hmacSha256, sha256Bytes as sha256 } from '@cosys/crypto';
+export { hkdfSha256, hmacSha256, sha256Bytes as sha256, sha256Hex } from '@cosys/crypto';
 /**
  * The data model, which the sync layer must not fork.
  *

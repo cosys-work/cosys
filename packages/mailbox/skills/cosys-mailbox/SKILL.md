@@ -17,7 +17,7 @@ did not sign:
 ```ts
 import { bytesToHex, randomKey } from '@cosys/crypto';
 import { verifySignedRecord } from '@cosys/mailbox';
-import { addressOf, identityFromSeed, signDirectoryRecord } from '@cosys/peer';
+import { addressOf, identityFromSeed, listsDepositor, signDirectoryRecord } from '@cosys/peer';
 
 const bina = identityFromSeed('bina-phone', randomKey());
 const asha = identityFromSeed('asha-phone', randomKey());
@@ -32,8 +32,15 @@ const signed = signDirectoryRecord(bina, {
   updatedAt: new Date().toISOString(),
 });
 verifySignedRecord(signed); // => true
+JSON.stringify(signed).includes(bytesToHex(asha.publicKey)); // => false
+listsDepositor(asha, signed.record); // => true
 verifySignedRecord({ ...signed, record: { ...signed.record, deposits: [] } }); // => false
 ```
+
+Anybody may read a record, so it does not say who Asha is. It holds an entry made with a secret that only Asha
+and Bina can work out from their two keys, and the mailbox is named with the same secret. `pairScope` in
+`@cosys/peer` makes what a token and a mailbox ask for. The service is shown the secret when a token is asked for,
+so it knows who writes to whom.
 
 ## Routes of your own
 
@@ -61,6 +68,8 @@ await service.handle({ method: 'GET', url: '/health' }, null); // => { status: 2
   wrong or the line did not parse, not only that the key is missing.
 - A 403 on a deposit means the recipient's record does not list the sender. The recipient's device
   publishes a new record; nobody can add a sender for them.
+- A route of your own that asks whether a caller may write to somebody takes their `pass` and looks for
+  `depositorEntry(caller, pass)` in the record.
 - A mailbox appears when somebody first may use it. A 404 with `empty: true` means no mail yet.
 - Set `MAILBOX_TRUSTED_PROXIES` behind a proxy, and only to the proxy.
 - Give CouchDB's administrator password to this service and to nothing else.

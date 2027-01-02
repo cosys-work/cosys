@@ -13,6 +13,7 @@ import {
   type BridgeDirectoryEntry,
 } from '../src/bridge-directory.ts';
 import { mailboxDatabaseName } from '../src/couch/mailbox.ts';
+import { pairScope } from '../src/couch/pair.ts';
 import { createProvisioningClient } from '../src/couch/provisioning.ts';
 import {
   bytesToHex,
@@ -163,10 +164,8 @@ async function build() {
 
   // The challenge, as the provisioning client signs it.
   const nonce = 'nonce-0123456789';
-  const peerDatabase = mailboxDatabaseName(bridge.publicKey, {
-    kind: 'peer',
-    peerKey: poster.publicKey,
-  });
+  const scope = pairScope(poster, { recipient: bridge.publicKey, depositor: poster.publicKey });
+  const peerDatabase = mailboxDatabaseName(bridge.publicKey, scope);
   const asked: Record<string, unknown>[] = [];
   const client = createProvisioningClient({
     server: 'http://127.0.0.1:5999',
@@ -182,14 +181,14 @@ async function build() {
   await client.token(poster, {
     role: 'deposit',
     recipient: bridge.publicKey,
-    scope: { kind: 'peer', peerKey: poster.publicKey },
+    scope,
   });
 
   const record = signDirectoryRecord(bridge, {
     mailboxKey: toBase64(address.mailboxKey),
     mailboxCertificate: toBase64(address.certificate),
     endpoint: null,
-    deposits: ['f'.repeat(64), posterKey],
+    deposits: [bytesToHex(ed25519.getPublicKey(fill(0x36))), posterKey],
     groups: { '1': [] },
     intake: {
       group: '1',
