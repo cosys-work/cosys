@@ -108,10 +108,11 @@ for each statement execute function pen_refuse()`,
     ];
   const table = `create table if not exists pen (k ${dialect === 'sqlite' ? 'text' : 'varchar'} primary key not null, v blob not null)`;
   if (dialect === 'duckdb') return [table];
-  // Without a row's number the key is there once, and not a second time in an index.
+  // Not `without rowid`, though the key would then be there once: SQLite keeps such rows in the tree that it searches, and reads
+  // whole tiles on its way to a key. With 100,000 records a save took 3 to 5 times as long.
   const refuse = `begin select raise(abort, 'pen is written in pen'); end`;
   return [
-    `${table} without rowid`,
+    table,
     `create trigger if not exists pen_no_update before update on pen ${refuse}`,
     `create trigger if not exists pen_no_delete before delete on pen ${refuse}`,
     // `insert or replace` removes the old row without firing the delete trigger.
@@ -128,6 +129,37 @@ const batches = <T>(xs: readonly T[], size = BATCH): T[][] =>
 const bytesOf = (v: unknown): Uint8Array =>
   v instanceof Uint8Array ? v : new Uint8Array(v as ArrayBuffer);
 
+/**
+ * PenLog 1.4.0 made the table `without rowid`, which is slow once a log has large tiles. This gives it the table of `engineSql`, all
+ * in one transaction. Where that fails, as in a file that is only read, the log goes on with the table it has.
+ */
+async function moveRows(run: SqlRunner): Promise<void> {
+  const slow = async (): Promise<boolean> => {
+    const [made] = await run(`select sql as k from sqlite_master where type = 'table' and name = 'pen'`, []);
+    return /without\s+rowid\s*$/i.test(String(made?.['k'] ?? ''));
+  };
+  try {
+    if (!(await slow())) return;
+    await run('begin immediate', []);
+  } catch {
+    return;
+  }
+  try {
+    // Another program may have moved them since.
+    if (await slow()) {
+      const [table, ...triggers] = engineSql('sqlite') as [string, ...string[]];
+      await run(table.replace('if not exists pen ', 'pen_moved '), []);
+      await run('insert into pen_moved (k, v) select k, v from pen order by k', []);
+      await run('drop table pen', []);
+      await run('alter table pen_moved rename to pen', []);
+      for (const trigger of triggers) await run(trigger, []);
+    }
+    await run('commit', []);
+  } catch {
+    await run('rollback', []).catch(() => undefined);
+  }
+}
+
 /** SQLite or DuckDB, over the table of `engineSql`. */
 export function sqlEngine(options: {
   readonly dialect: 'sqlite' | 'duckdb';
@@ -135,8 +167,9 @@ export function sqlEngine(options: {
 }): Engine {
   const { dialect, run } = options;
   // Reads and writes share one connection, so a read never lands inside another's transaction.
-  let last: Promise<unknown> = Promise.resolve();
+  let last: Promise<unknown> | undefined;
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    last ??= dialect === 'sqlite' ? moveRows(run) : Promise.resolve();
     const mine = last.then(work, work);
     last = mine.catch(() => undefined);
     return mine;
